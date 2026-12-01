@@ -105,7 +105,7 @@ export function rememberSources(state, snapshot, now = new Date()) {
     buxme: { connected: snapshot.buxme?.connected === true, subscriptions: Number.isInteger(snapshot.buxme?.subscriptions) ? snapshot.buxme.subscriptions : null, reason: clip(snapshot.buxme?.reason) },
     drivenest: { connected: snapshot.drivenest?.connected === true, reason: clip(snapshot.drivenest?.reason) },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },
-    research: { target: DAILY_RESEARCH_TARGET, examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0, note: clip(snapshot.research?.note) },
+    research: { target: DAILY_RESEARCH_TARGET, examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0, prospects: Number.isInteger(snapshot.research?.prospects) ? snapshot.research.prospects : 0, note: clip(snapshot.research?.note) },
   };
   state.settings.sources = sources;
   const live = item => ({ configured: item?.configured === true, connected: item?.connected === true, reason: clip(item?.reason) });
@@ -151,7 +151,8 @@ export async function probeTwilio(env = {}, fetchImpl = fetch) {
   const token = String(env.TWILIO_AUTH_TOKEN || "").trim();
   const from = String(env.TWILIO_PHONE_NUMBER || "").trim();
   const verified = String(env.JARVIS_VERIFIED_PHONE_NUMBER || "").trim();
-  if (!sid || !token || !from || !verified) return { configured: false, connected: false, reason: "Twilio is not fully configured. Prospect numbers are not dialed. An approved deal calls only the verified owner number." };
+  const missing = [!sid && "TWILIO_ACCOUNT_SID", !token && "TWILIO_AUTH_TOKEN", !from && "TWILIO_PHONE_NUMBER", !verified && "JARVIS_VERIFIED_PHONE_NUMBER"].filter(Boolean);
+  if (missing.length) return { configured: false, connected: false, reason: `Twilio is not fully configured. Missing ${missing.join(", ")}. Prospect numbers are not dialed. An approved deal calls only the verified owner number.` };
   if (!/^AC[0-9a-f]{32}$/i.test(sid)) return { configured: true, connected: false, reason: "Twilio account SID is not usable. No call was placed." };
   try {
     const auth = Buffer.from(`${sid}:${token}`).toString("base64");

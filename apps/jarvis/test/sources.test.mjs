@@ -107,6 +107,10 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
     return { ok: true, status: 200 };
   });
   assert.match(phone.reason, /not dialed/);
+  const incomplete = await probeTwilio({ TWILIO_ACCOUNT_SID: sid }, async () => { throw new Error("should not call"); });
+  assert.match(incomplete.reason, /TWILIO_AUTH_TOKEN/);
+  assert.match(incomplete.reason, /JARVIS_VERIFIED_PHONE_NUMBER/);
+  assert.equal(incomplete.connected, false);
   const env = { RESEND_API_KEY: secret, RESEND_FROM_EMAIL: "agency@buxme.co", JARVIS_POSTAL_ADDRESS: "1 Main Street, Decatur, GA 30030" };
   const base = {
     leads: [
