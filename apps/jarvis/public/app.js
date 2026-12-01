@@ -254,11 +254,14 @@ async function loadMics(stream) {
   state.mics = devices.filter(device => device.kind === "audioinput").map((device, index) => ({ id: device.deviceId, label: device.label || `Microphone ${index + 1}` }));
   if (stream && !state.micId) state.micId = stream.getAudioTracks()[0]?.getSettings?.().deviceId || "";
 }
+function talkHint() {
+  return phoneMode() ? "tap Talk" : "click the globe";
+}
 async function startListening() {
   if (state.muted) { stopMic(); setOrb("muted"); return; }
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Ctor) {
-    state.error = "This browser has no speech recognition. Use the latest Chrome or Edge on Windows, allow the microphone, then click the globe once.";
+    state.error = `This browser has no speech recognition. Use the latest Chrome or Edge, allow the microphone, then ${talkHint()}.`;
     setOrb("idle");
     render();
     return;
@@ -272,12 +275,14 @@ async function startListening() {
       await loadMics(state.micStream);
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-        state.error = "Microphone permission was blocked. Allow it for this site in Windows, then click the globe again.";
+        state.error = `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`;
         setOrb("idle");
         render();
         return;
       }
-      state.error = "The selected microphone did not open. Choose another microphone, then click the globe.";
+      state.error = phoneMode()
+        ? "The microphone did not open. Allow microphone access for Jarvis, then tap Talk."
+        : "The selected microphone did not open. Choose another microphone, then click the globe.";
       setOrb("idle");
       render();
       return;
@@ -297,10 +302,10 @@ async function startListening() {
     const code = event.error;
     if (code === "aborted" || state.muted || state.orb === "speaking") return;
     state.error = code === "not-allowed"
-      ? "Microphone permission was blocked. Allow it for this site in Windows, then click the globe again."
+      ? `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`
       : code === "no-speech"
         ? ""
-        : "Listening failed. Click the globe to try again.";
+        : `Listening failed. ${phoneMode() ? "Tap Talk" : "Click the globe"} to try again.`;
     if (code === "no-speech" && state.handsFree && !state.muted) {
       setTimeout(() => { if (state.handsFree && !state.muted) startListening(); }, 300);
       return;
@@ -313,7 +318,7 @@ async function startListening() {
     recognition.start();
     setOrb("listening");
   } catch (error) {
-    state.error = "The microphone did not start. Click the globe once more.";
+    state.error = `The microphone did not start. ${phoneMode() ? "Tap Talk" : "Click the globe"} once more.`;
     setOrb("idle");
     render();
   }
@@ -683,24 +688,28 @@ function renderQuoteForm() {
   ]);
 }
 function renderChat() {
-  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000" });
-  return el("div", { class: "panel" }, [
-    el("div", { class: "thread", "aria-live": "polite" }, state.messages.map(bubble)),
-    box,
-    button("Send", async () => {
-      const text = box.value.trim();
-      if (!text) return;
-      try {
-        const data = await api("/api/chat", { method: "POST", body: { text } });
-        state.messages = data.messages;
-        render();
-        if (state.voiceOn) await speak(data.reply);
-      } catch (error) { state.error = error.message; render(); }
-    }, "primary"),
+  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000", rows: phoneMode() ? "2" : "4" });
+  return el("div", { class: "panel chat-panel" }, [
+    phoneMode() ? null : el("div", { class: "thread", "aria-live": "polite" }, state.messages.map(bubble)),
+    el("div", { class: "composer" }, [
+      box,
+      button("Send", async () => {
+        const text = box.value.trim();
+        if (!text) return;
+        try {
+          const data = await api("/api/chat", { method: "POST", body: { text } });
+          state.messages = data.messages;
+          render();
+          if (state.voiceOn) await speak(data.reply);
+        } catch (error) { state.error = error.message; render(); }
+      }, "primary"),
+    ]),
   ]);
 }
 function verifyNotice(verified = {}) {
-  return ["gmail", "resend", "twilio", "shopify", "stripe", "outreach"].map(name => verified[name]?.reason).filter(Boolean).join(" ");
+  const rows = ["gmail", "resend", "twilio", "shopify", "stripe", "outreach"].map(name => verified[name]).filter(Boolean);
+  const ok = rows.filter(item => item.connected === true || /accepted|answered|ready/i.test(item.reason || "")).length;
+  return `Checked ${rows.length} providers. ${ok} ready. Missing items stay listed in Guided setup. Secrets were not shown.`;
 }
 function renderIntegrations() {
   const ready = state.integrations?.ready || {};
@@ -1076,8 +1085,8 @@ function render() {
         exitButton(),
       ]),
       el("main", { class: "content" }, [
-        state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
-        state.notice ? el("p", { class: "muted" }, [state.notice]) : null,
+        state.error ? el("p", { class: "error notice-line", role: "alert" }, [state.error]) : null,
+        state.notice ? el("p", { class: "muted notice-line" }, [state.notice]) : null,
         renderPhone(),
       ]),
       el("nav", { class: "dock", "aria-label": "Jarvis sections" }, PHONE_TABS.map(tab => el("button", {
@@ -1088,6 +1097,7 @@ function render() {
           state.phoneTab = tab;
           state.section = tab === "Settings" ? "Settings" : "Home";
           state.error = "";
+          state.notice = "";
           render();
         },
       }, [tab]))),
