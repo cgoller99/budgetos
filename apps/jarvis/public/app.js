@@ -315,8 +315,8 @@ async function startListening() {
   }
 }
 async function refresh() {
-  const [chat, tasks, logs, businesses, services, status, settings, desk] = await Promise.all([
-    api("/api/chat"), api("/api/tasks"), api("/api/logs"), api("/api/businesses"), api("/api/services"), api("/api/status"), api("/api/settings"), api("/api/desk"),
+  const [chat, tasks, logs, businesses, services, status, settings, desk, integrations] = await Promise.all([
+    api("/api/chat"), api("/api/tasks"), api("/api/logs"), api("/api/businesses"), api("/api/services"), api("/api/status"), api("/api/settings"), api("/api/desk"), api("/api/integrations"),
   ]);
   state.desk = desk;
   state.messages = chat.messages;
@@ -326,6 +326,7 @@ async function refresh() {
   state.services = services.services;
   state.status = status;
   state.gates = settings.gates;
+  state.integrations = integrations;
 }
 function deskWait() {
   const operator = state.desk?.operator;
@@ -688,6 +689,65 @@ function renderChat() {
     }, "primary"),
   ]);
 }
+function renderIntegrations() {
+  const ready = state.integrations?.ready || {};
+  const links = state.integrations?.links || {};
+  const postal = el("input", { "aria-label": "Postal address", maxlength: "200", value: state.integrations?.postal || "" });
+  const inbox = el("input", { "aria-label": "Agency inbox", maxlength: "120" });
+  const fromEmail = el("input", { "aria-label": "From email", maxlength: "120" });
+  const composio = el("input", { type: "password", "aria-label": "Composio key", maxlength: "200", autocomplete: "off" });
+  const shopify = el("input", { type: "password", "aria-label": "Shopify admin token", maxlength: "200", autocomplete: "off" });
+  const sid = el("input", { "aria-label": "Twilio account SID", maxlength: "34", autocomplete: "off" });
+  const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
+  const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1" });
+  const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1" });
+  const mark = name => ready[name] ? "saved" : "missing";
+  return [
+    el("h2", {}, ["Accounts"]),
+    el("p", { class: "muted" }, ["Saved values stay on the server. A saved key is never shown again. Leave a field blank to keep its current value."]),
+    el("p", {}, [`Postal ${mark("postal")}. Inbox ${mark("inbox")}. From ${mark("fromEmail")}. Gmail ${mark("composio")}. Shopify ${mark("shopify")}. Phone ${mark("twilio")}.`]),
+    field("Postal address", postal),
+    field("Agency inbox", inbox),
+    field("From email", fromEmail),
+    field("Composio key", composio),
+    field("Shopify admin token", shopify),
+    field("Twilio account SID", sid),
+    field("Twilio auth token", token),
+    field("Twilio phone number", fromPhone),
+    field("Verified owner phone", verified),
+    el("p", {}, [
+      link("Shopify", links.shopify), " · ", link("Twilio", links.twilio), " · ", link("Composio", links.composio), " · ", link("Resend", links.resend), " · ", link("Vercel", links.vercel),
+    ]),
+    button("Save accounts", async () => {
+      try {
+        state.integrations = await api("/api/integrations", { method: "POST", body: {
+          postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value,
+          twilioSid: sid.value, twilioToken: token.value, twilioFrom: fromPhone.value, verifiedPhone: verified.value,
+        } });
+        state.notice = "Accounts saved. Keys stay on the server.";
+      } catch (error) { state.error = error.message; }
+      render();
+    }, "primary"),
+    button("Test connections", async () => {
+      try {
+        const result = await api("/api/integrations/test", { method: "POST", body: {} });
+        state.notice = [result.gmail, result.resend, result.twilio, result.shopify, result.stripe, result.outreach].map(item => item?.reason).filter(Boolean).join(" ");
+      } catch (error) { state.error = error.message; }
+      render();
+    }),
+    button("Continue research", async () => {
+      try {
+        const result = await api("/api/operator/run", { method: "POST", body: {} });
+        state.notice = result.checks?.research?.note || result.reason || "Check finished.";
+        await refresh();
+      } catch (error) { state.error = error.message; }
+      render();
+    }),
+  ];
+}
+function link(label, href) {
+  return el("a", { href: href || "https://buxme.co/jarvis", target: "_blank", rel: "noreferrer" }, [label]);
+}
 function renderPanel() {
   if (state.section === "Preview" && state.focusPreview) {
     return el("section", { class: "panel" }, [
@@ -861,7 +921,8 @@ function renderPanel() {
       el("h2", {}, ["Connection"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs once a day."]),
-      state.services?.persistence?.configured ? el("p", { class: "muted" }, ["Work is saved in Redis and survives a restart."]) : el("p", { class: "muted" }, ["Work saved here can disappear on restart. The existing Redis database is used when UPSTASH_REDIS_REST_URL or KV_REST_API_URL is set on the budgetos project."]),
+      el("p", { class: "muted" }, [state.services?.persistence?.note || "Work is saved with the existing BudgetOS database when that connection is present."]),
+      renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
       el("h2", {}, ["Approval gates"]),
       el("p", { class: "muted" }, ["Turning a gate off does not send email, spend money, or deploy. Those actions are still not executed from this app."]),

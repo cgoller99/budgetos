@@ -183,7 +183,7 @@ async function qualifyAll(elements, industry, fetchImpl, now, prefer = []) {
   const prospects = [], checked = [];
   let attempts = 0;
   for (const item of ranked) {
-    if (attempts >= 5 || prospects.length >= 5) break;
+    if (attempts >= 8 || prospects.length >= 8) break;
     attempts += 1;
     const verdict = await judge(item, fetchImpl, now);
     if (!verdict) continue;
@@ -203,7 +203,7 @@ async function geocode(area, fetchImpl) {
 }
 async function overpass(bbox, industry, fetchImpl) {
   const box = `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`;
-  const data = `[out:json][timeout:15];(node["${industry.key}"="${industry.value}"]["name"](${box});way["${industry.key}"="${industry.value}"]["name"](${box}););out center 40;`;
+  const data = `[out:json][timeout:12];(node["${industry.key}"="${industry.value}"]["name"](${box});way["${industry.key}"="${industry.value}"]["name"](${box}););out center 80;`;
   for (const host of OVERPASS) {
     try {
       const response = await fetchImpl(host, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(data)}`, signal: AbortSignal.timeout(15000) });
@@ -214,7 +214,27 @@ async function overpass(bbox, industry, fetchImpl) {
   }
   throw new Error("lookup failed");
 }
-export async function searchBusinesses({ area, now, fetchImpl, prefer = [] }) {
+export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = [] }) {
+  const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [], advanced: 0 };
+  for (const [index, area] of areas.entries()) {
+    if (Date.now() > deadline) break;
+    let part;
+    try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index }); }
+    catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
+    merged.areas.push(area);
+    merged.prospects.push(...(part.prospects ?? []));
+    merged.checked.push(...(part.checked ?? []));
+    merged.scanned += Number(part.scanned) || 0;
+    if (!merged.industry && part.industry) merged.industry = part.industry;
+    if (part.error) {
+      merged.error = part.error;
+      if (/did not respond/i.test(part.error)) break;
+    }
+    merged.advanced = merged.areas.length;
+  }
+  return merged;
+}
+export async function searchBusinesses({ area, now, fetchImpl, prefer = [], industryOffset = 0 }) {
   const clean = String(area ?? "").trim();
   const empty = { prospects: [], checked: [], scanned: 0, industry: "", error: "" };
   if (!CITY.test(clean)) return { ...empty, error: "Enter a city name. No prospects were invented." };
@@ -224,12 +244,13 @@ export async function searchBusinesses({ area, now, fetchImpl, prefer = [] }) {
   if (!place) return { ...empty, error: "That area was not found on OpenStreetMap. No prospects were invented." };
   if (place.tooLarge) return { ...empty, error: "That area is too large. Name a city. No prospects were invented." };
   const start = industryFor(now);
+  const startIndex = (INDUSTRIES.indexOf(start) + (Number.isInteger(industryOffset) ? industryOffset : 0) + INDUSTRIES.length * 8) % INDUSTRIES.length;
   let prospects = [];
   let checked = [];
   let scanned = 0;
   let industryName = "";
   for (let offset = 0; offset < 2 && prospects.length === 0; offset += 1) {
-    const industry = INDUSTRIES[(INDUSTRIES.indexOf(start) + offset) % INDUSTRIES.length];
+    const industry = INDUSTRIES[(startIndex + offset) % INDUSTRIES.length];
     let elements;
     try { elements = await overpass(place.bbox, industry, fetchImpl); }
     catch { return { prospects, checked, scanned, industry: industryName, error: "The business search did not respond. No prospects were invented." }; }
