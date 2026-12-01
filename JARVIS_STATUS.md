@@ -1,7 +1,7 @@
 # JARVIS status
 
-Production load fix is in flight after iPhone reports that `/jarvis` stayed blank following PRs #187–#189. Root cause: shell assets (`app.js` / `app.css` / `voice-commands.mjs` / `silence.wav`) required the Buxme admin session; a delayed or missing cookie in iOS WebView turned those script requests into login HTML and the module failed to start.
+PR #190 (`946a62b`) is on production. Unauthenticated shell assets return 200 with correct types (`app.js` javascript, `app.css` css, `voice-commands.mjs` javascript, `silence.wav` audio/wav). HTML `/jarvis` still redirects to login. APIs stay 401 without Buxme admin session. Browser simulation at 390×844 confirmed asset/content-type behavior; physical iPhone confirmation is still required from the owner.
 
-Fix: public shell assets without auth; OIDC injected from the Next route; client boot shows Close + Retry with fetch timeouts and deferred autonomy ticks. Hosted autonomy adds GitHub Actions calls to the existing `jarvis-priorities` cron every ~15 minutes when `CRON_SECRET` is present in Actions secrets (no new paid scheduler; `vercel.json` stays daily).
+Autonomy: daily Vercel cron plus GitHub Actions `jarvis-autonomy-tick` (~15 min) when Actions secret `CRON_SECRET` matches Vercel. This agent cannot write GitHub Actions secrets (403). Durable `tickLockUntil` prevents overlapping ticks. AI uses API key or Vercel OIDC; $5 ceiling enforced in routing. Supabase `jarvis_state` holds research (406 examined, Phoenix retry, Sacramento next).
 
-Keep the $5 ceiling. Memory prefers Supabase. Connected: Resend, Stripe, Supabase. Missing via Guided setup: postal; Composio/inbox + From; Shopify `unungx-1m`; four Twilio values. Buy nothing.
+Connected: Resend, Stripe, Supabase. Missing via Guided setup: postal; Composio/inbox + From; Shopify `unungx-1m`; four Twilio values. Buy nothing.

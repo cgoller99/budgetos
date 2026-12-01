@@ -60,3 +60,24 @@ test("a high-risk approval is blocked once and does not purchase anything", asyn
   assert.equal(purchase.status, "blocked");
   assert.deepEqual(purchase.externalSideEffects, []);
 });
+
+test("overlapping autonomy ticks honor the durable tick lock", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-tick-"));
+  let now = Date.parse("2026-12-01T17:00:00Z");
+  const app = createApp({ dataDir: dir, env: {}, now: () => now });
+  await app.store.update("2026-12-01", state => {
+    state.settings.tickLockUntil = new Date(now + 60_000).toISOString();
+    state.settings.nextTickAt = new Date(now - 1_000).toISOString();
+  });
+  const locked = await app.runDayTick();
+  assert.equal(locked.skipped, true);
+  assert.equal(locked.locked, true);
+  assert.match(locked.note, /already running/i);
+  now = Date.parse("2026-12-01T17:05:00Z");
+  const open = await app.runDayTick();
+  assert.equal(open.skipped, false);
+  assert.equal(open.persistence, "file");
+  const saved = await app.store.read("2026-12-01");
+  assert.equal(saved.settings.tickLockUntil, null);
+  assert.ok(Date.parse(saved.settings.nextTickAt) > now);
+});
