@@ -2,14 +2,15 @@
 
 ## Now
 
-1. Merge and deploy the load fix. Confirm `/jarvis` returns HTML without auth redirect.
-2. Owner: open Jarvis on desktop and iPhone after deploy; confirm Starting diagnostics, Sign in or full UI, Close, Retry, Settings.
-3. Pause feature/activation work until owner confirms both devices.
+1. Owner: set Actions `CRON_SECRET` from Vercel Production, then Run workflow once on `jarvis-autonomy-tick` (workflow already active).
+2. Owner: use Settings → Guided setup one field at a time on iPhone (Safari + Buxme app).
+3. Owner/Work now: prove AI chat under $5 ceiling; confirm `/api/status` autonomy.hostedSeen flips after a tick.
+4. Continue Agency research, Buxme/DriveNest unsent drafts. Do not count drafts as sales.
 
 ## Blocked (isolated)
 
-Hosted 15-minute Actions tick: `CRON_SECRET`. Outreach/inbox/calls/Shopify: Guided values. Do not block load work on these.
+Outreach: postal. Replies: Composio or inbox + From. Calls: Twilio ×4 (calls queue only when authorized). DriveNest publish: Shopify + cost. Buxme video: ChatGPT job. Actions secret write: owner. Do not stop for these.
 
 ## Do not redo
 
-Do not resume autonomy/business feature PRs until load is confirmed. Do not edit `vercel.json` for hourly cron. Do not buy infrastructure.
+PRs #179–#195. Do not merge #148, #158, #160. Do not edit `vercel.json` for hourly cron. Do not buy infrastructure.

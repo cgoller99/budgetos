@@ -122,3 +122,24 @@ test("Work now research tick records examined listings without sending", async (
   assert.match(saved.settings.sources.research.note, /Examined/);
   assert.ok((saved.tasks ?? []).some(task => /research|Buxme|DriveNest|Qualify/i.test(task.title)));
 });
+
+test("status exposes autonomy health and an independent tick completes tasks", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-status-auto-"));
+  const access = { buxme: "required", userId: "demo-admin" };
+  const app = createApp({
+    dataDir: dir,
+    env: {},
+    now: () => Date.parse("2026-12-01T15:00:00Z"),
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+  });
+  const before = await (await app.handle(new Request("http://127.0.0.1/api/status"), access)).json();
+  assert.equal(before.autonomy.hostedSeen, false);
+  assert.match(before.autonomy.note, /CRON_SECRET/);
+  const tick = await app.runDayTick();
+  assert.equal(tick.skipped, false);
+  assert.ok((tick.worker?.completed?.length || 0) + (tick.research?.examined != null ? 1 : 0) >= 1);
+  const after = await (await app.handle(new Request("http://127.0.0.1/api/status"), access)).json();
+  assert.equal(after.autonomy.hostedSeen, true);
+  assert.ok(after.autonomy.nextTickAt);
+  assert.ok(after.counts.tasks >= 1);
+});

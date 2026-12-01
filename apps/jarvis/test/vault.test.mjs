@@ -43,8 +43,11 @@ test("guided setup lists authorize links and missing reasons without secrets", (
   assert.match(guide.steps.find(step => step.id === "shopify").authUrl, /unungx-1m/);
   assert.deepEqual(guide.steps.find(step => step.id === "shopify").fields, ["shopifyToken", "supplierCost"]);
   assert.match(guide.missing.find(item => item.id === "postal").missing, /street address/i);
+  assert.match(guide.activation.actionsSecrets, /secrets\/actions/);
+  assert.match(guide.activation.workflow, /jarvis-autonomy-tick/);
   const shown = publicIntegrations({}, {});
   assert.equal(shown.guide.missing.length, 4);
+  assert.equal(shown.activation.steps.length >= 4, true);
   assert.equal(JSON.stringify(shown).includes("shpat"), false);
 });
 
