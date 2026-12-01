@@ -164,7 +164,8 @@ button.orb { min-height: 0; border-radius: 50%; }
 }
 .phone-top, .dock { flex: none; }
 .phone-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; }
-.shell.phone .content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 12px 12px; }
+.shell.phone .content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 12px 24px; }
+.shell.phone textarea { min-height: 72px; }
 .shell.phone .command { display: grid; justify-items: center; align-content: start; gap: 8px; text-align: center; }
 .shell.phone .headline { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .shell.phone .orb.talk { width: min(112px, 30vw); }
