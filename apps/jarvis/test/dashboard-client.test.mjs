@@ -31,7 +31,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /renderBooting/);
   assert.match(script, /bootReady/);
   assert.match(script, /Tap Retry/);
-  assert.match(script, /supplierCost/);
-  assert.match(script, /Advanced to the next unfinished step/);
-  assert.match(script, /research examined/);
+  assert.match(script, /refreshSafe/);
+  assert.match(script, /bootStage/);
+  assert.match(script, /Integrations are not required to open Jarvis/);
+  assert.match(script, /Loading your command session/);
 });

@@ -370,18 +370,7 @@ async function maybeTick(force = false) {
   }
 }
 async function refresh({ allowTick = true } = {}) {
-  const [chat, tasks, logs, businesses, services, status, settings, desk, integrations] = await Promise.all([
-    api("/api/chat"), api("/api/tasks"), api("/api/logs"), api("/api/businesses"), api("/api/services"), api("/api/status"), api("/api/settings"), api("/api/desk"), api("/api/integrations"),
-  ]);
-  state.desk = desk;
-  state.messages = chat.messages;
-  state.tasks = tasks.tasks;
-  state.logs = logs.logs;
-  state.businesses = businesses.businesses;
-  state.services = services.services;
-  state.status = status;
-  state.gates = settings.gates;
-  state.integrations = integrations;
+  await refreshSafe();
   if (allowTick) maybeTick(false);
 }
 function deskWait() {
@@ -497,9 +486,12 @@ function renderLogin() {
       el("div", { class: "row" }, [exitButton()]),
       el("p", { class: "kicker" }, ["Jarvis"]),
       el("h1", {}, ["Command"]),
-      el("p", { class: "muted" }, ["Sign in to Buxme with the admin account. Jarvis opens from that session."]),
+      el("p", { class: "muted" }, ["Sign in to Buxme with the admin account. Jarvis opens from that session. Shopify, Twilio, and CRON secrets are not required to open this screen."]),
       state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
-      el("a", { href: "/login?redirect=/jarvis" }, ["Sign in to Buxme"]),
+      el("div", { class: "row" }, [
+        el("a", { class: "primary", href: "/login?redirect=/jarvis", style: "display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;padding:0 14px;border-radius:12px;background:linear-gradient(180deg,#1c8eb8,#0e6286);color:#fff" }, ["Sign in to Buxme"]),
+        button("Retry", () => { state.error = ""; boot(); }),
+      ]),
     ])]));
     return;
   }
@@ -1299,12 +1291,25 @@ setInterval(async () => {
     if (changed && !typing) render();
   } catch { /* keep the last saved state on screen */ }
 }, 3000);
+function bootStage(label) {
+  state.setup = label;
+  renderBooting();
+}
 function renderBooting() {
+  const stages = [
+    ["shell", "Shell"],
+    ["session", "Session"],
+    ["data", "Live data"],
+    ["ready", "Ready"],
+  ];
   root.replaceChildren(el("main", { class: "login" }, [el("section", { class: "card" }, [
     el("div", { class: "row" }, [exitButton()]),
     el("p", { class: "kicker" }, ["Jarvis"]),
     el("h1", {}, ["Starting"]),
-    el("p", { class: "muted" }, ["Loading your command session. Close always returns to Buxme."]),
+    el("p", { class: "muted" }, ["Loading your command session. Close always returns to Buxme. Integrations are not required to open Jarvis."]),
+    el("ul", { class: "setup-list" }, stages.map(([id, label]) => el("li", {
+      "data-on": state.setup === id ? "current" : "",
+    }, [`${label}${state.setup === id ? "…" : ""}`]))),
     state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
     el("div", { class: "row" }, [
       button("Retry", () => { state.error = ""; boot(); }, "primary"),
@@ -1312,29 +1317,68 @@ function renderBooting() {
     ]),
   ])]));
 }
+async function refreshSafe() {
+  const paths = [
+    ["/api/chat", "chat"],
+    ["/api/tasks", "tasks"],
+    ["/api/logs", "logs"],
+    ["/api/businesses", "businesses"],
+    ["/api/services", "services"],
+    ["/api/status", "status"],
+    ["/api/settings", "settings"],
+    ["/api/desk", "desk"],
+    ["/api/integrations", "integrations"],
+  ];
+  const errors = [];
+  await Promise.all(paths.map(async ([path, key]) => {
+    try {
+      const data = await api(path, { timeoutMs: 10000 });
+      if (key === "chat") state.messages = data.messages || [];
+      if (key === "tasks") state.tasks = data.tasks || [];
+      if (key === "logs") state.logs = data.logs || [];
+      if (key === "businesses") state.businesses = data.businesses || [];
+      if (key === "services") state.services = data.services || null;
+      if (key === "status") state.status = data;
+      if (key === "settings") state.gates = data.gates || null;
+      if (key === "desk") state.desk = data;
+      if (key === "integrations") state.integrations = data;
+    } catch (error) {
+      errors.push(`${key}: ${error.message}`);
+    }
+  }));
+  if (errors.length) state.error = `Some live data failed (${errors.length}). Jarvis is still open. ${errors.slice(0, 2).join(" · ")}`;
+  return errors;
+}
 async function boot() {
   bootReady = false;
-  renderBooting();
+  bootStage("shell");
   try {
+    bootStage("session");
     const data = await api("/api/session", { timeoutMs: 10000 });
-    state.authenticated = data.authenticated;
+    state.authenticated = data.authenticated === true;
     state.buxme = data.buxme === true;
     if (!state.authenticated) {
+      state.error = data.error
+        || (state.buxme ? "Sign in to Buxme with the admin account, then return here." : "Sign in to Jarvis to continue.");
       renderLogin();
       return;
     }
+    bootStage("data");
     try {
-      await refresh({ allowTick: false });
+      await refreshSafe();
     } catch (error) {
       state.error = error.message || "Jarvis could not load live data.";
     }
+    bootStage("ready");
     bootReady = true;
     render();
     setTimeout(() => { maybeTick(false); }, 2500);
   } catch (error) {
     state.error = error.message || "Jarvis could not start.";
-    if (state.buxme || /sign in|buxme|session/i.test(state.error)) renderLogin();
-    else renderBooting();
+    if (state.buxme || /sign in|buxme|session|admin/i.test(state.error)) {
+      state.buxme = true;
+      renderLogin();
+    } else renderBooting();
   }
 }
 boot();
