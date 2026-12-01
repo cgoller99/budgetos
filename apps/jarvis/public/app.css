@@ -211,6 +211,9 @@ button.orb { min-height: 0; border-radius: 50%; }
 .biz-agency { box-shadow: inset 0 -3px #e4c27a; }
 .biz-drivenest { box-shadow: inset 0 -3px #8ef0c2; }
 .setup-card { display: grid; gap: 10px; }
+.setup-field { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(7, 20, 33, 0.88); }
+.setup-list { margin: 0; padding-left: 1.2rem; display: grid; gap: 6px; color: var(--muted); font-size: 0.9rem; text-align: left; }
+.shell.phone .setup-card .primary { width: 100%; min-height: 48px; }
 .conn.button, button.conn { border: 1px solid var(--line); background: transparent; }
 .live-feed p { margin: 0; }
 @media (max-width: 899px) {

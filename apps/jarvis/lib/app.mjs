@@ -463,6 +463,9 @@ export function createApp(options = {}) {
       if (request.method === "GET" && path === "/api/services") return json({ services: visibleServices() });
       if (request.method === "GET" && path === "/api/status") {
         const state = await store.read(dayKey(new Date(nowFn())));
+        const research = state.settings?.sources?.research ?? null;
+        const lastAutonomy = state.settings?.lastAutonomy ?? null;
+        const nextTickAt = state.settings?.nextTickAt ?? null;
         return json({
           services: visibleServices(),
           counts: {
@@ -477,12 +480,23 @@ export function createApp(options = {}) {
             leads: state.leads.length,
             drafts: state.drafts.length,
             messages: state.messages.length,
+            waiting: state.drafts.filter(draft => draft.status === "needs-christian").length,
           },
           connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers),
           usage: state.usage,
           gates: state.settings.gates,
           lastError: state.usage?.errors?.at(-1) ?? null,
           persistence: store.mode,
+          autonomy: {
+            nextTickAt,
+            lastAutonomy,
+            tickLockUntil: state.settings?.tickLockUntil ?? null,
+            research,
+            hostedSeen: Boolean(nextTickAt || lastAutonomy),
+            note: nextTickAt || lastAutonomy
+              ? "Hosted or Work now ticks have written autonomy state."
+              : "No hosted tick has written nextTickAt yet. Set GitHub Actions CRON_SECRET and run Jarvis autonomy tick once.",
+          },
         });
       }
       if (request.method === "GET" && path === "/api/chat") {

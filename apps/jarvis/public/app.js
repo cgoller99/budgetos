@@ -22,6 +22,8 @@ const state = {
   orb: "idle",
   setup: "",
   setupStep: 0,
+  setupField: 0,
+  lastAlertKey: "",
   micId: storedMic(),
   mics: [],
   lastSpoken: "",
@@ -111,9 +113,23 @@ function muteNow() {
   setOrb("muted");
   render();
 }
+function voiceBrief(text) {
+  const clean = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!clean) return "";
+  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
+  let out = "";
+  for (const part of sentences) {
+    const next = `${out} ${part}`.trim();
+    if (out && next.length > 220) break;
+    out = next;
+    if (out.length >= 120) break;
+  }
+  return out.slice(0, 280);
+}
 async function speak(text) {
+  const spoken = voiceBrief(text) || String(text ?? "");
   const sequence = ++speakSeq;
-  state.lastSpoken = text;
+  state.lastSpoken = spoken;
   stopMic();
   recognition?.abort?.();
   recognition?.stop();
@@ -125,7 +141,7 @@ async function speak(text) {
       const response = await fetch(`${base}/api/speech`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-jarvis-client": "dashboard" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text: spoken }),
       });
       if (response.ok) {
         const url = URL.createObjectURL(await response.blob());
@@ -154,10 +170,10 @@ async function speak(text) {
   await new Promise(resolve => {
     let settled = false;
     const finish = () => { if (settled) return; settled = true; resolve(); };
-    const timer = setTimeout(finish, Math.min(20000, 1200 + text.length * 45));
+    const timer = setTimeout(finish, Math.min(20000, 1200 + spoken.length * 45));
     try {
-      const item = new SpeechSynthesisUtterance(text);
-      item.rate = 1;
+      const item = new SpeechSynthesisUtterance(spoken);
+      item.rate = 1.05;
       item.onend = () => { clearTimeout(timer); finish(); };
       item.onerror = () => {
         clearTimeout(timer);
@@ -174,6 +190,27 @@ async function speak(text) {
   if (sequence !== speakSeq || state.muted) return;
   setOrb(state.handsFree ? "listening" : "idle");
   if (state.handsFree) setTimeout(() => { if (!state.muted && speakSeq === sequence) startListening(); }, 400);
+}
+async function maybeOwnerAlert() {
+  if (state.muted || !state.voiceOn || !bootReady) return;
+  const waiting = (state.desk?.waiting || []).length;
+  const blocked = (state.desk?.blocked || []).length;
+  const calls = (state.desk?.calls || []).filter(call => call.status === "queued").length;
+  let key = "";
+  let line = "";
+  if (waiting) {
+    key = `waiting:${waiting}:${(state.desk?.waiting || [])[0]?.id || ""}`;
+    line = waiting === 1 ? "Christian, one decision needs you on the desk." : `Christian, ${waiting} decisions need you on the desk.`;
+  } else if (calls && state.integrations?.ready?.twilio) {
+    key = `call:${calls}`;
+    line = "Christian, one owner call is queued for your verified number.";
+  } else if (blocked && !(state.status?.autonomy?.hostedSeen)) {
+    key = "hosted-missing";
+    line = "Hosted autonomy is waiting on the GitHub Actions CRON secret.";
+  }
+  if (!key || key === state.lastAlertKey || !line) return;
+  state.lastAlertKey = key;
+  await speak(line);
 }
 function rememberDraft(reply) {
   const waiting = state.desk?.waiting || [];
@@ -383,6 +420,7 @@ async function refresh({ allowTick = true } = {}) {
   state.gates = settings.gates;
   state.integrations = integrations;
   if (allowTick) maybeTick(false);
+  maybeOwnerAlert().catch(() => undefined);
 }
 function deskWait() {
   const operator = state.desk?.operator;
@@ -786,17 +824,21 @@ function renderIntegrations() {
   const ready = state.integrations?.ready || {};
   const links = state.integrations?.links || {};
   const guide = state.integrations?.guide || { steps: [], missing: [] };
+  const activation = state.integrations?.activation || guide.activation || {};
   const step = guide.steps[state.setupStep || 0] || guide.steps[0];
-  const postal = el("input", { "aria-label": "Postal address", maxlength: "200", value: state.integrations?.postal || "" });
-  const inbox = el("input", { "aria-label": "Agency inbox", maxlength: "120" });
-  const fromEmail = el("input", { "aria-label": "From email", maxlength: "120" });
+  const fields = step?.fields || [];
+  if (state.setupField >= fields.length) state.setupField = 0;
+  const focusName = phoneMode() ? fields[state.setupField || 0] : null;
+  const postal = el("input", { "aria-label": "Postal address", maxlength: "200", value: state.integrations?.postal || "", autocomplete: "street-address" });
+  const inbox = el("input", { "aria-label": "Agency inbox", maxlength: "120", inputmode: "email", autocomplete: "email" });
+  const fromEmail = el("input", { "aria-label": "From email", maxlength: "120", inputmode: "email", autocomplete: "email" });
   const composio = el("input", { type: "password", "aria-label": "Composio key", maxlength: "200", autocomplete: "off" });
   const shopify = el("input", { type: "password", "aria-label": "Shopify admin token", maxlength: "200", autocomplete: "off" });
   const supplierCost = el("input", { "aria-label": "Supplier delivered cost", maxlength: "40", placeholder: "49.00", inputmode: "decimal" });
   const sid = el("input", { "aria-label": "Twilio account SID", maxlength: "34", autocomplete: "off" });
   const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
-  const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1" });
-  const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1" });
+  const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1", inputmode: "tel" });
+  const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1", inputmode: "tel" });
   const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, supplierCost, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
   const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", supplierCost: "Delivered supplier cost (USD)", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
   async function saveAndVerify() {
@@ -807,38 +849,57 @@ function renderIntegrations() {
       } });
       state.integrations = result;
       const nextNeeded = (result.guide?.steps || []).findIndex(item => !item.ready);
-      if (nextNeeded >= 0) state.setupStep = nextNeeded;
+      if (nextNeeded >= 0) {
+        state.setupStep = nextNeeded;
+        state.setupField = 0;
+      }
       state.notice = ["Saved. Keys stay on the server.", verifyNotice(result.verified)].filter(Boolean).join(" ");
       if (step && !result.guide?.steps?.find(item => item.id === step.id)?.ready) state.notice = `${state.notice} Still missing: ${step.missing || "complete this step."}`;
       else if (nextNeeded >= 0) state.notice = `${state.notice} Advanced to the next unfinished step.`;
     } catch (error) { state.error = error.message; }
     render();
   }
+  const visibleFields = focusName ? [focusName] : fields;
   return [
     el("h2", {}, ["Guided setup"]),
-    el("p", { class: "muted" }, ["Authorize each provider on its own page when OAuth is available. Jarvis verifies immediately after save and never shows the secret again."]),
+    el("p", { class: "muted" }, ["iPhone path: authorize on the provider page, come back, paste one value, Save and verify. Secrets never reappear."]),
     el("div", { class: "conn-row" }, (guide.steps.length ? guide.steps : [{ id: "postal", title: "Postal", ready: ready.postal }, { id: "gmail", title: "Inbox", ready: ready.composio || ready.inbox }, { id: "shopify", title: "Shopify", ready: ready.shopify }, { id: "twilio", title: "Phone", ready: ready.twilio }]).map((item, index) => el("button", {
-      type: "button", class: "conn", "data-on": item.ready ? "yes" : "no", onclick: () => { state.setupStep = index; render(); },
+      type: "button", class: "conn", "data-on": item.ready ? "yes" : "no", onclick: () => { state.setupStep = index; state.setupField = 0; render(); },
     }, [`${item.title || item.id} ${item.ready ? "ready" : "needed"}`]))),
     guide.missing?.length ? el("p", { class: "meta" }, [`Still needed: ${guide.missing.map(item => item.title).join(", ")}.`]) : el("p", { class: "ok" }, ["All four owner connections are marked ready."]),
     step ? el("article", { class: "panel setup-card" }, [
       el("h3", {}, [`Step ${(state.setupStep || 0) + 1}: ${step.title}`]),
       el("p", {}, [step.ready ? "Connected." : step.missing]),
       el("p", { class: "muted" }, [step.note]),
-      step.authUrl ? el("p", {}, [link(step.mode === "oauth" ? "Authorize on provider page" : "Open provider console", step.authUrl)]) : null,
-      step.authUrl ? el("p", { class: "muted" }, ["After authorize, paste the token or key back here, then Save and verify."]) : null,
-      ...(step.fields || []).map(name => field(labels[name] || name, inputs[name])),
+      step.authUrl ? button(step.mode === "oauth" ? "Authorize on provider page" : "Open provider console", () => { location.assign(step.authUrl); }, "primary") : null,
+      step.authUrl ? el("p", { class: "muted" }, ["After authorize, return here and paste the token or key."]) : null,
+      focusName ? el("p", { class: "meta" }, [`Field ${(state.setupField || 0) + 1} of ${fields.length}`]) : null,
+      ...visibleFields.map(name => el("div", { class: "setup-field" }, [field(labels[name] || name, inputs[name])])),
       el("div", { class: "row" }, [
         button("Save and verify", saveAndVerify, "primary"),
-        button("Next step", () => { state.setupStep = Math.min((state.setupStep || 0) + 1, Math.max((guide.steps?.length || 1) - 1, 0)); render(); }),
+        phoneMode() && fields.length > 1 ? button((state.setupField || 0) + 1 < fields.length ? "Next field" : "First field", () => {
+          state.setupField = ((state.setupField || 0) + 1) % fields.length;
+          render();
+        }) : null,
+        button("Next step", () => { state.setupStep = Math.min((state.setupStep || 0) + 1, Math.max((guide.steps?.length || 1) - 1, 0)); state.setupField = 0; render(); }),
       ]),
     ]) : null,
+    el("article", { class: "panel setup-card" }, [
+      el("h3", {}, [activation.title || "Hosted autonomy"]),
+      el("p", {}, ["This agent cannot write GitHub Actions secrets (403). Complete these on your phone or laptop:"]),
+      el("ol", { class: "setup-list" }, (activation.steps || []).map(item => el("li", {}, [item]))),
+      el("div", { class: "row" }, [
+        activation.vercelEnv ? link("Vercel CRON_SECRET", activation.vercelEnv) : null,
+        activation.actionsSecrets ? link("GitHub Actions secrets", activation.actionsSecrets) : null,
+        activation.workflow ? link("Run autonomy tick", activation.workflow) : null,
+      ].filter(Boolean)),
+    ]),
     el("p", {}, [link("Shopify apps", links.shopifyApps || links.shopify), " · ", link("Twilio numbers", links.twilioNumbers || links.twilio), " · ", link("Composio", links.composio), " · ", link("Resend", links.resend), " · ", link("Vercel", links.vercel)]),
     button("Test all connections", async () => {
       try {
         const result = await api("/api/integrations/test", { method: "POST", body: {} });
         state.notice = verifyNotice(result);
-        if (result.guide) state.integrations = { ...(state.integrations || {}), guide: result.guide, ready: result.guide.ready || state.integrations?.ready, links };
+        if (result.guide) state.integrations = { ...(state.integrations || {}), guide: result.guide, ready: result.guide.ready || state.integrations?.ready, links, activation: result.guide.activation || activation };
       } catch (error) { state.error = error.message; }
       render();
     }),
@@ -1065,7 +1126,9 @@ function renderPanel() {
     el("p", {}, [`Model requests recorded today: ${state.status?.usage?.requests ?? 0}`]),
     el("p", {}, [`Provider errors recorded: ${state.status?.usage?.errors?.length ?? 0}`]),
     state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
-    el("p", {}, [`Tasks: ${counts.tasks ?? 0}. Leads: ${counts.leads ?? 0}. Drafts: ${counts.drafts ?? 0}.`]),
+    el("p", {}, [`Tasks: ${counts.tasks ?? 0}. Leads: ${counts.leads ?? 0}. Drafts: ${counts.drafts ?? 0}. Waiting: ${counts.waiting ?? 0}.`]),
+    el("p", {}, [state.status?.autonomy?.note || "Autonomy status unavailable."]),
+    state.status?.autonomy?.research?.note ? el("p", { class: "muted" }, [state.status.autonomy.research.note]) : null,
     button("Refresh health", async () => { try { await refresh(); state.notice = "Health reloaded from this server."; } catch (error) { state.error = error.message; } render(); }, "primary"),
   ]);
 }
@@ -1089,11 +1152,13 @@ function orbCaption(voiceState) {
 }
 function renderCommand() {
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
+  const decisions = (state.desk?.waiting || []).length;
   const done = (state.tasks || []).filter(task => task.status === "completed").length;
   const running = (state.tasks || []).filter(task => task.status === "running").length;
   const voiceState = state.muted ? "muted" : state.orb;
   const live = (state.desk?.notifications || []).slice(-3);
   const missing = state.integrations?.guide?.missing || [];
+  const autonomy = state.status?.autonomy || {};
   const status = opsStatus();
   const recent = (state.messages || []).slice(-4);
   return el("section", { class: "command assistant" }, [
@@ -1103,8 +1168,10 @@ function renderCommand() {
     el("p", { class: "orb-caption" }, [orbCaption(voiceState)]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
     el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
+    decisions ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Inbox"; render(); } }, [`Needs you · ${decisions}`]) : null,
     el("div", { class: "live-strip", "aria-live": "polite" }, [
       el("p", {}, [`Done ${done} · Running ${running} · Approvals ${waiting}`]),
+      el("p", { class: "muted" }, [autonomy.hostedSeen ? `Next hosted tick ${autonomy.nextTickAt ? formatTime(autonomy.nextTickAt) : "scheduled"}` : "Hosted tick not seen yet · set Actions CRON_SECRET"]),
       ...(live.length ? live.map(item => el("p", {}, [item.message])) : [el("p", { class: "muted" }, [state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"])]),
     ]),
     recent.length ? el("div", { class: "thread command-thread", "aria-live": "polite" }, recent.map(bubble)) : el("p", { class: "muted" }, ["Conversation history appears here."]),
@@ -1118,7 +1185,7 @@ function renderCommand() {
       button(state.voiceOn ? "Voice on" : "Voice off", () => { state.voiceOn = !state.voiceOn; if (state.voiceOn) unlockAudio(); render(); }),
       button("Work now", () => maybeTick(true)),
     ]),
-    missing.length ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Settings"; state.section = "Settings"; state.setupStep = 0; render(); } }, [`Finish setup · ${missing.length} needed`]) : null,
+    missing.length ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Settings"; state.section = "Settings"; state.setupStep = 0; state.setupField = 0; render(); } }, [`Finish setup · ${missing.length} needed`]) : null,
   ]);
 }
 function renderPhoneComposer() {
