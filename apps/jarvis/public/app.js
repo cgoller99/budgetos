@@ -347,8 +347,14 @@ async function maybeTick(force = false) {
     const result = await api("/api/work/tick", { method: "POST", body: {}, timeoutMs: 45000 });
     if (!result.skipped) {
       const done = result.worker?.completed?.length || 0;
-      state.notice = done
-        ? `Autonomy tick completed ${done} task${done === 1 ? "" : "s"}. Drafts and research are not counted as sales.`
+      const drafts = result.worker?.drafts?.length || 0;
+      const researched = result.research?.examined;
+      const parts = [];
+      if (done) parts.push(`completed ${done} task${done === 1 ? "" : "s"}`);
+      if (drafts) parts.push(`saved ${drafts} unsent draft${drafts === 1 ? "" : "s"}`);
+      if (researched != null) parts.push(`research examined ${researched}`);
+      state.notice = parts.length
+        ? `Autonomy tick ${parts.join("; ")}. Drafts and research are not sales.`
         : (result.note || "Autonomy tick ran. No task finished this pass.");
       await refresh({ allowTick: false });
       if (state.authenticated) render();
@@ -786,21 +792,25 @@ function renderIntegrations() {
   const fromEmail = el("input", { "aria-label": "From email", maxlength: "120" });
   const composio = el("input", { type: "password", "aria-label": "Composio key", maxlength: "200", autocomplete: "off" });
   const shopify = el("input", { type: "password", "aria-label": "Shopify admin token", maxlength: "200", autocomplete: "off" });
+  const supplierCost = el("input", { "aria-label": "Supplier delivered cost", maxlength: "40", placeholder: "49.00", inputmode: "decimal" });
   const sid = el("input", { "aria-label": "Twilio account SID", maxlength: "34", autocomplete: "off" });
   const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
   const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1" });
   const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1" });
-  const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
-  const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
+  const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, supplierCost, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
+  const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", supplierCost: "Delivered supplier cost (USD)", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
   async function saveAndVerify() {
     try {
       const result = await api("/api/integrations", { method: "POST", body: {
-        postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value,
+        postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value, supplierCost: supplierCost.value,
         twilioSid: sid.value, twilioToken: token.value, twilioFrom: fromPhone.value, verifiedPhone: verified.value,
       } });
       state.integrations = result;
+      const nextNeeded = (result.guide?.steps || []).findIndex(item => !item.ready);
+      if (nextNeeded >= 0) state.setupStep = nextNeeded;
       state.notice = ["Saved. Keys stay on the server.", verifyNotice(result.verified)].filter(Boolean).join(" ");
       if (step && !result.guide?.steps?.find(item => item.id === step.id)?.ready) state.notice = `${state.notice} Still missing: ${step.missing || "complete this step."}`;
+      else if (nextNeeded >= 0) state.notice = `${state.notice} Advanced to the next unfinished step.`;
     } catch (error) { state.error = error.message; }
     render();
   }
@@ -816,6 +826,7 @@ function renderIntegrations() {
       el("p", {}, [step.ready ? "Connected." : step.missing]),
       el("p", { class: "muted" }, [step.note]),
       step.authUrl ? el("p", {}, [link(step.mode === "oauth" ? "Authorize on provider page" : "Open provider console", step.authUrl)]) : null,
+      step.authUrl ? el("p", { class: "muted" }, ["After authorize, paste the token or key back here, then Save and verify."]) : null,
       ...(step.fields || []).map(name => field(labels[name] || name, inputs[name])),
       el("div", { class: "row" }, [
         button("Save and verify", saveAndVerify, "primary"),

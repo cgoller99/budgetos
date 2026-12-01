@@ -169,8 +169,10 @@ export function businessDesk(state) {
       question: "Did yesterday’s video go out, and did anyone sign up?",
       connected: state.settings?.sources?.buxme?.connected === true,
       answer: state.settings?.sources?.buxme?.reason || "Publishing, signups, and subscriptions are not connected.",
-      recovery: "Connect the video schedule and the signup source on the budgetos project. Until then Jarvis will not invent a count.",
-      records: [],
+      recovery: state.settings?.sources?.buxme?.connected === true
+        ? "Stripe subscription count is connected. App Store downloads and the daily video schedule are still separate and unknown unless you record them. Jarvis will not invent either."
+        : "Connect Stripe for active subscriptions, then the video schedule and App Store source. Until then Jarvis will not invent a count.",
+      records: (state.drafts ?? []).filter(draft => draft.business === "buxme" && draft.kind === "marketing").slice(-5),
     },
     agency: {
       question: "Did anybody reply, and who needs me?",
@@ -183,9 +185,9 @@ export function businessDesk(state) {
       question: "What’s holding up the scanner launch?",
       connected: state.settings?.sources?.drivenest?.connected === true,
       answer: state.settings?.sources?.drivenest?.reason || "Supplier cost is unknown, so margin is unknown.",
-      recovery: "Connect supplier cost, shipping, and inventory before Jarvis quotes a margin or publishes a listing.",
-      blocker: state.settings?.sources?.drivenest?.connected === true ? "" : "Supplier cost is not connected.",
-      records: [],
+      recovery: "Save the Shopify Admin token and the delivered supplier cost in Guided setup. Jarvis computes margin only from those recorded facts and still will not publish.",
+      blocker: /margin before fees/i.test(state.settings?.sources?.drivenest?.reason || "") ? "" : "Supplier cost or Shopify listing price is still missing.",
+      records: (state.drafts ?? []).filter(draft => draft.business === "drivenest").slice(-5),
     },
   };
 }

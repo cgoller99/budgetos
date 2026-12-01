@@ -305,9 +305,65 @@ export function beginWorker(state, ctx) {
   return report;
 }
 
+export function recordTaskDraft(state, task, now = Date.now()) {
+  state.drafts ??= [];
+  const text = String(task.result?.text || task.detail || "").trim();
+  if (!text) return null;
+  const at = new Date(now).toISOString();
+  if (/buxme/i.test(task.business) && /\b(marketing|video|campaign|outline)\b/i.test(`${task.title}\n${task.detail}`)) {
+    if (state.drafts.some(draft => draft.business === "buxme" && draft.kind === "marketing" && draft.title === task.title.slice(0, 120) && draft.status === "draft")) return null;
+    const draft = {
+      id: randomUUID(),
+      business: "buxme",
+      kind: "marketing",
+      title: task.title.slice(0, 120),
+      body: `${text}\n\nUnsent marketing draft. No video was posted and no downloads were invented.`,
+      status: "draft",
+      taskId: task.id,
+      externalAction: "not_performed",
+      createdAt: at,
+    };
+    state.drafts.push(draft);
+    return draft;
+  }
+  if (/drivenest/i.test(task.business) && /\b(research|v410|listing|scanner|cost)\b/i.test(`${task.title}\n${task.detail}`)) {
+    if (state.drafts.some(draft => draft.business === "drivenest" && draft.kind === "research" && draft.taskId === task.id)) return null;
+    const draft = {
+      id: randomUUID(),
+      business: "drivenest",
+      kind: "research",
+      title: task.title.slice(0, 120),
+      body: `${text}\n\nUnsent research note. Supplier cost and margin stay unknown unless you recorded them. Nothing was published.`,
+      status: "draft",
+      taskId: task.id,
+      externalAction: "not_performed",
+      createdAt: at,
+    };
+    state.drafts.push(draft);
+    return draft;
+  }
+  if (/website-agency/i.test(task.business) && /\b(qualify|demo|outreach|research)\b/i.test(`${task.title}\n${task.detail}`)) {
+    if (state.drafts.some(draft => draft.business === "website-agency" && draft.taskId === task.id)) return null;
+    const draft = {
+      id: randomUUID(),
+      business: "website-agency",
+      kind: "notes",
+      title: task.title.slice(0, 120),
+      body: `${text}\n\nUnsent agency notes. No email was sent.`,
+      status: "draft",
+      taskId: task.id,
+      externalAction: "not_performed",
+      createdAt: at,
+    };
+    state.drafts.push(draft);
+    return draft;
+  }
+  return null;
+}
+
 export function finishWorker(state, outcomes, ctx = {}) {
   const now = ctx.now ? ctx.now() : Date.now();
-  const report = { completed: [], failed: [] };
+  const report = { completed: [], failed: [], drafts: [] };
   for (const outcome of outcomes) {
     const task = state.tasks.find(item => item.id === outcome.id && item.status === "running");
     if (!task) continue;
@@ -342,6 +398,8 @@ export function finishWorker(state, outcomes, ctx = {}) {
     task.progress = [...(task.progress ?? []), { at: task.completedAt, message: progress }].slice(-12);
     audit(task, "completed", { handler: outcome.result?.handler, model: outcome.model, source: outcome.result?.source });
     log(state, `Completed ${task.id} with ${outcome.result?.handler}. ${progress} No external action was performed.`, task.id);
+    const draft = recordTaskDraft(state, task, now);
+    if (draft) report.drafts.push(draft.id);
     report.completed.push(task.id);
   }
   if (ctx.ownedLock) state.workerLockUntil = null;

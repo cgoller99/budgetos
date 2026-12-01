@@ -21,7 +21,7 @@ import { applyDiscovery, chooseWork, clearRetry, dueRetries, releaseCopyrightOnl
 import { nextResearch } from "./places.mjs";
 import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
-import { advanceAutonomy, publicNotices } from "./planner.mjs";
+import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
 import { modelChain, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
@@ -227,6 +227,65 @@ export function createApp(options = {}) {
     if (state.messages.length > 80) state.messages.splice(0, state.messages.length - 80);
   }
 
+  async function fulfillAutonomyTask(task) {
+    const now = new Date(nowFn());
+    const today = dayKey(now);
+    if (/Continue United States research/i.test(task.title)) {
+      const current = await store.read(today);
+      const live = applyVault(env, current.vault);
+      const prior = current.settings?.sources?.research;
+      const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
+      const plan = nextResearch(current, priorExamined < DAILY_RESEARCH_TARGET ? 3 : 1);
+      const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
+      const retries = dueRetries(current, now, 1);
+      const areas = retries.length ? retries : plan.places.slice(0, 2);
+      const found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 12000, prefer });
+      const examined = priorExamined + (Number(found?.scanned) || 0);
+      await store.update(today, state => {
+        if (found?.areas?.length || found?.prospects?.length || found?.checked?.length || found?.error) {
+          applyDiscovery(state, found, { area: found.areas?.join(", ") || areas[0], now });
+        }
+        for (const area of found?.retry ?? []) rememberRetry(state, area, now);
+        for (const area of found?.areas ?? []) clearRetry(state, area);
+        if (found?.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
+        const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
+        const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
+        rememberSources(state, {
+          ...(state.settings?.sources || {}),
+          buxme: state.settings?.sources?.buxme || { connected: false, reason: "Buxme sources were not refreshed in this research pass." },
+          drivenest: state.settings?.sources?.drivenest || { connected: false, reason: "DriveNest sources were not refreshed in this research pass." },
+          outreach: state.settings?.sources?.outreach || outreachStatus(live),
+          research: {
+            day: today,
+            examined,
+            prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
+            discovered,
+            note: researchNote(examined, found?.areas || areas, nextPlace),
+          },
+          gmail: state.settings?.connections?.gmail,
+          redis: state.settings?.connections?.redis,
+          resend: state.settings?.connections?.resend,
+          twilio: state.settings?.connections?.twilio,
+          shopify: state.settings?.connections?.shopify,
+          stripe: state.settings?.connections?.stripe,
+        }, now);
+      });
+      const text = `Hosted research examined ${examined} listings toward ${areas.join(", ")}. ${found?.prospects?.length || 0} prospect note(s) saved this pass. Nothing was contacted.`;
+      return { result: { handler: "research", source: "route", text, externalSideEffects: [] }, usage: null, model: "notes" };
+    }
+    if (/Qualify next agency prospects/i.test(task.title)) {
+      let demos = [];
+      await store.update(today, state => {
+        demos = prepareAgencyDemos(state, now, 3);
+      });
+      const text = demos.length
+        ? `Prepared unsent website demos for ${demos.join(", ")}. No email was sent.`
+        : "No new agency demos were needed. Open discovered leads already have drafts or none are waiting.";
+      return { result: { handler: "agency-demo", source: "notes", text, externalSideEffects: [] }, usage: null, model: "notes" };
+    }
+    return null;
+  }
+
   async function executeWorker() {
     const day = dayKey(new Date(nowFn()));
     let begun = { claimed: [], ownedLock: false, skipped: [], blocked: [], recovered: [] };
@@ -238,7 +297,8 @@ export function createApp(options = {}) {
     for (const task of begun.claimed) {
       try {
         if (failOnce === `${task.id}:${task.attempts}`) throw new Error("Injected failure before completion.");
-        const produced = await produceTaskResult(task, {
+        const special = await fulfillAutonomyTask(task);
+        const produced = special || await produceTaskResult(task, {
           env,
           repoRoot: env.JARVIS_REPO_ROOT,
           dataDir,
@@ -255,7 +315,7 @@ export function createApp(options = {}) {
       }
     }
     failOnce = null;
-    let finished = { completed: [], failed: [] };
+    let finished = { completed: [], failed: [], drafts: [] };
     await store.update(day, current => {
       finished = finishWorker(current, outcomes, { now: nowFn, ownedLock: begun.ownedLock });
       if (usage) current.usage = usage;
@@ -532,38 +592,85 @@ export function createApp(options = {}) {
       }
       if (request.method === "POST" && path === "/api/integrations") {
         const body = await readJson(request);
-        const state = await store.update(dayKey(new Date(nowFn())), current => {
+        const now = new Date(nowFn());
+        const today = dayKey(now);
+        await store.update(today, current => {
           current.vault = saveVault(current.vault, body);
         });
+        const state = await store.read(today);
         const live = applyVault(env, state.vault);
-        const [shop, growth, phone, mail, inbox] = await Promise.all([
-          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
+        const [shop, growth, redis, phone, mail, inbox] = await Promise.all([
+          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
         ]);
+        const verified = {
+          gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+          redis,
+          resend: mail,
+          twilio: phone,
+          shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
+          stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
+          outreach: outreachStatus(live),
+        };
+        await store.update(today, current => {
+          const prior = current.settings?.sources?.research;
+          rememberSources(current, {
+            buxme: growth,
+            drivenest: shop,
+            outreach: verified.outreach,
+            research: prior?.day === today ? prior : { day: today, examined: 0, prospects: (current.leads ?? []).filter(lead => lead.business === "website-agency").length, discovered: 0, note: "Connections refreshed. Research has not run in this pass." },
+            gmail: verified.gmail,
+            redis: verified.redis,
+            resend: verified.resend,
+            twilio: verified.twilio,
+            shopify: verified.shopify,
+            stripe: verified.stripe,
+          }, now);
+        });
         return json({
           ...publicIntegrations(env, state.vault),
           saved: true,
           verified: {
-            gmail: { connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+            gmail: { connected: verified.gmail.connected, reason: verified.gmail.reason },
             resend: mail,
             twilio: phone,
             shopify: { connected: shop.connected === true, reason: shop.reason },
             stripe: { connected: growth.connected === true, reason: growth.reason },
-            outreach: outreachStatus(live),
+            outreach: verified.outreach,
           },
         });
       }
       if (request.method === "POST" && path === "/api/integrations/test") {
-        const current = await store.read(dayKey(new Date(nowFn())));
+        const now = new Date(nowFn());
+        const today = dayKey(now);
+        const current = await store.read(today);
         const live = applyVault(env, current.vault);
         const [shop, growth, redis, phone, mail, inbox] = await Promise.all([
           readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
         ]);
-        return json({
+        const verified = {
           gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
           redis, resend: mail, twilio: phone,
           shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
           stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
           outreach: outreachStatus(live),
+        };
+        await store.update(today, state => {
+          const prior = state.settings?.sources?.research;
+          rememberSources(state, {
+            buxme: growth,
+            drivenest: shop,
+            outreach: verified.outreach,
+            research: prior?.day === today ? prior : { day: today, examined: 0, prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length, discovered: 0, note: "Connections tested. Research has not run in this pass." },
+            gmail: verified.gmail,
+            redis: verified.redis,
+            resend: verified.resend,
+            twilio: verified.twilio,
+            shopify: verified.shopify,
+            stripe: verified.stripe,
+          }, now);
+        });
+        return json({
+          ...verified,
           guide: publicIntegrations(env, current.vault).guide,
           sent: false,
         });
@@ -942,8 +1049,50 @@ export function createApp(options = {}) {
       const current = await store.read(today);
       return { skipped: true, nextTickAt: gate.nextTickAt, note: gate.note, persistence: store.mode, locked: /already running/i.test(gate.note || ""), ...publicNotices(current), sent: false };
     }
-    let worker = { completed: [], failed: [], blocked: [], recovered: [], skipped: [] };
+    let research = null;
+    let worker = { completed: [], failed: [], blocked: [], recovered: [], skipped: [], drafts: [] };
     try {
+      const current = await store.read(today);
+      const prior = current.settings?.sources?.research;
+      const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
+      if (priorExamined < DAILY_RESEARCH_TARGET) {
+        const live = applyVault(env, current.vault);
+        const plan = nextResearch(current, 2);
+        const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
+        const retries = dueRetries(current, now, 1);
+        const areas = retries.length ? retries : plan.places.slice(0, 1);
+        const found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 10000, prefer });
+        const examined = priorExamined + (Number(found?.scanned) || 0);
+        await store.update(today, state => {
+          if (found?.areas?.length || found?.prospects?.length || found?.checked?.length || found?.error) {
+            applyDiscovery(state, found, { area: found.areas?.join(", ") || areas[0], now });
+          }
+          for (const area of found?.retry ?? []) rememberRetry(state, area, now);
+          for (const area of found?.areas ?? []) clearRetry(state, area);
+          if (found?.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
+          const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
+          const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
+          rememberSources(state, {
+            buxme: state.settings?.sources?.buxme || { connected: false, reason: "Buxme was not probed in this tick." },
+            drivenest: state.settings?.sources?.drivenest || { connected: false, reason: "DriveNest was not probed in this tick." },
+            outreach: state.settings?.sources?.outreach || outreachStatus(live),
+            research: {
+              day: today,
+              examined,
+              prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
+              discovered,
+              note: researchNote(examined, found?.areas || areas, nextPlace),
+            },
+            gmail: state.settings?.connections?.gmail,
+            redis: state.settings?.connections?.redis,
+            resend: state.settings?.connections?.resend,
+            twilio: state.settings?.connections?.twilio,
+            shopify: state.settings?.connections?.shopify,
+            stripe: state.settings?.connections?.stripe,
+          }, now);
+        });
+        research = { examined, areas, prospects: found?.prospects?.length || 0 };
+      }
       worker = await executeWorker();
     } finally {
       await store.update(today, state => {
@@ -955,6 +1104,7 @@ export function createApp(options = {}) {
     return {
       skipped: false,
       worker,
+      research,
       nextTickAt: saved.settings?.nextTickAt,
       persistence: store.mode,
       autonomy: saved.settings?.lastAutonomy ?? null,

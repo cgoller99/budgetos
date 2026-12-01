@@ -81,3 +81,44 @@ test("overlapping autonomy ticks honor the durable tick lock", async () => {
   assert.equal(saved.settings.tickLockUntil, null);
   assert.ok(Date.parse(saved.settings.nextTickAt) > now);
 });
+
+test("completed marketing and DriveNest tasks leave unsent drafts", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-drafts-"));
+  const app = createApp({
+    dataDir: dir,
+    env: {},
+    now: () => Date.parse("2026-12-01T18:00:00Z"),
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+  });
+  await app.store.update("2026-12-01", state => {
+    const market = createTask(state, { title: "Draft Buxme marketing notes for later review", business: "buxme", detail: "Product facts only." }, {});
+    reviewTask(state, market.id, "approved");
+    const nest = createTask(state, { title: "Research DriveNest red V410 notes without inventing cost", business: "drivenest", detail: "Cost unknown." }, {});
+    reviewTask(state, nest.id, "approved");
+  });
+  const report = await app.collectInbox();
+  assert.equal(report.sent, false);
+  assert.ok(report.worker.completed.length >= 2);
+  const saved = await app.store.read("2026-12-01");
+  assert.ok(saved.drafts.some(draft => draft.business === "buxme" && draft.kind === "marketing" && draft.status === "draft"));
+  assert.ok(saved.drafts.some(draft => draft.business === "drivenest" && draft.kind === "research" && draft.status === "draft"));
+  assert.equal(saved.drafts.every(draft => draft.externalAction === "not_performed"), true);
+});
+
+test("Work now research tick records examined listings without sending", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-tick-research-"));
+  const app = createApp({
+    dataDir: dir,
+    env: {},
+    now: () => Date.parse("2026-12-01T14:00:00Z"),
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+  });
+  const tick = await app.runDayTick();
+  assert.equal(tick.skipped, false);
+  assert.equal(tick.sent, false);
+  assert.ok(tick.research);
+  assert.ok(Number.isInteger(tick.research.examined));
+  const saved = await app.store.read("2026-12-01");
+  assert.match(saved.settings.sources.research.note, /Examined/);
+  assert.ok((saved.tasks ?? []).some(task => /research|Buxme|DriveNest|Qualify/i.test(task.title)));
+});

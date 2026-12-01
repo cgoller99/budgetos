@@ -51,7 +51,7 @@ export function daySlots(now = new Date()) {
   return ["buxme-marketing", "research", "agency-demo"];
 }
 
-function ensureDemo(state, lead, now) {
+export function ensureDemo(state, lead, now) {
   state.previews ??= [];
   state.drafts ??= [];
   if (state.previews.some(item => item.leadId === lead.id)) return null;
@@ -63,6 +63,20 @@ function ensureDemo(state, lead, now) {
   const preview = { id: draft.id, draftId: draft.id, leadId: lead.id, messageId: `demo-${lead.id}`, prospect: lead.name, brief: `${lead.name} · ${lead.industry || "local business"}\n${lead.evidence || lead.note || ""}\nSource: ${lead.sourceUrl || "OpenStreetMap"}`.slice(0, 800), createdAt: draft.createdAt || new Date(now).toISOString() };
   state.previews.push(preview);
   return preview;
+}
+
+export function prepareAgencyDemos(state, now = new Date(), limit = 3) {
+  const prepared = [];
+  const open = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true);
+  for (const lead of open) {
+    if (prepared.length >= limit) break;
+    const demo = ensureDemo(state, lead, now);
+    if (!demo) continue;
+    prepared.push(demo.prospect);
+    remember(state, `Prepared an unsent website demo for ${lead.name}.`, now);
+    pushNotice(state, `Website demo ready for ${lead.name}. Not launched.`, "demo", now);
+  }
+  return prepared;
 }
 
 function queueSafe(state, { title, detail, business, priority }, now) {
@@ -86,18 +100,10 @@ export function advanceAutonomy(state, { now = new Date(), ready = {} } = {}) {
   const shouldQueue = !seeded || (idle && hourShift);
   report.reassessed = Boolean(seeded && shouldQueue);
   state.settings.dayPlan = { at: new Date(now).toISOString(), slots, day, bucket };
-  const open = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true);
   if (shouldQueue && slots.includes("agency-demo")) {
-    if (!seeded) {
-      for (const lead of open.slice(0, 3)) {
-        const demo = ensureDemo(state, lead, now);
-        if (!demo) continue;
-        report.demos.push(demo.prospect);
-        remember(state, `Prepared an unsent website demo for ${lead.name}.`, now);
-        pushNotice(state, `Website demo ready for ${lead.name}. Not launched.`, "demo", now);
-        report.notified.push(lead.name);
-      }
-    }
+    const demos = prepareAgencyDemos(state, now, seeded ? 2 : 3);
+    report.demos.push(...demos);
+    report.notified.push(...demos);
     const task = queueSafe(state, { title: "Qualify next agency prospects from saved research", detail: "Use only saved OpenStreetMap leads. Draft notes and demos only. Do not send mail or invent replies.", business: "website-agency", priority: 4 }, now);
     if (task) report.created.push(task.id);
   }
