@@ -21,6 +21,7 @@ const state = {
   handsFree: false,
   orb: "idle",
   setup: "",
+  setupStep: 0,
   micId: storedMic(),
   mics: [],
   lastSpoken: "",
@@ -253,11 +254,14 @@ async function loadMics(stream) {
   state.mics = devices.filter(device => device.kind === "audioinput").map((device, index) => ({ id: device.deviceId, label: device.label || `Microphone ${index + 1}` }));
   if (stream && !state.micId) state.micId = stream.getAudioTracks()[0]?.getSettings?.().deviceId || "";
 }
+function talkHint() {
+  return phoneMode() ? "tap Talk" : "click the globe";
+}
 async function startListening() {
   if (state.muted) { stopMic(); setOrb("muted"); return; }
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Ctor) {
-    state.error = "This browser has no speech recognition. Use the latest Chrome or Edge on Windows, allow the microphone, then click the globe once.";
+    state.error = `This browser has no speech recognition. Use the latest Chrome or Edge, allow the microphone, then ${talkHint()}.`;
     setOrb("idle");
     render();
     return;
@@ -271,12 +275,14 @@ async function startListening() {
       await loadMics(state.micStream);
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
-        state.error = "Microphone permission was blocked. Allow it for this site in Windows, then click the globe again.";
+        state.error = `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`;
         setOrb("idle");
         render();
         return;
       }
-      state.error = "The selected microphone did not open. Choose another microphone, then click the globe.";
+      state.error = phoneMode()
+        ? "The microphone did not open. Allow microphone access for Jarvis, then tap Talk."
+        : "The selected microphone did not open. Choose another microphone, then click the globe.";
       setOrb("idle");
       render();
       return;
@@ -296,10 +302,10 @@ async function startListening() {
     const code = event.error;
     if (code === "aborted" || state.muted || state.orb === "speaking") return;
     state.error = code === "not-allowed"
-      ? "Microphone permission was blocked. Allow it for this site in Windows, then click the globe again."
+      ? `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`
       : code === "no-speech"
         ? ""
-        : "Listening failed. Click the globe to try again.";
+        : `Listening failed. ${phoneMode() ? "Tap Talk" : "Click the globe"} to try again.`;
     if (code === "no-speech" && state.handsFree && !state.muted) {
       setTimeout(() => { if (state.handsFree && !state.muted) startListening(); }, 300);
       return;
@@ -312,7 +318,7 @@ async function startListening() {
     recognition.start();
     setOrb("listening");
   } catch (error) {
-    state.error = "The microphone did not start. Click the globe once more.";
+    state.error = `The microphone did not start. ${phoneMode() ? "Tap Talk" : "Click the globe"} once more.`;
     setOrb("idle");
     render();
   }
@@ -682,25 +688,34 @@ function renderQuoteForm() {
   ]);
 }
 function renderChat() {
-  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000" });
-  return el("div", { class: "panel" }, [
-    el("div", { class: "thread", "aria-live": "polite" }, state.messages.map(bubble)),
-    box,
-    button("Send", async () => {
-      const text = box.value.trim();
-      if (!text) return;
-      try {
-        const data = await api("/api/chat", { method: "POST", body: { text } });
-        state.messages = data.messages;
-        render();
-        if (state.voiceOn) await speak(data.reply);
-      } catch (error) { state.error = error.message; render(); }
-    }, "primary"),
+  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000", rows: phoneMode() ? "2" : "4" });
+  return el("div", { class: "panel chat-panel" }, [
+    phoneMode() ? null : el("div", { class: "thread", "aria-live": "polite" }, state.messages.map(bubble)),
+    el("div", { class: "composer" }, [
+      box,
+      button("Send", async () => {
+        const text = box.value.trim();
+        if (!text) return;
+        try {
+          const data = await api("/api/chat", { method: "POST", body: { text } });
+          state.messages = data.messages;
+          render();
+          if (state.voiceOn) await speak(data.reply);
+        } catch (error) { state.error = error.message; render(); }
+      }, "primary"),
+    ]),
   ]);
+}
+function verifyNotice(verified = {}) {
+  const rows = ["gmail", "resend", "twilio", "shopify", "stripe", "outreach"].map(name => verified[name]).filter(Boolean);
+  const ok = rows.filter(item => item.connected === true || /accepted|answered|ready/i.test(item.reason || "")).length;
+  return `Checked ${rows.length} providers. ${ok} ready. Missing items stay listed in Guided setup. Secrets were not shown.`;
 }
 function renderIntegrations() {
   const ready = state.integrations?.ready || {};
   const links = state.integrations?.links || {};
+  const guide = state.integrations?.guide || { steps: [], missing: [] };
+  const step = guide.steps[state.setupStep || 0] || guide.steps[0];
   const postal = el("input", { "aria-label": "Postal address", maxlength: "200", value: state.integrations?.postal || "" });
   const inbox = el("input", { "aria-label": "Agency inbox", maxlength: "120" });
   const fromEmail = el("input", { "aria-label": "From email", maxlength: "120" });
@@ -710,43 +725,54 @@ function renderIntegrations() {
   const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
   const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1" });
   const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1" });
+  const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
+  const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
+  async function saveAndVerify() {
+    try {
+      const result = await api("/api/integrations", { method: "POST", body: {
+        postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value,
+        twilioSid: sid.value, twilioToken: token.value, twilioFrom: fromPhone.value, verifiedPhone: verified.value,
+      } });
+      state.integrations = result;
+      state.notice = ["Saved. Keys stay on the server.", verifyNotice(result.verified)].filter(Boolean).join(" ");
+      if (step && !result.guide?.steps?.find(item => item.id === step.id)?.ready) state.notice = `${state.notice} Still missing: ${step.missing || "complete this step."}`;
+    } catch (error) { state.error = error.message; }
+    render();
+  }
   return [
-    el("h2", {}, ["Accounts"]),
-    el("p", { class: "muted" }, ["Saved values stay on the server. A saved key is never shown again. Leave a field blank to keep its current value."]),
-    el("div", { class: "conn-row" }, [["postal", "Postal"], ["inbox", "Inbox"], ["fromEmail", "From"], ["composio", "Gmail"], ["shopify", "Shopify"], ["twilio", "Phone"]].map(([name, label]) => el("span", { class: "conn", "data-on": ready[name] ? "yes" : "no" }, [`${label} ${ready[name] ? "connected" : "not connected"}`]))),
-    field("Postal address", postal),
-    field("Agency inbox", inbox),
-    field("From email", fromEmail),
-    field("Composio key", composio),
-    field("Shopify admin token", shopify),
-    field("Twilio account SID", sid),
-    field("Twilio auth token", token),
-    field("Twilio phone number", fromPhone),
-    field("Verified owner phone", verified),
-    el("p", {}, [
-      link("Shopify", links.shopify), " · ", link("Twilio", links.twilio), " · ", link("Composio", links.composio), " · ", link("Resend", links.resend), " · ", link("Vercel", links.vercel),
-    ]),
-    button("Save accounts", async () => {
-      try {
-        state.integrations = await api("/api/integrations", { method: "POST", body: {
-          postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value,
-          twilioSid: sid.value, twilioToken: token.value, twilioFrom: fromPhone.value, verifiedPhone: verified.value,
-        } });
-        state.notice = "Accounts saved. Keys stay on the server.";
-      } catch (error) { state.error = error.message; }
-      render();
-    }, "primary"),
-    button("Test connections", async () => {
+    el("h2", {}, ["Guided setup"]),
+    el("p", { class: "muted" }, ["Authorize each provider on its own page when OAuth is available. Jarvis verifies immediately after save and never shows the secret again."]),
+    el("div", { class: "conn-row" }, (guide.steps.length ? guide.steps : [{ id: "postal", title: "Postal", ready: ready.postal }, { id: "gmail", title: "Inbox", ready: ready.composio || ready.inbox }, { id: "shopify", title: "Shopify", ready: ready.shopify }, { id: "twilio", title: "Phone", ready: ready.twilio }]).map((item, index) => el("button", {
+      type: "button", class: "conn", "data-on": item.ready ? "yes" : "no", onclick: () => { state.setupStep = index; render(); },
+    }, [`${item.title || item.id} ${item.ready ? "ready" : "needed"}`]))),
+    guide.missing?.length ? el("p", { class: "meta" }, [`Still needed: ${guide.missing.map(item => item.title).join(", ")}.`]) : el("p", { class: "ok" }, ["All four owner connections are marked ready."]),
+    step ? el("article", { class: "panel setup-card" }, [
+      el("h3", {}, [`Step ${(state.setupStep || 0) + 1}: ${step.title}`]),
+      el("p", {}, [step.ready ? "Connected." : step.missing]),
+      el("p", { class: "muted" }, [step.note]),
+      step.authUrl ? el("p", {}, [link(step.mode === "oauth" ? "Authorize on provider page" : "Open provider console", step.authUrl)]) : null,
+      ...(step.fields || []).map(name => field(labels[name] || name, inputs[name])),
+      el("div", { class: "row" }, [
+        button("Save and verify", saveAndVerify, "primary"),
+        button("Next step", () => { state.setupStep = Math.min((state.setupStep || 0) + 1, Math.max((guide.steps?.length || 1) - 1, 0)); render(); }),
+      ]),
+    ]) : null,
+    el("p", {}, [link("Shopify apps", links.shopifyApps || links.shopify), " · ", link("Twilio numbers", links.twilioNumbers || links.twilio), " · ", link("Composio", links.composio), " · ", link("Resend", links.resend), " · ", link("Vercel", links.vercel)]),
+    button("Test all connections", async () => {
       try {
         const result = await api("/api/integrations/test", { method: "POST", body: {} });
-        state.notice = [result.gmail, result.resend, result.twilio, result.shopify, result.stripe, result.outreach].map(item => item?.reason).filter(Boolean).join(" ");
+        state.notice = verifyNotice(result);
+        if (result.guide) state.integrations = { ...(state.integrations || {}), guide: result.guide, ready: result.guide.ready || state.integrations?.ready, links };
       } catch (error) { state.error = error.message; }
       render();
     }),
     button("Continue research", async () => {
       try {
         const result = await api("/api/operator/run", { method: "POST", body: {} });
-        state.notice = result.checks?.research?.note || result.reason || "Check finished.";
+        const created = result.checks?.autonomy?.created;
+        state.notice = created != null
+          ? `Autonomous tasks queued: ${created}. ${result.checks?.research?.note || result.reason || ""}`
+          : (result.checks?.research?.note || result.reason || "Check finished.");
         await refresh();
       } catch (error) { state.error = error.message; }
       render();
@@ -977,33 +1003,58 @@ function money(cents) {
   return Number.isInteger(cents) && cents > 0 ? `$${(cents / 100).toFixed(2)}` : "none recorded";
 }
 function renderCommand() {
-  const pipe = state.desk?.report?.pipeline || {};
-  const prospects = (state.desk?.report?.prospects || []).slice(0, 3);
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
   const done = (state.tasks || []).filter(task => task.status === "completed").length;
   const voiceState = state.muted ? "muted" : state.orb;
-  return el("section", { class: "command" }, [
-    el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Online" : "Not loaded"]),
+  const live = (state.desk?.notifications || []).slice(-3);
+  const missing = state.integrations?.guide?.missing || [];
+  return el("section", { class: "command assistant" }, [
+    el("p", { class: "brand" }, ["JARVIS"]),
+    el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Listening when you tap" : "Starting"]),
+    el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
+    el("p", { class: "orb-caption" }, [state.muted ? "Muted" : voiceState === "listening" ? "Listening…" : voiceState === "speaking" ? "Speaking…" : "Tap to talk"]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
     el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
-    el("button", { class: "orb talk", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; unlockAudio(); state.error = ""; startListening(); } }),
-    el("div", { class: "facts" }, [
-      el("p", {}, [`Done: ${done}`]),
-      el("p", {}, [`Opportunities: ${pipe.discovered ?? 0}`]),
-      el("p", {}, [`Recorded revenue: ${money(pipe.revenueCents)}`]),
-      el("p", {}, [`Approvals: ${waiting}`]),
+    el("div", { class: "live-strip", "aria-live": "polite" }, live.length
+      ? live.map(item => el("p", {}, [item.message]))
+      : [el("p", { class: "muted" }, [`Done ${done} · Approvals ${waiting} · ${state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"}`])]),
+    el("div", { class: "biz-rail" }, [
+      button("Buxme", () => { state.phoneTab = "Businesses"; state.section = "Buxme"; render(); }),
+      button("Agency", () => { state.phoneTab = "Businesses"; state.section = "Agency"; render(); }),
+      button("DriveNest", () => { state.phoneTab = "Businesses"; state.section = "DriveNest"; render(); }),
     ]),
-    prospects.length ? el("div", { class: "list" }, prospects.map(item => el("p", {}, [`${item.name}${item.industry ? ` · ${item.industry}` : ""}`]))) : el("p", { class: "muted" }, ["No new opportunity is saved."]),
-    renderChat(),
+    missing.length ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Settings"; state.section = "Settings"; state.setupStep = 0; render(); } }, [`Finish setup · ${missing.length} needed`]) : null,
+  ]);
+}
+function renderPhoneComposer() {
+  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000", rows: "2" });
+  return el("div", { class: "phone-composer" }, [
+    box,
+    button("Send", async () => {
+      const text = box.value.trim();
+      if (!text) return;
+      try {
+        const data = await api("/api/chat", { method: "POST", body: { text } });
+        state.messages = data.messages;
+        render();
+        if (state.voiceOn) await speak(data.reply);
+      } catch (error) { state.error = error.message; render(); }
+    }, "primary"),
   ]);
 }
 function renderActivity() {
   const retries = state.desk?.retries || [];
   const tasks = (state.tasks || []).filter(task => task.status !== "rejected").slice(0, 8);
-  return el("section", { class: "panel" }, [
-    el("h2", {}, ["Activity"]),
+  const notices = state.desk?.notifications || [];
+  const memory = state.desk?.memory || [];
+  return el("section", { class: "panel activity" }, [
+    el("h2", {}, ["Live activity"]),
     el("p", {}, [state.desk?.choice || "No current action is recorded."]),
-    retries.length ? el("p", {}, [`Retry queued: ${retries.map(item => item.area).join(", ")}`]) : el("p", { class: "muted" }, ["No city is waiting to be retried."]),
+    notices.length ? el("div", { class: "list live-feed" }, notices.slice().reverse().map(item => el("p", {}, [`${formatTime(item.at)} · ${item.message}`]))) : el("p", { class: "muted" }, ["No live notice yet."]),
+    retries.length ? el("p", {}, [`Retry queued: ${retries.map(item => item.area).join(", ")}`]) : null,
+    el("h2", {}, ["Memory"]),
+    memory.length ? el("div", { class: "list" }, memory.slice().reverse().map(item => el("p", { class: "muted" }, [item.text]))) : el("p", { class: "muted" }, ["No memory note is stored yet."]),
+    el("h2", {}, ["Workers"]),
     tasks.length ? el("div", { class: "list" }, tasks.map(taskCard)) : el("p", { class: "muted" }, ["No task has been stored."]),
     el("h2", {}, ["Recorded work"]),
     ...(state.logs || []).slice(-6).reverse().map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.message}`])),
@@ -1017,7 +1068,9 @@ function renderPhoneBusinesses() {
       renderDesk(ids[state.section]),
     ]);
   }
-  return el("section", { class: "list" }, ["Buxme", "Agency", "DriveNest"].map(name => button(name, () => { state.section = name; render(); }, "primary")));
+  return el("section", { class: "list biz-grid" }, ["Buxme", "Agency", "DriveNest"].map(name => el("button", {
+    type: "button", class: `biz-card biz-${name.toLowerCase()}`, onclick: () => { state.section = name; render(); },
+  }, [el("strong", {}, [name]), el("p", { class: "muted" }, [name === "Buxme" ? "Marketing drafts" : name === "Agency" ? "Research and demos" : "Product research"])])));
 }
 function renderInbox() {
   const waiting = state.desk?.waiting || [];
@@ -1047,10 +1100,11 @@ function render() {
         exitButton(),
       ]),
       el("main", { class: "content" }, [
-        state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
-        state.notice ? el("p", { class: "muted" }, [state.notice]) : null,
+        state.error ? el("p", { class: "error notice-line", role: "alert" }, [state.error]) : null,
+        state.notice ? el("p", { class: "muted notice-line" }, [state.notice]) : null,
         renderPhone(),
       ]),
+      (state.phoneTab || "Command") === "Command" ? renderPhoneComposer() : null,
       el("nav", { class: "dock", "aria-label": "Jarvis sections" }, PHONE_TABS.map(tab => el("button", {
         type: "button",
         class: "dock-tab",
@@ -1059,6 +1113,7 @@ function render() {
           state.phoneTab = tab;
           state.section = tab === "Settings" ? "Settings" : "Home";
           state.error = "";
+          state.notice = "";
           render();
         },
       }, [tab]))),

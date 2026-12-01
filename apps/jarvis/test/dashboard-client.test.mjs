@@ -15,4 +15,11 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /Activity/);
   assert.match(script, /Inbox/);
   assert.match(script, /class: "dock"/);
+  assert.match(script, /Guided setup/);
+  assert.match(script, /Authorize on provider page/);
+  assert.match(script, /Save and verify/);
+  assert.match(script, /hero-orb/);
+  assert.match(script, /live-strip/);
+  assert.match(script, /biz-rail/);
+  assert.match(script, /phone-composer/);
 });

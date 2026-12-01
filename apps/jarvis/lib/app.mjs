@@ -21,6 +21,7 @@ import { applyDiscovery, chooseWork, clearRetry, dueRetries, releaseCopyrightOnl
 import { nextResearch } from "./places.mjs";
 import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
+import { advanceAutonomy, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
 import { modelChain, spendCap, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
@@ -526,7 +527,22 @@ export function createApp(options = {}) {
         const state = await store.update(dayKey(new Date(nowFn())), current => {
           current.vault = saveVault(current.vault, body);
         });
-        return json({ ...publicIntegrations(env, state.vault), saved: true });
+        const live = applyVault(env, state.vault);
+        const [shop, growth, phone, mail, inbox] = await Promise.all([
+          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
+        ]);
+        return json({
+          ...publicIntegrations(env, state.vault),
+          saved: true,
+          verified: {
+            gmail: { connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+            resend: mail,
+            twilio: phone,
+            shopify: { connected: shop.connected === true, reason: shop.reason },
+            stripe: { connected: growth.connected === true, reason: growth.reason },
+            outreach: outreachStatus(live),
+          },
+        });
       }
       if (request.method === "POST" && path === "/api/integrations/test") {
         const current = await store.read(dayKey(new Date(nowFn())));
@@ -540,6 +556,7 @@ export function createApp(options = {}) {
           shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
           stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
           outreach: outreachStatus(live),
+          guide: publicIntegrations(env, current.vault).guide,
           sent: false,
         });
       }
@@ -557,6 +574,7 @@ export function createApp(options = {}) {
           retries: (current.settings?.researchRetries ?? []).map(item => ({ area: item.area, attempts: item.attempts, nextAt: item.nextAt })),
           choice: chooseWork(current).reason,
           connection: connectionFor(env, current.usage, new Date(nowFn())),
+          ...publicNotices(current),
         });
       }
       if (request.method === "GET" && path === "/api/businesses") {
@@ -847,6 +865,8 @@ export function createApp(options = {}) {
         shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
         stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
       }, now);
+      const guide = publicIntegrations(live, state.vault);
+      advanceAutonomy(state, { now, ready: guide.ready });
       recordOperatorRun(state, { trigger, connected: pulled.connected, created: once.created, now });
     });
     const run = saved.runs.at(-1);
@@ -869,8 +889,9 @@ export function createApp(options = {}) {
       buxme: saved.settings?.sources?.buxme ?? null,
       drivenest: saved.settings?.sources?.drivenest ?? null,
       outreach: { sent: saved.settings?.lastOutreach?.sent === true, reason: saved.settings?.lastOutreach?.reason ?? "" },
+      autonomy: saved.settings?.lastAutonomy ?? null,
     };
-    const report = { sent: saved.settings?.lastOutreach?.sent === true, performedExternal: saved.settings?.lastOutreach?.sent === true, durable, delay: pulled.delay, run, worker, calls, checks, pickup };
+    const report = { sent: saved.settings?.lastOutreach?.sent === true, performedExternal: saved.settings?.lastOutreach?.sent === true, durable, delay: pulled.delay, run, worker, calls, checks, pickup, ...publicNotices(saved) };
     if (!pulled.connected) return { connected: false, reason: pulled.reason, created: 0, duplicates: 0, drafts: [], remaining: 0, ...report };
     return {
       connected: true,

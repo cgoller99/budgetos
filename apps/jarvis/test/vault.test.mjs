@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { applyVault, publicIntegrations, saveVault } from "../lib/vault.mjs";
+import { applyVault, connectionGuide, publicIntegrations, saveVault } from "../lib/vault.mjs";
 
 const access = { buxme: "required", userId: "demo-admin" };
 const secret = "shpat-should-never-leak";
@@ -34,4 +34,15 @@ test("saved account values fill missing production settings and stay off the pag
   const live = applyVault({ RESEND_API_KEY: "re_test" }, saveVault({}, { postal: "1 Main Street, Decatur, GA 30030", shopifyToken: secret }));
   assert.equal(live.SHOPIFY_ADMIN_TOKEN, secret);
   assert.equal(publicIntegrations(live, {}).ready.shopify, true);
+});
+
+test("guided setup lists authorize links and missing reasons without secrets", () => {
+  const guide = connectionGuide({}, {});
+  assert.equal(guide.steps.length, 4);
+  assert.match(guide.steps.find(step => step.id === "gmail").authUrl, /composio/);
+  assert.match(guide.steps.find(step => step.id === "shopify").authUrl, /unungx-1m/);
+  assert.match(guide.missing.find(item => item.id === "postal").missing, /street address/i);
+  const shown = publicIntegrations({}, {});
+  assert.equal(shown.guide.missing.length, 4);
+  assert.equal(JSON.stringify(shown).includes("shpat"), false);
 });
