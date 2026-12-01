@@ -69,40 +69,49 @@ function queueSafe(state, { title, detail, business, priority }, now) {
   state.tasks ??= [];
   if (state.tasks.length >= 200 || state.tasks.some(task => task.title === title && !["rejected", "failed"].includes(task.status))) return null;
   const at = new Date(now).toISOString();
-  const task = { id: randomUUID(), title, detail: String(detail ?? "").slice(0, 4000), business, businessName: NAMES[business] || business, kind: /research|lookup|product/i.test(title) ? "research" : "status", risk: "low", priority, status: "approved", attempts: 0, model: { model: "notes" }, createdAt: at, audit: [{ type: "proposed", at, actor: "jarvis" }, { type: "approved", at, actor: "jarvis" }], externalSideEffects: [] };
+  const task = { id: randomUUID(), title, detail: String(detail ?? "").slice(0, 4000), business, businessName: NAMES[business] || business, kind: /research|lookup|product/i.test(title) ? "research" : /market|business|pricing|sales/i.test(title) ? "business" : "routine", risk: "low", priority, status: "approved", attempts: 0, model: { model: "notes" }, createdAt: at, audit: [{ type: "proposed", at, actor: "jarvis" }, { type: "approved", at, actor: "jarvis" }], externalSideEffects: [] };
   state.tasks.push(task);
   return task;
 }
 
 export function advanceAutonomy(state, { now = new Date(), ready = {} } = {}) {
-  const report = { created: [], demos: [], blocked: [], notified: [] };
+  const report = { created: [], demos: [], blocked: [], notified: [], reassessed: false };
   state.settings ??= {};
   const day = etDay(now);
   const slots = daySlots(now);
+  const bucket = slots[0];
   const seeded = state.settings.lastAutonomy?.day === day;
-  state.settings.dayPlan = { at: new Date(now).toISOString(), slots, day };
+  const idle = !(state.tasks ?? []).some(task => ["approved", "running", "proposed"].includes(task.status));
+  const hourShift = seeded && state.settings.lastAutonomy?.bucket !== bucket;
+  const shouldQueue = !seeded || (idle && hourShift);
+  report.reassessed = Boolean(seeded && shouldQueue);
+  state.settings.dayPlan = { at: new Date(now).toISOString(), slots, day, bucket };
   const open = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true);
-  if (!seeded && slots.includes("agency-demo")) {
-    for (const lead of open.slice(0, 3)) {
-      const demo = ensureDemo(state, lead, now);
-      if (!demo) continue;
-      report.demos.push(demo.prospect);
-      remember(state, `Prepared an unsent website demo for ${lead.name}.`, now);
-      pushNotice(state, `Website demo ready for ${lead.name}. Not launched.`, "demo", now);
-      report.notified.push(lead.name);
+  if (shouldQueue && slots.includes("agency-demo")) {
+    if (!seeded) {
+      for (const lead of open.slice(0, 3)) {
+        const demo = ensureDemo(state, lead, now);
+        if (!demo) continue;
+        report.demos.push(demo.prospect);
+        remember(state, `Prepared an unsent website demo for ${lead.name}.`, now);
+        pushNotice(state, `Website demo ready for ${lead.name}. Not launched.`, "demo", now);
+        report.notified.push(lead.name);
+      }
     }
     const task = queueSafe(state, { title: "Qualify next agency prospects from saved research", detail: "Use only saved OpenStreetMap leads. Draft notes and demos only. Do not send mail or invent replies.", business: "website-agency", priority: 4 }, now);
     if (task) report.created.push(task.id);
   }
-  if (!seeded && slots.includes("buxme-marketing")) {
-    const task = queueSafe(state, { title: "Draft Buxme marketing notes for later review", detail: "Prepare one unsent marketing outline from recorded product facts only. Do not post a video, buy ads, or invent downloads.", business: "buxme", priority: 3 }, now);
+  if (shouldQueue && slots.includes("buxme-marketing")) {
+    const title = report.reassessed ? "Refresh Buxme marketing outline for later review" : "Draft Buxme marketing notes for later review";
+    const task = queueSafe(state, { title, detail: "Prepare one unsent marketing outline from recorded product facts only. Do not post a video, buy ads, or invent downloads.", business: "buxme", priority: 3 }, now);
     if (task) { report.created.push(task.id); pushNotice(state, "Buxme marketing draft queued. Nothing was posted.", "buxme", now); }
   }
-  if (!seeded && slots.includes("drivenest-research")) {
-    const task = queueSafe(state, { title: "Research DriveNest red V410 notes without inventing cost", detail: "Summarize open product questions. Do not invent delivered cost, margin, or inventory. Do not publish.", business: "drivenest", priority: 3 }, now);
+  if (shouldQueue && slots.includes("drivenest-research")) {
+    const title = report.reassessed ? "Reassess DriveNest red V410 notes without inventing cost" : "Research DriveNest red V410 notes without inventing cost";
+    const task = queueSafe(state, { title, detail: "Summarize open product questions. Do not invent delivered cost, margin, or inventory. Do not publish.", business: "drivenest", priority: 3 }, now);
     if (task) { report.created.push(task.id); pushNotice(state, "DriveNest research queued. Cost stays unknown until Shopify and supplier facts are saved.", "drivenest", now); }
   }
-  if (!seeded && slots.includes("research")) {
+  if (shouldQueue && slots.includes("research")) {
     const route = nextResearch(state, 1);
     const task = queueSafe(state, { title: `Continue United States research toward ${route.places[0]}`, detail: "Use the hosted research route only. Retry queued cities first. Do not contact businesses.", business: "website-agency", priority: 5 }, now);
     if (task) report.created.push(task.id);
@@ -117,8 +126,17 @@ export function advanceAutonomy(state, { now = new Date(), ready = {} } = {}) {
       remember(state, item.reason, now);
     }
   }
-  if (!seeded) remember(state, `Day plan: ${slots.join(", ")}. Autonomous tasks created: ${report.created.length}. Demos: ${report.demos.length}.`, now);
-  state.settings.lastAutonomy = { day, at: new Date(now).toISOString(), created: report.created.length, total: (state.settings.lastAutonomy?.day === day ? Number(state.settings.lastAutonomy.total) || 0 : 0) + report.created.length, demos: report.demos.length, blocked: report.blocked.map(item => item.id) };
+  if (shouldQueue) remember(state, `${report.reassessed ? "Reassessed" : "Day plan"}: ${slots.join(", ")}. Tasks queued: ${report.created.length}. Demos: ${report.demos.length}.`, now);
+  state.settings.lastAutonomy = {
+    day,
+    at: new Date(now).toISOString(),
+    bucket,
+    created: report.created.length,
+    total: (state.settings.lastAutonomy?.day === day ? Number(state.settings.lastAutonomy.total) || 0 : 0) + report.created.length,
+    demos: (state.settings.lastAutonomy?.day === day ? Number(state.settings.lastAutonomy.demos) || 0 : 0) + report.demos.length,
+    blocked: report.blocked.map(item => item.id),
+    reassessed: report.reassessed,
+  };
   return report;
 }
 

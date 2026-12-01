@@ -18,7 +18,8 @@ function audit(task, type, details = {}) {
 }
 
 function requiredGate(task) {
-  const text = `${task.title}\n${task.detail}`;
+  // Gate words bind to the title only so notes like "do not send email" do not block safe work.
+  const text = String(task.title ?? "");
   if (/\bpublish\b/i.test(text)) return "publish";
   if (/\b(outreach|email)\b/i.test(text)) return "bulkOutreach";
   if (/\b(ads|advertising)\b/i.test(text)) return "advertising";
@@ -138,7 +139,7 @@ export async function produceTaskResult(task, ctx) {
   const inventory = await readBusinessInventory(ctx.repoRoot, task.business);
   const chain = modelChain(task.kind, ctx.env);
   const now = instant(ctx.now);
-  const connection = connectionFor(ctx.env, ctx.usage, now);
+  const connection = connectionFor(ctx.env, ctx.usage, now, ctx.headers);
   if (connection.connected) {
     const usage = {
       day: new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now),
@@ -162,6 +163,7 @@ export async function produceTaskResult(task, ctx) {
       fetchImpl: ctx.fetchImpl,
       now,
       kind: task.kind,
+      headers: ctx.headers,
     });
     if (thought.provider !== "gateway") {
       const error = new Error(thought.error || "The model did not answer.");

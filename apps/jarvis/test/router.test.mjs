@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { think } from "../lib/brain.mjs";
+import { connectionFor, gatewayCredential, think } from "../lib/brain.mjs";
 import { classifyJarvisTask, estimateSpendCents, modelChain, selectJarvisModel, spendCap } from "../lib/routing.mjs";
 
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
@@ -70,4 +70,22 @@ test("the five dollar ceiling stops the next model call", async () => {
   assert.match(blocked.reply, /\$5 daily spending ceiling/);
   assert.equal(estimateSpendCents({ prompt: 4, completion: 3 }), 1);
   assert.equal(estimateSpendCents({ prompt: 0, completion: 0 }), 1);
+});
+
+test("OIDC unlocks the gateway without an API key when the daily cap is set", async () => {
+  const env = { JARVIS_DAILY_REQUEST_CAP: "20", VERCEL_OIDC_TOKEN: "oidc-test-token" };
+  assert.equal(gatewayCredential(env).source, "oidc");
+  assert.equal(connectionFor(env, { day, requests: 0, spendCents: 0 }, new Date()).connected, true);
+  const result = await think({
+    text: "Give me a status update",
+    state: { tasks: [], messages: [], usage: { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {} } },
+    env,
+    now: new Date(),
+    fetchImpl: async (_url, options) => {
+      assert.match(options.headers.Authorization, /Bearer oidc-test-token/);
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OIDC answered." } }], usage: { prompt_tokens: 2, completion_tokens: 2 } }) };
+    },
+  });
+  assert.equal(result.provider, "gateway");
+  assert.equal(result.reply, "OIDC answered.");
 });

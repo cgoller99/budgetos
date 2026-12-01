@@ -323,6 +323,32 @@ async function startListening() {
     render();
   }
 }
+let lastTickAt = 0;
+async function maybeTick(force = false) {
+  if (!state.authenticated) return null;
+  if (!force && Date.now() - lastTickAt < 14 * 60 * 1000) return null;
+  lastTickAt = Date.now();
+  const previous = state.orb;
+  setOrb("working");
+  try {
+    const result = await api("/api/work/tick", { method: "POST", body: {} });
+    if (!result.skipped) {
+      const done = result.worker?.completed?.length || 0;
+      state.notice = done
+        ? `Autonomy tick completed ${done} task${done === 1 ? "" : "s"}. Drafts and research are not counted as sales.`
+        : (result.note || "Autonomy tick ran. No task finished this pass.");
+      await refresh();
+      render();
+    }
+    return result;
+  } catch (error) {
+    state.error = error.message;
+    render();
+    return null;
+  } finally {
+    if (state.orb === "working") setOrb(previous === "working" ? "idle" : previous);
+  }
+}
 async function refresh() {
   const [chat, tasks, logs, businesses, services, status, settings, desk, integrations] = await Promise.all([
     api("/api/chat"), api("/api/tasks"), api("/api/logs"), api("/api/businesses"), api("/api/services"), api("/api/status"), api("/api/settings"), api("/api/desk"), api("/api/integrations"),
@@ -336,6 +362,7 @@ async function refresh() {
   state.status = status;
   state.gates = settings.gates;
   state.integrations = integrations;
+  maybeTick(false);
 }
 function deskWait() {
   const operator = state.desk?.operator;
@@ -346,10 +373,11 @@ function connectionText() {
   const ai = state.services?.aiGateway;
   const link = state.status?.connection;
   const ceiling = state.services?.spendCeiling?.note || "Model spend stops at $5 per day.";
+  const persist = state.services?.persistence?.note || "";
   const statusText = link?.connected || ai?.connected
-    ? `AI connected. ${ai?.spendNote || "The model router can answer."}`
-    : (link?.reason || ai?.spendNote || "AI is not connected.");
-  return `${statusText} ${ceiling}`;
+    ? `AI connected via ${link?.auth || ai?.auth || "gateway"}. ${ai?.spendNote || "The model router can answer."}`
+    : (link?.reason || ai?.spendNote || "AI engine is disabled until a gateway credential and daily cap are present.");
+  return `${statusText} ${ceiling} ${persist}`.trim();
 }
 function routeText() {
   const routes = state.services?.aiGateway?.routes || {};
@@ -361,11 +389,27 @@ function queueText() {
   return `Approval required ${counts.proposed ?? 0} · Queued ${counts.approved ?? 0} · Running ${counts.running ?? 0} · Completed ${counts.completed ?? 0} · Failed ${counts.failed ?? 0} · Blocked ${counts.blocked ?? 0}`;
 }
 function serviceLabel(name, service) {
-  if (name === "aiGateway") return service.connected ? "Connected" : service.configured ? "Key present, spending cap off" : "Not connected";
+  if (name === "aiGateway") {
+    if (service.connected) return `Connected · ${service.auth || "gateway"}`;
+    if (service.configured) return "Credential present, spending cap off";
+    return "Not connected";
+  }
   if (name === "speech") return service.neural ? "Neural speech on" : "Device speech";
-  if (name === "persistence") return service.mode === "redis" ? "Redis" : "Local disk";
+  if (name === "persistence") {
+    if (service.mode === "supabase") return "BudgetOS database";
+    if (service.mode === "redis") return "Redis";
+    return "Local disk (not durable)";
+  }
   if (service.configured === true || service.localCommit === true) return "Configured";
   return "Not configured";
+}
+function opsStatus() {
+  const ai = state.status?.connection?.connected === true || state.services?.aiGateway?.connected === true;
+  const persist = state.services?.persistence?.mode;
+  if (!state.desk) return { on: false, text: "Starting" };
+  if (!ai) return { on: false, text: "AI engine off" };
+  if (persist === "supabase" || persist === "redis") return { on: true, text: "AI online" };
+  return { on: true, text: "AI online · local memory" };
 }
 function field(label, control) { return el("label", {}, [label, control]); }
 function button(label, onClick, className) { return el("button", { type: "button", class: className, onclick: onClick }, [label]); }
@@ -707,9 +751,16 @@ function renderChat() {
   ]);
 }
 function verifyNotice(verified = {}) {
-  const rows = ["gmail", "resend", "twilio", "shopify", "stripe", "outreach"].map(name => verified[name]).filter(Boolean);
-  const ok = rows.filter(item => item.connected === true || /accepted|answered|ready/i.test(item.reason || "")).length;
-  return `Checked ${rows.length} providers. ${ok} ready. Missing items stay listed in Guided setup. Secrets were not shown.`;
+  const names = ["gmail", "resend", "twilio", "shopify", "stripe", "outreach"];
+  const parts = names.map(name => {
+    const item = verified[name];
+    if (!item) return null;
+    const ready = item.connected === true || /accepted|answered|ready/i.test(item.reason || "");
+    return `${name}: ${ready ? "ready" : (item.reason || "not ready")}`;
+  }).filter(Boolean);
+  return parts.length
+    ? `Checked ${parts.length} providers. ${parts.join(" · ")}. Secrets were not shown.`
+    : "No provider answers were returned. Missing items stay listed in Guided setup.";
 }
 function renderIntegrations() {
   const ready = state.integrations?.ready || {};
@@ -952,10 +1003,11 @@ function renderPanel() {
       return el("label", {}, [input, ` Require approval for ${key}`]);
     });
     return el("section", { class: "panel" }, [
-      el("h2", {}, ["Connection"]),
+      el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
-      el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs once a day."]),
-      el("p", { class: "muted" }, [state.services?.persistence?.note || "Work is saved with the existing BudgetOS database when that connection is present."]),
+      el("p", { class: "muted" }, [`Memory: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
+      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
+      el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
       el("h2", {}, ["Approval gates"]),
@@ -1002,44 +1054,76 @@ function phoneMode() {
 function money(cents) {
   return Number.isInteger(cents) && cents > 0 ? `$${(cents / 100).toFixed(2)}` : "none recorded";
 }
+function orbCaption(voiceState) {
+  if (state.muted) return "Muted";
+  if (voiceState === "listening") return "Listening…";
+  if (voiceState === "thinking") return "Thinking…";
+  if (voiceState === "speaking") return "Speaking…";
+  if (voiceState === "working") return "Working…";
+  return "Tap to talk";
+}
 function renderCommand() {
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
   const done = (state.tasks || []).filter(task => task.status === "completed").length;
+  const running = (state.tasks || []).filter(task => task.status === "running").length;
   const voiceState = state.muted ? "muted" : state.orb;
   const live = (state.desk?.notifications || []).slice(-3);
   const missing = state.integrations?.guide?.missing || [];
+  const status = opsStatus();
+  const recent = (state.messages || []).slice(-4);
   return el("section", { class: "command assistant" }, [
     el("p", { class: "brand" }, ["JARVIS"]),
-    el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Listening when you tap" : "Starting"]),
+    el("p", { class: "conn", "data-on": status.on ? "yes" : "no" }, [status.text]),
     el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
-    el("p", { class: "orb-caption" }, [state.muted ? "Muted" : voiceState === "listening" ? "Listening…" : voiceState === "speaking" ? "Speaking…" : "Tap to talk"]),
+    el("p", { class: "orb-caption" }, [orbCaption(voiceState)]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
     el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
-    el("div", { class: "live-strip", "aria-live": "polite" }, live.length
-      ? live.map(item => el("p", {}, [item.message]))
-      : [el("p", { class: "muted" }, [`Done ${done} · Approvals ${waiting} · ${state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"}`])]),
+    el("div", { class: "live-strip", "aria-live": "polite" }, [
+      el("p", {}, [`Done ${done} · Running ${running} · Approvals ${waiting}`]),
+      ...(live.length ? live.map(item => el("p", {}, [item.message])) : [el("p", { class: "muted" }, [state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"])]),
+    ]),
+    recent.length ? el("div", { class: "thread command-thread", "aria-live": "polite" }, recent.map(bubble)) : el("p", { class: "muted" }, ["Conversation history appears here."]),
     el("div", { class: "biz-rail" }, [
       button("Buxme", () => { state.phoneTab = "Businesses"; state.section = "Buxme"; render(); }),
       button("Agency", () => { state.phoneTab = "Businesses"; state.section = "Agency"; render(); }),
       button("DriveNest", () => { state.phoneTab = "Businesses"; state.section = "DriveNest"; render(); }),
     ]),
+    el("div", { class: "row command-actions" }, [
+      button("Interrupt", interruptSpeech, "warn"),
+      button(state.voiceOn ? "Voice on" : "Voice off", () => { state.voiceOn = !state.voiceOn; if (state.voiceOn) unlockAudio(); render(); }),
+      button("Work now", () => maybeTick(true)),
+    ]),
     missing.length ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Settings"; state.section = "Settings"; state.setupStep = 0; render(); } }, [`Finish setup · ${missing.length} needed`]) : null,
   ]);
 }
 function renderPhoneComposer() {
-  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000", rows: "2" });
-  return el("div", { class: "phone-composer" }, [
+  const box = el("input", { type: "text", "aria-label": "Message Jarvis", maxlength: "2000", placeholder: "Ask Jarvis", autocomplete: "off", enterkeyhint: "send" });
+  const send = async () => {
+    const text = box.value.trim();
+    if (!text) return;
+    box.value = "";
+    setOrb("thinking");
+    try {
+      const data = await api("/api/chat", { method: "POST", body: { text } });
+      state.messages = data.messages;
+      state.voiceOn = true;
+      render();
+      await speak(data.reply);
+    } catch (error) {
+      state.error = error.message;
+      setOrb("idle");
+      render();
+    }
+  };
+  box.addEventListener("keydown", event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      send();
+    }
+  });
+  return el("div", { class: "phone-composer compact" }, [
     box,
-    button("Send", async () => {
-      const text = box.value.trim();
-      if (!text) return;
-      try {
-        const data = await api("/api/chat", { method: "POST", body: { text } });
-        state.messages = data.messages;
-        render();
-        if (state.voiceOn) await speak(data.reply);
-      } catch (error) { state.error = error.message; render(); }
-    }, "primary"),
+    el("button", { type: "button", class: "send-btn primary", "aria-label": "Send", onclick: send }, ["↑"]),
   ]);
 }
 function renderActivity() {
@@ -1096,7 +1180,7 @@ function render() {
   if (phoneMode()) {
     root.replaceChildren(el("div", { class: "shell phone" }, [
       el("header", { class: "phone-top" }, [
-        el("div", {}, [el("p", { class: "kicker" }, ["Jarvis"]), el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Online" : "Checking"])]),
+        el("div", {}, [el("p", { class: "kicker" }, ["Jarvis"]), el("p", { class: "conn", "data-on": opsStatus().on ? "yes" : "no" }, [opsStatus().text])]),
         exitButton(),
       ]),
       el("main", { class: "content" }, [
@@ -1116,7 +1200,7 @@ function render() {
           state.notice = "";
           render();
         },
-      }, [tab]))),
+      }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab])])),
     ]));
     const thread = document.querySelector(".thread");
     if (thread) thread.scrollTop = thread.scrollHeight;
@@ -1179,13 +1263,14 @@ setInterval(async () => {
     state.logs = logs.logs;
     state.status = status;
     state.services = services.services;
-    if (state.chatOpen || state.section === "Chat" || state.section === "Voice") {
+    if (state.chatOpen || state.section === "Chat" || state.section === "Voice" || phoneMode()) {
       const chat = await api("/api/chat");
       if (JSON.stringify(chat.messages) !== JSON.stringify(state.messages)) {
         state.messages = chat.messages;
         changed = true;
       }
     }
+    maybeTick(false);
     if (changed && !typing) render();
   } catch { /* keep the last saved state on screen */ }
 }, 3000);
