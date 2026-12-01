@@ -25,11 +25,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   }
   const inbox = await agencyInbox();
-  let tick = { skipped: true, note: "Autonomy tick was not attempted." };
+  let tick: Record<string, unknown> = { skipped: true, note: "Autonomy tick was not attempted." };
   try {
     tick = await jarvis.runDayTick();
   } catch (error) {
-    tick = { skipped: true, note: String(error?.message || error).slice(0, 200) };
+    const message = error instanceof Error ? error.message : String(error);
+    tick = { skipped: true, note: message.slice(0, 200) };
   }
   if (process.env.JARVIS_PRIORITY_CRON_ENABLED !== "true") {
     return NextResponse.json({ enabled: false, mode: "disabled", inbox, tick }, { headers });
