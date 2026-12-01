@@ -23,6 +23,7 @@ import { deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, 
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
 import { modelChain, spendCap, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
+import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
 import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
 import { createLimiter } from "./limits.mjs";
 import { commitApprovedSandbox } from "./gitGate.mjs";
@@ -125,7 +126,9 @@ function services(env) {
     })(),
     persistence: redisCredentials(env)
       ? { mode: "redis", configured: true, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "Conversations, tasks, approvals, and logs are stored in the existing Redis database and survive a restart." }
-      : { mode: "file", configured: false, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "This server stores data on local disk. A serverless deploy loses that disk on restart until an existing Upstash Redis database is configured. Jarvis does not create a database." },
+      : supabaseCredentials(env)
+        ? { mode: "supabase", configured: true, requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], note: "Conversations, tasks, approvals, and research are stored in the existing BudgetOS database and survive a restart." }
+        : { mode: "file", configured: false, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "This server stores data on local disk. A serverless deploy loses that disk on restart until an existing Upstash Redis database is configured. Jarvis does not create a database." },
   };
 }
 
@@ -160,9 +163,12 @@ export function createApp(options = {}) {
   const nowFn = options.now ?? (() => Date.now());
   const fetchImpl = options.fetchImpl ?? fetch;
   const redis = redisCredentials(env);
+  const database = supabaseCredentials(env);
   const store = options.store ?? (redis
     ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
-    : createStore(dataDir));
+    : database
+      ? createSupabaseStore({ url: database.url, key: database.key, fetchImpl })
+      : createStore(dataDir));
   const limiter = options.limiter ?? createLimiter({ fetchImpl, now: nowFn });
   const execFileImpl = options.execFileImpl;
   let failOnce = options.failOnce ?? null;
@@ -749,7 +755,7 @@ export function createApp(options = {}) {
     const current = await store.read(today);
     const seen = new Set((current.inbox ?? []).map(item => item.messageId));
     const pulled = await pullAgencyInbox({ env, fetchImpl, seen });
-    const durable = Boolean(redisCredentials(env)) || store.mode === "redis";
+    const durable = Boolean(redisCredentials(env)) || store.mode === "redis" || store.mode === "supabase";
     const once = pulled.connected ? await applyEvents(pulled.events) : { created: 0, duplicates: 0, drafts: [] };
     const twice = pulled.connected ? await applyEvents(pulled.events) : { duplicates: 0 };
     if (pulled.skipIds?.length) {
@@ -799,8 +805,8 @@ export function createApp(options = {}) {
         buxme: growth,
         drivenest: shop,
         outreach: sent.sent ? { ready: true, reason: sent.reason } : outreachStatus(env),
-        research: { examined, note: researchNote(examined, plan.places, plan.next) },
-        gmail: { configured: Boolean(env.COMPOSIO_API_KEY?.trim() || env.RESEND_API_KEY?.trim()), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+        research: { examined, prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length, note: researchNote(examined, plan.places, plan.next) },
+        gmail: { configured: Boolean(env.COMPOSIO_API_KEY?.trim() || (env.RESEND_API_KEY?.trim() && env.JARVIS_AGENCY_INBOX?.trim())), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
         redis, resend: mail, twilio: phone,
         shopify: { configured: Boolean(env.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
         stripe: { configured: Boolean(env.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
