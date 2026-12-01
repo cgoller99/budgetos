@@ -359,10 +359,62 @@ function serviceLabel(name, service) {
 }
 function field(label, control) { return el("label", {}, [label, control]); }
 function button(label, onClick, className) { return el("button", { type: "button", class: className, onclick: onClick }, [label]); }
+function appPath(value) {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//") || /[\s\\]/.test(value)) return "";
+  let url;
+  try { url = new URL(value, location.origin); } catch { return ""; }
+  if (url.origin !== location.origin) return "";
+  if (url.pathname === "/jarvis" || url.pathname.startsWith("/jarvis/")) return "";
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+function rememberReturn() {
+  const requested = appPath(new URLSearchParams(location.search).get("return") || "");
+  try {
+    if (requested) sessionStorage.setItem("jarvis-return", requested);
+    else if (!sessionStorage.getItem("jarvis-return")) {
+      let fromRef = "";
+      try {
+        const ref = new URL(document.referrer);
+        if (ref.origin === location.origin) fromRef = appPath(`${ref.pathname}${ref.search}${ref.hash}`);
+      } catch { /* opened directly */ }
+      sessionStorage.setItem("jarvis-return", fromRef || "/dashboard");
+    }
+  } catch { /* private mode still leaves through /dashboard */ }
+}
+function returnPath() {
+  const requested = appPath(new URLSearchParams(location.search).get("return") || "");
+  if (requested) return requested;
+  try {
+    const saved = appPath(sessionStorage.getItem("jarvis-return") || "");
+    if (saved) return saved;
+  } catch { /* fall through */ }
+  return "/dashboard";
+}
+function leaveJarvis() {
+  interruptSpeech();
+  location.assign(returnPath());
+}
+function exitButton() {
+  return el("button", {
+    type: "button",
+    class: "exit",
+    "aria-label": "Close Jarvis and return to Buxme",
+    onclick: () => leaveJarvis(),
+  }, ["Close"]);
+}
+function fitScreen() {
+  const height = window.visualViewport?.height || window.innerHeight;
+  document.documentElement.style.setProperty("--jarvis-height", `${Math.round(height)}px`);
+}
+rememberReturn();
+fitScreen();
+window.addEventListener("resize", fitScreen);
+window.visualViewport?.addEventListener("resize", fitScreen);
 
 function renderLogin() {
   if (state.buxme) {
     root.replaceChildren(el("main", { class: "login" }, [el("section", { class: "card" }, [
+      el("div", { class: "row" }, [exitButton()]),
       el("p", { class: "kicker" }, ["Jarvis"]),
       el("h1", {}, ["Command"]),
       el("p", { class: "muted" }, ["Sign in to Buxme with the admin account. Jarvis opens from that session."]),
@@ -382,6 +434,7 @@ function renderLogin() {
       render();
     } catch (error) { state.error = error.message; render(); }
   } }, [
+    el("div", { class: "row" }, [exitButton()]),
     el("p", { class: "kicker" }, ["Jarvis"]),
     el("h1", {}, ["Command"]),
     el("p", { class: "muted" }, ["This is Jarvis, separate from Buxme. Sign in with the owner password configured on this server."]),
@@ -866,7 +919,7 @@ function render() {
   root.replaceChildren(el("div", { class: "shell desktop" }, [
     el("header", { class: "top" }, [
       el("p", { class: "kicker" }, ["Jarvis"]),
-      el("div", { class: "row" }, [micSelect, button(state.muted ? "Unmute" : "Mute", () => { if (state.muted) { state.muted = false; setOrb("idle"); render(); } else muteNow(); })]),
+      el("div", { class: "row" }, [exitButton(), micSelect, button(state.muted ? "Unmute" : "Mute", () => { if (state.muted) { state.muted = false; setOrb("idle"); render(); } else muteNow(); })]),
     ]),
     el("aside", { class: "orb-wrap" }, [
       el("button", { class: "orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : `Jarvis is ${voiceState}. Talk.`, onclick: () => { if (state.muted) return; state.handsFree = true; unlockAudio(); state.error = ""; startListening(); } }),
