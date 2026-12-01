@@ -69,6 +69,10 @@ test("the hosted check records the city, the store, and the research target with
   });
   const report = await app.collectInbox("schedule");
   assert.equal(report.sent, false);
+  assert.equal(report.checks.shopify.configured, true);
+  assert.equal(report.checks.outreach.sent, false);
+  assert.match(report.checks.research.note, /No prospect was invented/);
+  assert.equal(JSON.stringify(report.checks).includes(secret), false);
   const saved = await app.store.read("2026-11-25");
   assert.equal(saved.settings.sources.research.target, 1000);
   assert.match(saved.settings.sources.research.note, /No prospect was invented/);

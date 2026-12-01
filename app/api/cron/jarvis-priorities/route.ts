@@ -6,6 +6,7 @@ import { prioritizeAutonomousSignals } from "@/lib/ai-team/autonomousPriorities"
 import { createApp } from "../../../../apps/jarvis/lib/app.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 const headers = { "Cache-Control": "private, no-store, max-age=0" };
 const jarvis = createApp({
   dataDir: process.env.JARVIS_DATA_DIR || (process.env.VERCEL === "1" ? "/tmp/jarvis" : undefined),

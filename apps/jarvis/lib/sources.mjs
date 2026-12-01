@@ -137,7 +137,7 @@ export async function probeRedis(env = {}, fetchImpl = fetch) {
   const token = String(env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || "").trim();
   if (!url || !token) return { configured: false, connected: false, reason: "Redis is not configured. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the existing KV pair." };
   try {
-    const response = await fetchImpl(url.replace(/\/$/, ""), { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(["PING"]) });
+    const response = await fetchImpl(url.replace(/\/$/, ""), { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(["PING"]), signal: AbortSignal.timeout(8000) });
     const body = response?.ok && typeof response.json === "function" ? await response.json() : {};
     const ok = response?.ok === true && body?.result === "PONG";
     return { configured: true, connected: ok, reason: ok ? "Redis answered PONG." : `Redis returned ${response?.status || "no status"}.` };
