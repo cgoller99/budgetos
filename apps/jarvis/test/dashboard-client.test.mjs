@@ -11,4 +11,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /Interrupt/);
   assert.match(script, /source === "gateway"/);
   assert.match(script, /setInterval/);
+  assert.match(script, /Command/);
+  assert.match(script, /Activity/);
+  assert.match(script, /Inbox/);
+  assert.match(script, /class: "dock"/);
 });

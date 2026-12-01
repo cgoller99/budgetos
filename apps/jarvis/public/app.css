@@ -148,5 +148,41 @@ button.orb { min-height: 0; border-radius: 50%; }
   .nav { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .orb::before, .orb::after { animation: none; }
+  .orb::before, .orb::after, .shell.phone .orb.talk { animation: none; }
 }
+.conn[data-on="yes"] { color: var(--ok); }
+.conn[data-on="no"] { color: var(--danger); }
+.conn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.shell.phone {
+  display: flex;
+  flex-direction: column;
+  height: var(--jarvis-height, 100dvh);
+  max-height: var(--jarvis-height, 100dvh);
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  gap: 0;
+}
+.phone-top, .dock { flex: none; }
+.phone-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 12px; }
+.shell.phone .content { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 0 12px 24px; }
+.shell.phone textarea { min-height: 72px; }
+.shell.phone .command { display: grid; justify-items: center; align-content: start; gap: 8px; text-align: center; }
+.shell.phone .headline { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.shell.phone .orb.talk { width: min(112px, 30vw); }
+.shell.phone .thread { max-height: 22dvh; }
+.shell.phone .command .panel { width: 100%; }
+.shell.phone .facts { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; }
+.shell.phone .facts p, .shell.phone .thread, .shell.phone .composer { width: 100%; }
+.shell.phone .composer { position: sticky; bottom: 0; margin-bottom: 12px; }
+.shell.phone .home-grid, .shell.phone .grid { grid-template-columns: 1fr; }
+.dock {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  background: rgba(4, 12, 24, 0.96);
+  border-top: 1px solid var(--line);
+}
+.dock-tab { min-width: 0; min-height: 48px; padding: 4px; text-align: center; font-size: 0.72rem; background: transparent; }
+.dock-tab[aria-current="page"] { color: var(--cyan); background: rgba(126, 224, 255, 0.1); }
+.stack { display: grid; gap: 10px; min-width: 0; }

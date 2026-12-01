@@ -4,6 +4,7 @@ const state = {
   authenticated: false,
   buxme: false,
   section: "Home",
+  phoneTab: "Command",
   desk: null,
   chatOpen: false,
   muted: false,
@@ -44,10 +45,12 @@ function el(tag, attrs = {}, children = []) {
     else if (value === false || value == null) continue;
     else node.setAttribute(key, String(value));
   }
-  for (const child of [].concat(children)) {
-    if (child == null || child === false) continue;
+  const append = child => {
+    if (child == null || child === false) return;
+    if (Array.isArray(child)) { for (const item of child) append(item); return; }
     node.append(child.nodeType ? child : document.createTextNode(String(child)));
-  }
+  };
+  append(children);
   return node;
 }
 function formatTime(iso) {
@@ -409,7 +412,13 @@ function fitScreen() {
 }
 rememberReturn();
 fitScreen();
-window.addEventListener("resize", fitScreen);
+let phoneLayout = phoneMode();
+window.addEventListener("resize", () => {
+  fitScreen();
+  const next = phoneMode();
+  if (next !== phoneLayout && state.authenticated) { phoneLayout = next; render(); }
+  else phoneLayout = next;
+});
 window.visualViewport?.addEventListener("resize", fitScreen);
 
 function renderLogin() {
@@ -701,11 +710,10 @@ function renderIntegrations() {
   const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
   const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1" });
   const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1" });
-  const mark = name => ready[name] ? "saved" : "missing";
   return [
     el("h2", {}, ["Accounts"]),
     el("p", { class: "muted" }, ["Saved values stay on the server. A saved key is never shown again. Leave a field blank to keep its current value."]),
-    el("p", {}, [`Postal ${mark("postal")}. Inbox ${mark("inbox")}. From ${mark("fromEmail")}. Gmail ${mark("composio")}. Shopify ${mark("shopify")}. Phone ${mark("twilio")}.`]),
+    el("div", { class: "conn-row" }, [["postal", "Postal"], ["inbox", "Inbox"], ["fromEmail", "From"], ["composio", "Gmail"], ["shopify", "Shopify"], ["twilio", "Phone"]].map(([name, label]) => el("span", { class: "conn", "data-on": ready[name] ? "yes" : "no" }, [`${label} ${ready[name] ? "connected" : "not connected"}`]))),
     field("Postal address", postal),
     field("Agency inbox", inbox),
     field("From email", fromEmail),
@@ -961,8 +969,104 @@ function renderPanel() {
 function stat(label, value, detail) {
   return el("article", { class: "stat" }, [el("h2", {}, [label]), el("strong", {}, [String(value)]), el("p", { class: "muted" }, [detail])]);
 }
+const PHONE_TABS = ["Command", "Activity", "Businesses", "Inbox", "Settings"];
+function phoneMode() {
+  return window.matchMedia("(max-width: 899px)").matches;
+}
+function money(cents) {
+  return Number.isInteger(cents) && cents > 0 ? `$${(cents / 100).toFixed(2)}` : "none recorded";
+}
+function renderCommand() {
+  const pipe = state.desk?.report?.pipeline || {};
+  const prospects = (state.desk?.report?.prospects || []).slice(0, 3);
+  const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
+  const done = (state.tasks || []).filter(task => task.status === "completed").length;
+  const voiceState = state.muted ? "muted" : state.orb;
+  return el("section", { class: "command" }, [
+    el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Online" : "Not loaded"]),
+    el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
+    el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
+    el("button", { class: "orb talk", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; unlockAudio(); state.error = ""; startListening(); } }),
+    el("div", { class: "facts" }, [
+      el("p", {}, [`Done: ${done}`]),
+      el("p", {}, [`Opportunities: ${pipe.discovered ?? 0}`]),
+      el("p", {}, [`Recorded revenue: ${money(pipe.revenueCents)}`]),
+      el("p", {}, [`Approvals: ${waiting}`]),
+    ]),
+    prospects.length ? el("div", { class: "list" }, prospects.map(item => el("p", {}, [`${item.name}${item.industry ? ` · ${item.industry}` : ""}`]))) : el("p", { class: "muted" }, ["No new opportunity is saved."]),
+    renderChat(),
+  ]);
+}
+function renderActivity() {
+  const retries = state.desk?.retries || [];
+  const tasks = (state.tasks || []).filter(task => task.status !== "rejected").slice(0, 8);
+  return el("section", { class: "panel" }, [
+    el("h2", {}, ["Activity"]),
+    el("p", {}, [state.desk?.choice || "No current action is recorded."]),
+    retries.length ? el("p", {}, [`Retry queued: ${retries.map(item => item.area).join(", ")}`]) : el("p", { class: "muted" }, ["No city is waiting to be retried."]),
+    tasks.length ? el("div", { class: "list" }, tasks.map(taskCard)) : el("p", { class: "muted" }, ["No task has been stored."]),
+    el("h2", {}, ["Recorded work"]),
+    ...(state.logs || []).slice(-6).reverse().map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.message}`])),
+  ]);
+}
+function renderPhoneBusinesses() {
+  const ids = { Buxme: "buxme", Agency: "website-agency", DriveNest: "drivenest" };
+  if (ids[state.section]) {
+    return el("section", { class: "stack" }, [
+      button("Back", () => { state.section = "Home"; render(); }),
+      renderDesk(ids[state.section]),
+    ]);
+  }
+  return el("section", { class: "list" }, ["Buxme", "Agency", "DriveNest"].map(name => button(name, () => { state.section = name; render(); }, "primary")));
+}
+function renderInbox() {
+  const waiting = state.desk?.waiting || [];
+  return el("section", { class: "panel" }, [
+    el("h2", {}, ["Inbox"]),
+    waiting.length ? el("div", { class: "list" }, waiting.map(item => el("article", { class: "item" }, [
+      el("h3", {}, [item.title]),
+      el("p", { class: "muted" }, ["Not sent"]),
+      button("Open", () => { openDraft(item.id); state.phoneTab = "Businesses"; state.section = "Agency"; render(); }),
+    ]))) : el("p", { class: "muted" }, ["No reply is waiting."]),
+    ...(state.desk?.calls || []).slice(-4).map(call => el("p", {}, [call.note || call.status || "Call recorded"])),
+  ]);
+}
+function renderPhone() {
+  if (state.phoneTab === "Activity") return renderActivity();
+  if (state.phoneTab === "Businesses") return renderPhoneBusinesses();
+  if (state.phoneTab === "Inbox") return renderInbox();
+  if (state.phoneTab === "Settings") return renderPanel();
+  return renderCommand();
+}
 function render() {
   if (!state.authenticated) { renderLogin(); return; }
+  if (phoneMode()) {
+    root.replaceChildren(el("div", { class: "shell phone" }, [
+      el("header", { class: "phone-top" }, [
+        el("div", {}, [el("p", { class: "kicker" }, ["Jarvis"]), el("p", { class: "conn", "data-on": state.desk ? "yes" : "no" }, [state.desk ? "Online" : "Checking"])]),
+        exitButton(),
+      ]),
+      el("main", { class: "content" }, [
+        state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
+        state.notice ? el("p", { class: "muted" }, [state.notice]) : null,
+        renderPhone(),
+      ]),
+      el("nav", { class: "dock", "aria-label": "Jarvis sections" }, PHONE_TABS.map(tab => el("button", {
+        type: "button",
+        class: "dock-tab",
+        "aria-current": (state.phoneTab || "Command") === tab ? "page" : null,
+        onclick: () => {
+          state.phoneTab = tab;
+          state.section = tab === "Settings" ? "Settings" : "Home";
+          state.error = "";
+          render();
+        },
+      }, [tab]))),
+    ]));
+    const thread = document.querySelector(".thread");
+    if (thread) thread.scrollTop = thread.scrollHeight;
+    return;
+  }
   const tabs = ["Buxme", "Agency", "DriveNest"].map(section => el("button", {
     type: "button",
     class: `tab tab-${section.toLowerCase()}`,
