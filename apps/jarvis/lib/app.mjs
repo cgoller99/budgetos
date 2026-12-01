@@ -223,6 +223,7 @@ export function createApp(options = {}) {
       kind: meta.kind ?? "",
       error: meta.error ?? "",
       attempted: meta.attempted ?? [],
+      toolsUsed: meta.toolsUsed ?? [],
     });
     if (state.messages.length > 80) state.messages.splice(0, state.messages.length - 80);
   }
@@ -323,6 +324,21 @@ export function createApp(options = {}) {
     return { ...finished, blocked: begun.blocked, recovered: begun.recovered, skipped: begun.skipped };
   }
 
+  function adoptState(target, source) {
+    for (const key of Object.keys(source || {})) target[key] = source[key];
+  }
+
+  async function persistWorking(working, day) {
+    await store.update(day, current => {
+      for (const key of [
+        "messages", "tasks", "leads", "drafts", "logs", "usage", "settings", "vault",
+        "runs", "calls", "inbox", "previews", "quotes", "reports", "issues", "notifications", "memory",
+      ]) {
+        if (working[key] !== undefined) current[key] = working[key];
+      }
+    });
+  }
+
   async function converse(state, text) {
     const clean = String(text ?? "").trim();
     if (!clean || clean.length > 2000) throw Object.assign(new Error("Message must be 1 to 2000 characters."), { status: 400 });
@@ -344,7 +360,73 @@ export function createApp(options = {}) {
         remember(state, recorded, { source: "records" });
         return state.messages.at(-1);
       }
-      const thought = await think({ text: clean, state, env, fetchImpl, now: new Date(nowFn()), headers: requestHeaders });
+      const day = dayKey(new Date(nowFn()));
+      const thought = await think({
+        text: clean,
+        state,
+        env,
+        fetchImpl,
+        now: new Date(nowFn()),
+        headers: requestHeaders,
+        toolCtx: {
+          state,
+          env,
+          fetchImpl,
+          now: new Date(nowFn()),
+          headers: requestHeaders,
+          storeMode: store.mode,
+          services: () => services(env, requestHeaders, store.mode),
+          ops: {
+            researchArea: async area => {
+              const now = new Date(nowFn());
+              const today = dayKey(now);
+              state.settings ??= {};
+              const repeat = state.settings.discoveryArea === area
+                && state.settings.lastDiscoveryDay === today
+                && state.settings.lastDiscoveryOk !== false;
+              let found = null;
+              if (!repeat) {
+                try {
+                  found = await searchBusinesses({
+                    area,
+                    now,
+                    fetchImpl,
+                    prefer: (state.leads ?? [])
+                      .filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`))
+                      .map(lead => lead.sourceId),
+                  });
+                } catch {
+                  found = { prospects: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." };
+                }
+              }
+              state.settings.discoveryArea = area;
+              if (found) applyDiscovery(state, found, { area, now });
+              return {
+                area,
+                repeated: Boolean(repeat && !found),
+                report: state.reports?.at(-1) ?? null,
+                prospects: (found?.prospects || []).slice(0, 8).map(item => ({
+                  name: item.name,
+                  industry: item.industry,
+                  evidence: item.evidence,
+                })),
+              };
+            },
+            runDayTick: async () => {
+              await persistWorking(state, day);
+              const result = await runDayTick();
+              adoptState(state, await store.read(day));
+              return result;
+            },
+            collectInbox: async trigger => {
+              await persistWorking(state, day);
+              const result = await collectInbox(trigger || "chat-tool");
+              adoptState(state, await store.read(day));
+              return result;
+            },
+          },
+        },
+      });
       state.usage = thought.usage;
       remember(state, thought.reply, {
         source: thought.source,
@@ -353,6 +435,7 @@ export function createApp(options = {}) {
         kind: thought.kind,
         error: thought.error ?? "",
         attempted: thought.attempted,
+        toolsUsed: thought.toolsUsed ?? [],
       });
     }
     return state.messages.at(-1);
@@ -519,7 +602,17 @@ export function createApp(options = {}) {
           });
           return json(spoken(result.messages));
         }
-        const result = await store.update(dayKey(new Date(nowFn())), state => converse(state, text));
+        const day = dayKey(new Date(nowFn()));
+        const working = await store.read(day);
+        await converse(working, text);
+        const result = await store.update(day, current => {
+          for (const key of [
+            "messages", "tasks", "leads", "drafts", "logs", "usage", "settings", "vault",
+            "runs", "calls", "inbox", "previews", "quotes", "reports", "issues", "notifications", "memory",
+          ]) {
+            if (working[key] !== undefined) current[key] = working[key];
+          }
+        });
         return json(spoken(result.messages));
       }
       if (request.method === "POST" && path === "/api/speech") {
