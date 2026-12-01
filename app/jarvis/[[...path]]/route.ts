@@ -1,3 +1,4 @@
+import { getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../apps/jarvis/lib/app.mjs";
 import { dashboardAssets, mountJarvis } from "../../../apps/jarvis/lib/mount.mjs";
 import { verifyJarvisAdmin } from "../../../lib/jarvis/buxmeAdmin";
@@ -13,11 +14,27 @@ const jarvis = createApp({
 });
 
 const SHARE_PATH = /^\/jarvis\/share\/([A-Za-z0-9_-]{43})$/;
+/** Shell assets must load even when the session cookie is delayed in iOS WebView. */
+const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|silence\.wav)$/;
+
+function refreshOidc() {
+  try {
+    const token = getVercelOidcTokenSync()?.trim();
+    if (token) process.env.VERCEL_OIDC_TOKEN = token;
+  } catch {
+    /* API key or a later request can still authorize the gateway. */
+  }
+}
 
 async function handle(request: Request) {
-  const share = new URL(request.url).pathname.match(SHARE_PATH);
-  if (share && (request.method === "GET" || request.method === "HEAD")) {
-    return mountJarvis(request, jarvis, "/jarvis", { shareToken: share[1] });
+  refreshOidc();
+  const pathname = new URL(request.url).pathname;
+  if (SHARE_PATH.test(pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    const share = pathname.match(SHARE_PATH);
+    return mountJarvis(request, jarvis, "/jarvis", { shareToken: share?.[1] });
+  }
+  if (PUBLIC_ASSET.test(pathname) && (request.method === "GET" || request.method === "HEAD")) {
+    return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
   }
   const admin = await verifyJarvisAdmin();
   if (!admin.ok) return denied(request, admin.status, admin.error);
@@ -26,7 +43,8 @@ async function handle(request: Request) {
 
 function denied(request: Request, status: number, error: string) {
   const url = new URL(request.url);
-  if (!url.pathname.startsWith("/jarvis/api") && status === 401 && request.method === "GET") {
+  const htmlLike = !url.pathname.startsWith("/jarvis/api");
+  if (htmlLike && status === 401 && (request.method === "GET" || request.method === "HEAD")) {
     const login = new URL("/login", url.origin);
     login.searchParams.set("redirect", "/jarvis");
     return Response.redirect(login, 303);

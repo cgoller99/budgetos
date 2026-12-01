@@ -24,4 +24,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-The employee loop can research, remember, and choose the next city. It cannot send mail, read replies, place the owner call, or read DriveNest cost until the four account values in `JARVIS_STATUS.md` are saved.
+Priority is confirming the iPhone load fix after shell assets were gated behind admin auth. The employee loop can research and remember in Supabase. It cannot send mail, read replies, place the owner call, or read DriveNest cost until the account values in `JARVIS_STATUS.md` are saved. Hosted ticks need `CRON_SECRET` in GitHub Actions for phone-locked autonomy.
