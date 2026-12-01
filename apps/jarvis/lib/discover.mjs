@@ -137,6 +137,13 @@ function publicEmail(tags) {
   const raw = String(tags?.email || tags?.["contact:email"] || "").trim().toLowerCase();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) ? raw.slice(0, 120) : "";
 }
+function pageEmail(html) {
+  const match = String(html || "").match(/mailto:\s*([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i);
+  if (!match) return "";
+  const email = match[1].toLowerCase().slice(0, 120);
+  if (/(^noreply@|^no-reply@|@(?:example\.com|sentry\.io|wixpress\.com|schema\.org)$)/i.test(email)) return "";
+  return email;
+}
 function candidate(element, industry) {
   const tags = element?.tags ?? {};
   const name = String(tags.name ?? "").replace(/[\r\n]/g, " ").trim().slice(0, 80);
@@ -149,7 +156,7 @@ async function judge(item, fetchImpl, now) {
   const where = item.identity.number ? `${item.identity.number} ${item.identity.road}` : `phone ${item.identity.phone}`;
   const verdict = (html, site, matched) => {
     const old = pageEvidence(html, now) || (STALE.test(hostOf(site)) ? `The listed host is outdated (${hostOf(site)}).` : "");
-    return { opportunity: Boolean(old), site: old ? "" : site, evidence: old ? `${old} The page matches the name and ${matched}.` : `Website ${site} matches the name and ${matched}. No offer was drafted.` };
+    return { opportunity: Boolean(old), site: old ? "" : site, email: pageEmail(html), evidence: old ? `${old} The page matches the name and ${matched}.` : `Website ${site} matches the name and ${matched}. No offer was drafted.` };
   };
   const listed = publicHttpUrl(item.listed);
   const listedHost = hostOf(listed).toLowerCase();
@@ -187,7 +194,7 @@ async function qualifyAll(elements, industry, fetchImpl, now, prefer = []) {
     attempts += 1;
     const verdict = await judge(item, fetchImpl, now);
     if (!verdict) continue;
-    (verdict.opportunity ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "", email: item.email || "" });
+    (verdict.opportunity ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "", email: item.email || verdict.email || "" });
   }
   return { prospects, checked };
 }
@@ -206,7 +213,7 @@ async function overpass(bbox, industry, fetchImpl) {
   const data = `[out:json][timeout:12];(node["${industry.key}"="${industry.value}"]["name"](${box});way["${industry.key}"="${industry.value}"]["name"](${box}););out center 80;`;
   for (const host of OVERPASS) {
     try {
-      const response = await fetchImpl(host, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(data)}`, signal: AbortSignal.timeout(15000) });
+      const response = await fetchImpl(host, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(data)}`, signal: AbortSignal.timeout(8000) });
       if (!response?.ok || typeof response.json !== "function") continue;
       const body = await response.json();
       if (Array.isArray(body?.elements)) return body.elements;
@@ -221,15 +228,16 @@ export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = []
     let part;
     try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index }); }
     catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
+    if (part.error && /did not respond/i.test(part.error)) {
+      merged.error = part.error;
+      break;
+    }
     merged.areas.push(area);
     merged.prospects.push(...(part.prospects ?? []));
     merged.checked.push(...(part.checked ?? []));
     merged.scanned += Number(part.scanned) || 0;
     if (!merged.industry && part.industry) merged.industry = part.industry;
-    if (part.error) {
-      merged.error = part.error;
-      if (/did not respond/i.test(part.error)) break;
-    }
+    if (part.error) merged.error = part.error;
     merged.advanced = merged.areas.length;
   }
   return merged;
@@ -290,7 +298,8 @@ export function applyDiscovery(state, found, { area, now }) {
   const added = [];
   const noted = [];
   let skipped = 0;
-  if (!found.error) {
+  const keep = !found.error || (found.checked?.length || 0) + (found.prospects?.length || 0) > 0;
+  if (keep) {
     for (const item of found.checked ?? []) {
       if (EXCLUSIONS.some(rule => rule.test.test(item.name))) continue;
       const prior = state.leads.find(lead => lead.sourceId === item.sourceId);
@@ -312,9 +321,10 @@ export function applyDiscovery(state, found, { area, now }) {
   }
   const offer = prepareOffer(state, at);
   const accomplished = [];
-  if (found.error) accomplished.push("The lookup did not finish. No prospects were invented.");
+  if (found.error && !added.length && !noted.length) accomplished.push("The lookup did not finish. No prospects were invented.");
   else if (added.length) accomplished.push(`Found ${added.length} real ${found.industry} ${added.length === 1 ? "business" : "businesses"} in ${area} on OpenStreetMap. None were contacted.`);
   else if (!noted.length) accomplished.push(`Checked ${found.scanned ?? 0} ${found.industry || "OpenStreetMap"} listings in ${area}. No new missing or outdated website was found. No prospects were invented.`);
+  if (found.error && (added.length || noted.length)) accomplished.push(found.error);
   for (const line of noted.slice(0, 3)) accomplished.push(line);
   if (offer) accomplished.push(`Prepared an unsent offer checklist for ${offer.name}. The price is blank.`);
   const report = pushReport(state, now, accomplished, found.error ? [found.error] : []);
