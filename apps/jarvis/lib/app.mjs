@@ -919,17 +919,38 @@ export function createApp(options = {}) {
   async function runDayTick() {
     const now = new Date(nowFn());
     const today = dayKey(now);
-    const current = await store.read(today);
-    const due = !current.settings?.nextTickAt || Date.parse(current.settings.nextTickAt) <= now.getTime();
-    if (!due) {
-      return { skipped: true, nextTickAt: current.settings.nextTickAt, note: "Next tick is not due yet.", persistence: store.mode, ...publicNotices(current), sent: false };
-    }
-    const live = applyVault(env, current.vault);
+    let gate = { action: "run" };
     await store.update(today, state => {
+      state.settings ??= {};
+      const lockUntil = Date.parse(state.settings.tickLockUntil || "");
+      if (Number.isFinite(lockUntil) && lockUntil > now.getTime()) {
+        gate = { action: "skip", note: "Autonomy tick already running.", nextTickAt: state.settings.nextTickAt };
+        return;
+      }
+      const due = !state.settings.nextTickAt || Date.parse(state.settings.nextTickAt) <= now.getTime();
+      if (!due) {
+        gate = { action: "skip", note: "Next tick is not due yet.", nextTickAt: state.settings.nextTickAt };
+        return;
+      }
+      const live = applyVault(env, state.vault);
       advanceAutonomy(state, { now, ready: publicIntegrations(live, state.vault).ready });
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+      state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
+      state.settings.tickStartedAt = now.toISOString();
     });
-    const worker = await executeWorker();
+    if (gate.action === "skip") {
+      const current = await store.read(today);
+      return { skipped: true, nextTickAt: gate.nextTickAt, note: gate.note, persistence: store.mode, locked: /already running/i.test(gate.note || ""), ...publicNotices(current), sent: false };
+    }
+    let worker = { completed: [], failed: [], blocked: [], recovered: [], skipped: [] };
+    try {
+      worker = await executeWorker();
+    } finally {
+      await store.update(today, state => {
+        state.settings ??= {};
+        state.settings.tickLockUntil = null;
+      });
+    }
     const saved = await store.read(today);
     return {
       skipped: false,

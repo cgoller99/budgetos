@@ -18,7 +18,7 @@ Leads, drafts, tasks, logs, and runs live in the same document. Outreach, calls,
 
 ## Schedule and guards
 
-`GET /api/cron/jarvis-priorities` is the daily Vercel cron and runs `runDayTick()`. GitHub Actions `jarvis-autonomy-tick` calls that route about every 15 minutes when `CRON_SECRET` is set in Actions secrets, so work continues while devices are offline. The open dashboard may also post `/api/work/tick`. `GET /api/cron/jarvis-inbox` accepts the cron bearer or a single-use `x-jarvis-run` ticket stored in `public.jarvis_run_tickets`. Tickets are not a second scheduler. pg_cron and pg_net are not installed. Do not add a paid scheduler or edit `vercel.json` for hourly cron.
+`GET /api/cron/jarvis-priorities` is the daily Vercel cron and runs `runDayTick()`. GitHub Actions `jarvis-autonomy-tick` calls that route about every 15 minutes when `CRON_SECRET` is set in Actions secrets, so work continues while devices are offline. The open dashboard may also post `/api/work/tick`. `runDayTick` sets durable `settings.tickLockUntil` inside the store update so overlapping cron/client/Actions runs skip instead of double-executing. `GET /api/cron/jarvis-inbox` accepts the cron bearer or a single-use `x-jarvis-run` ticket stored in `public.jarvis_run_tickets`. Tickets are not a second scheduler. pg_cron and pg_net are not installed. Do not add a paid scheduler or edit `vercel.json` for hourly cron.
 
 Model auth uses `AI_GATEWAY_API_KEY` when present, otherwise Vercel OIDC written into `VERCEL_OIDC_TOKEN` by the Next jarvis/cron routes via `getVercelOidcTokenSync`. The $5 daily spend ceiling stays enforced.
 

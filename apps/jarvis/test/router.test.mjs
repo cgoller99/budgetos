@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectionFor, gatewayCredential, think } from "../lib/brain.mjs";
-import { classifyJarvisTask, estimateSpendCents, modelChain, selectJarvisModel, spendCap } from "../lib/routing.mjs";
+import { classifyJarvisTask, estimateSpendCents, modelChain, selectJarvisModel, spendCap, spendCeiling } from "../lib/routing.mjs";
 
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
@@ -70,6 +70,13 @@ test("the five dollar ceiling stops the next model call", async () => {
   assert.match(blocked.reply, /\$5 daily spending ceiling/);
   assert.equal(estimateSpendCents({ prompt: 4, completion: 3 }), 1);
   assert.equal(estimateSpendCents({ prompt: 0, completion: 0 }), 1);
+});
+
+test("the spending ceiling cannot exceed five dollars", () => {
+  assert.equal(spendCeiling({}).cents, 500);
+  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "500" }).ok, true);
+  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "501" }).ok, false);
+  assert.match(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "501" }).reason, /\$5/);
 });
 
 test("OIDC unlocks the gateway without an API key when the daily cap is set", async () => {
