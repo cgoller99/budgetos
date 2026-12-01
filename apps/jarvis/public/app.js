@@ -1086,6 +1086,7 @@ function renderPanel() {
       el("p", { class: "muted" }, [`Memory: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
       el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
+      el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
       el("h2", {}, ["Approval gates"]),
@@ -1121,6 +1122,7 @@ function renderPanel() {
     el("p", {}, [`Tasks: ${counts.tasks ?? 0}. Leads: ${counts.leads ?? 0}. Drafts: ${counts.drafts ?? 0}. Waiting: ${counts.waiting ?? 0}.`]),
     el("p", {}, [state.status?.autonomy?.note || "Autonomy status unavailable."]),
     state.status?.autonomy?.research?.note ? el("p", { class: "muted" }, [state.status.autonomy.research.note]) : null,
+    el("p", {}, [el("a", { href: `${base}/trading` }, ["Trading Intelligence"]), " (paper BTC/ETH/SOL, no real money)."]),
     button("Refresh health", async () => { try { await refresh(); state.notice = "Health reloaded from this server."; } catch (error) { state.error = error.message; } render(); }, "primary"),
   ]);
 }
