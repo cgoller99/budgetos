@@ -18,9 +18,9 @@ export function agencyArea(settings, env = {}) {
 
 export function researchNote(examined, places = [], next = "") {
   const count = Number.isInteger(examined) && examined >= 0 ? examined : 0;
-  const where = places.length ? ` in ${places.join(" and ")}` : "";
+  const where = places.length ? ` This pass covered ${places.join(", ")}.` : "";
   const follow = next ? ` Next is ${next}.` : "";
-  return `Examined ${count} public listing${count === 1 ? "" : "s"}${where}.${follow} The daily research target is ${DAILY_RESEARCH_TARGET}. The route covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented.`;
+  return `Examined ${count} public listing${count === 1 ? "" : "s"} today.${where}${follow} The daily research target is ${DAILY_RESEARCH_TARGET}. The route covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented.`;
 }
 
 export function outreachStatus(env = {}) {
@@ -105,7 +105,14 @@ export function rememberSources(state, snapshot, now = new Date()) {
     buxme: { connected: snapshot.buxme?.connected === true, subscriptions: Number.isInteger(snapshot.buxme?.subscriptions) ? snapshot.buxme.subscriptions : null, reason: clip(snapshot.buxme?.reason) },
     drivenest: { connected: snapshot.drivenest?.connected === true, reason: clip(snapshot.drivenest?.reason) },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },
-    research: { target: DAILY_RESEARCH_TARGET, examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0, prospects: Number.isInteger(snapshot.research?.prospects) ? snapshot.research.prospects : 0, note: clip(snapshot.research?.note) },
+    research: {
+      day: /^\d{4}-\d{2}-\d{2}$/.test(snapshot.research?.day) ? snapshot.research.day : "",
+      target: DAILY_RESEARCH_TARGET,
+      examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0,
+      prospects: Number.isInteger(snapshot.research?.prospects) ? snapshot.research.prospects : 0,
+      discovered: Number.isInteger(snapshot.research?.discovered) ? snapshot.research.discovered : 0,
+      note: clip(snapshot.research?.note),
+    },
   };
   state.settings.sources = sources;
   const live = item => ({ configured: item?.configured === true, connected: item?.connected === true, reason: clip(item?.reason) });

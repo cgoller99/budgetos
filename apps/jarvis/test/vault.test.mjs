@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createApp } from "../lib/app.mjs";
+import { applyVault, publicIntegrations, saveVault } from "../lib/vault.mjs";
+
+const access = { buxme: "required", userId: "demo-admin" };
+const secret = "shpat-should-never-leak";
+const headers = { "content-type": "application/json", "x-jarvis-client": "dashboard" };
+
+test("saved account values fill missing production settings and stay off the page", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-vault-"));
+  const app = createApp({ dataDir: dir, env: { RESEND_API_KEY: "re_test" }, now: () => Date.parse("2026-12-01T16:00:00Z") });
+  const save = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ postal: "1 Main Street, Decatur, GA 30030", shopifyToken: secret, twilioSid: "short" }),
+  }), access);
+  assert.equal(save.status, 400);
+  const kept = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ postal: "1 Main Street, Decatur, GA 30030", shopifyToken: secret }),
+  }), access);
+  assert.equal(kept.status, 200);
+  const body = await kept.json();
+  assert.equal(body.ready.postal, true);
+  assert.equal(body.ready.shopify, true);
+  assert.equal(JSON.stringify(body).includes(secret), false);
+  const view = await app.handle(new Request("http://127.0.0.1/api/integrations"), access);
+  const shown = await view.json();
+  assert.equal(JSON.stringify(shown).includes(secret), false);
+  assert.match(shown.postal, /Decatur/);
+  const status = await app.handle(new Request("http://127.0.0.1/api/status"), access);
+  assert.equal(JSON.stringify(await status.json()).includes(secret), false);
+  const live = applyVault({ RESEND_API_KEY: "re_test" }, saveVault({}, { postal: "1 Main Street, Decatur, GA 30030", shopifyToken: secret }));
+  assert.equal(live.SHOPIFY_ADMIN_TOKEN, secret);
+  assert.equal(publicIntegrations(live, {}).ready.shopify, true);
+});
