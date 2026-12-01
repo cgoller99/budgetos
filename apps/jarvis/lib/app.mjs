@@ -18,6 +18,7 @@ import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
 import { applyDiscovery, chooseWork, noteBlockedDay, searchBusinesses } from "./discover.mjs";
+import { agencyArea, outreachStatus, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
 import { modelChain, spendCap, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
@@ -99,14 +100,14 @@ function services(env) {
       note: "Read-only file search. Buxme production is not modified.",
     },
     buxmeMetrics: {
-      configured: false,
-      requiredEnv: [],
-      note: "No Buxme production metric connector is configured. Counts shown elsewhere are records in this Jarvis app.",
+      configured: Boolean(env.STRIPE_SECRET_KEY?.trim()),
+      requiredEnv: ["STRIPE_SECRET_KEY"],
+      note: "Reads the active Stripe subscription count only. Customer records are not stored. App Store downloads stay unconnected, and the existing daily video is not posted again.",
     },
     drivenestStore: {
-      configured: false,
-      requiredEnv: [],
-      note: "DriveNest store performance is not connected. Jarvis will not invent sales.",
+      configured: Boolean(env.SHOPIFY_ADMIN_TOKEN?.trim()),
+      requiredEnv: ["SHOPIFY_ADMIN_TOKEN"],
+      note: "Reads the existing Shopify store unungx-1m.myshopify.com. Supplier cost is not in the store, so margin stays unknown until a supplier quote is on file.",
     },
     git: {
       localCommit: env.JARVIS_ALLOW_GIT === "1",
@@ -755,16 +756,24 @@ export function createApp(options = {}) {
         for (const id of pulled.skipIds) rememberSkip(state, id, now);
       });
     }
-    const area = String(current.settings?.discoveryArea ?? "").trim();
+    const area = agencyArea(current.settings, env);
     const searchDue = Boolean(area) && (current.settings?.lastDiscoveryDay !== today || current.settings?.lastDiscoveryOk === false);
     let found = null;
     if (searchDue) {
       try { found = await searchBusinesses({ area, now, fetchImpl, prefer: (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId) }); }
       catch { found = { prospects: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
     }
+    const [shop, growth] = await Promise.all([readShopify(env, fetchImpl), readBuxme(env, fetchImpl)]);
+    const examined = found ? Number(found.scanned) || 0 : Number(current.settings?.sources?.research?.examined) || 0;
     const saved = await store.update(today, state => {
       if (found) applyDiscovery(state, found, { area, now });
       else if (!area) noteBlockedDay(state, now);
+      rememberSources(state, {
+        buxme: growth,
+        drivenest: shop,
+        outreach: outreachStatus(env),
+        research: { examined, note: researchNote(examined) },
+      }, now);
       recordOperatorRun(state, { trigger, connected: pulled.connected, created: once.created, now });
     });
     const run = saved.runs.at(-1);
