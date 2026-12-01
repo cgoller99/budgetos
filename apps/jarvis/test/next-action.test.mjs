@@ -15,6 +15,10 @@ test("a reply waits on Christian before any approved work runs", () => {
   }, new Date("2026-11-26T12:00:00Z"));
   assert.equal(choice.action, "reply");
   assert.match(choice.summary, /Nothing will be sent/);
+  const route = chooseNext({ settings: { researchCursor: 7 } }, new Date("2026-12-01T13:00:00Z"));
+  assert.equal(route.action, "check-inbox");
+  assert.match(route.summary, /Marietta, Georgia/);
+  assert.match(route.summary, /Nothing will be sent/);
 });
 
 test("the daily check completes one approved task and does not repeat it", async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { chooseWork, industryFor, pageEvidence, pipeline, publicHttpUrl, searchBusinesses } from "../lib/discover.mjs";
+import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, publicHttpUrl, searchBusinesses, searchRoute } from "../lib/discover.mjs";
 import { createTask, reviewTask } from "../lib/worker.mjs";
 const now = new Date("2026-11-25T15:00:00Z");
 const day = "2026-11-25";
@@ -38,7 +38,7 @@ function mapFetch(elements) {
       return { ok: true, text: async () => link };
     }
     if (address.includes("decfamilydental.com")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Decatur Family Dental 814 Church Street Decatur GA 30030" };
-    if (address.startsWith("https://stale.example")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Stale Page Dental 9 Oak Road Copyright 2012" };
+    if (address.startsWith("https://stale.example")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Stale Page Dental 9 Oak Road Copyright 2012 <a href=\"mailto:shop@stale.example\">shop</a> <a href=\"mailto:noreply@example.com\">skip</a>" };
     throw new Error(`unexpected ${address}`);
   };
   return { calls, fetchImpl };
@@ -127,6 +127,8 @@ test("an outdated page is evidence and a failed lookup invents nothing", async (
   const found = await searchBusinesses({ area: "Decatur, Georgia", now, fetchImpl: mapFetch(stale).fetchImpl });
   assert.equal(found.prospects.length, 1);
   assert.match(found.prospects[0].evidence, /2012/);
+  assert.equal(found.prospects[0].email, "shop@stale.example");
+  assert.doesNotMatch(found.prospects[0].evidence, /shop@stale/);
   const huge = mapFetch([]);
   huge.fetchImpl = async (url) => {
     if (String(url).includes("nominatim")) return { ok: true, json: async () => [{ type: "city", addresstype: "city", display_name: "Georgia, United States", boundingbox: ["30.0", "35.0", "-86.0", "-80.0"] }] };
@@ -177,4 +179,30 @@ test("the city route refuses a blank city and does not contact anyone", async ()
   const repeat = await post("Decatur, Georgia");
   assert.equal(repeat.status, 200);
   assert.equal(map.calls.filter(call => call.address.includes("nominatim")).length, 1);
+});
+test("a later city timeout keeps the businesses already found", async () => {
+  const industry = industryFor(now);
+  let overpass = 0;
+  const fetchImpl = async (url) => {
+    const address = String(url);
+    if (address.includes("nominatim")) return town();
+    if (address.includes("overpass")) {
+      overpass += 1;
+      if (overpass > 1) throw new Error("timeout");
+      return { ok: true, json: async () => ({ elements: elementsFor(industry) }) };
+    }
+    if (address.includes("duckduckgo.com")) return { ok: true, text: async () => "result__a" };
+    throw new Error(`unexpected ${address}`);
+  };
+  const found = await searchRoute({ areas: ["Decatur, Georgia", "Savannah, Georgia"], now, fetchImpl, deadline: Date.now() + 20000 });
+  assert.deepEqual(found.areas, ["Decatur, Georgia"]);
+  assert.equal(found.advanced, 1);
+  assert.match(found.error, /did not respond/);
+  assert.equal(found.prospects.some(item => item.name === "Gap Dental"), true);
+  const state = { leads: [], drafts: [], logs: [], settings: {} };
+  const report = applyDiscovery(state, found, { area: found.areas.join(", "), now });
+  assert.equal(state.leads.some(lead => lead.name === "Gap Dental" && lead.stage === "discovered" && lead.contacted === false), true);
+  assert.match(report.accomplished.join(" "), /None were contacted/);
+  assert.match(report.accomplished.join(" "), /did not respond/);
+  assert.equal(report.pipeline.revenueCents, 0);
 });

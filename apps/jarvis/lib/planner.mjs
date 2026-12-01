@@ -1,4 +1,5 @@
 import { pickupDelay } from "./inbox.mjs";
+import { nextResearch } from "./places.mjs";
 
 export function chooseNext(state, now = new Date()) {
   const followUp = pickupDelay(new Date(now), 0);
@@ -7,7 +8,8 @@ export function chooseNext(state, now = new Date()) {
   const issues = (state.issues ?? []).filter(issue => issue.status === "open");
   const approved = (state.tasks ?? []).filter(task => task.status === "approved" && task.risk !== "high");
   let action = "check-inbox";
-  let summary = "No reply, deadline, or approved task is waiting. The next productive work is United States business research, starting in Georgia. It is not limited to one city. Nothing will be sent.";
+  const route = nextResearch(state, 1);
+  let summary = `No reply, deadline, or approved task is waiting. The next productive work is public business research in ${route.places[0]}. The route covers the United States, starting in Georgia, and is not limited to one city. Nothing will be sent.`;
   if (waiting.length) {
     action = "reply";
     summary = `${waiting[0].title} is first. ${waiting.length} decision${waiting.length === 1 ? "" : "s"} need Christian. Nothing will be sent.`;
