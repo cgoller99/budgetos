@@ -154,10 +154,10 @@ export function answerFromRecords(text, state, now = new Date()) {
     return calls.slice(-3).map(call => call.note || `${call.kind} is ${call.status}.`).join(" ");
   }
   if (/scanner|drivenest|margin|supplier/.test(asked)) {
-    return "DriveNest supplier cost is not connected, so delivered cost and margin are unknown. I will not estimate them. The scanner launch is held on that missing cost.";
+    return state.settings?.sources?.drivenest?.reason || "DriveNest supplier cost is not connected, so delivered cost and margin are unknown. I will not estimate them. The scanner launch is held on that missing cost.";
   }
   if (/video|signup|sign up|subscription/.test(asked) && /buxme|yesterday/.test(asked)) {
-    return "Buxme publishing, signups, and subscriptions are not connected. I cannot say whether yesterday’s video went out or whether anyone signed up.";
+    return state.settings?.sources?.buxme?.reason || "Buxme publishing, signups, and subscriptions are not connected. I cannot say whether yesterday’s video went out or whether anyone signed up.";
   }
   return null;
 }
@@ -167,8 +167,8 @@ export function businessDesk(state) {
   return {
     buxme: {
       question: "Did yesterday’s video go out, and did anyone sign up?",
-      connected: false,
-      answer: "Publishing, signups, and subscriptions are not connected.",
+      connected: state.settings?.sources?.buxme?.connected === true,
+      answer: state.settings?.sources?.buxme?.reason || "Publishing, signups, and subscriptions are not connected.",
       recovery: "Connect the video schedule and the signup source on the budgetos project. Until then Jarvis will not invent a count.",
       records: [],
     },
@@ -181,10 +181,10 @@ export function businessDesk(state) {
     },
     drivenest: {
       question: "What’s holding up the scanner launch?",
-      connected: false,
-      answer: "Supplier cost is unknown, so margin is unknown.",
+      connected: state.settings?.sources?.drivenest?.connected === true,
+      answer: state.settings?.sources?.drivenest?.reason || "Supplier cost is unknown, so margin is unknown.",
       recovery: "Connect supplier cost, shipping, and inventory before Jarvis quotes a margin or publishes a listing.",
-      blocker: "Supplier cost is not connected.",
+      blocker: state.settings?.sources?.drivenest?.connected === true ? "" : "Supplier cost is not connected.",
       records: [],
     },
   };
