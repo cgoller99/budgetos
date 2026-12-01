@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { nextResearch } from "./places.mjs";
 import { EXCLUSIONS, etDay } from "./operator.mjs";
 const UA = "Jarvis/1.0 (https://buxme.co)";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
@@ -42,8 +43,12 @@ export function chooseWork(state) {
   if (offer) return { business: "website-agency", reason: `${offer.title} needs a price you approve. Nothing has been sent, and this is not revenue.` };
   const open = (state.leads ?? []).find(lead => lead.source === "openstreetmap" && lead.stage === "discovered" && lead.contacted !== true && !(state.drafts ?? []).some(draft => draft.leadId === lead.id));
   if (open) return { business: "website-agency", reason: `Prepare an offer for ${open.name}. They have not been contacted, so this is not revenue.` };
-  if (!String(state.settings?.discoveryArea ?? "").trim()) return { business: "website-agency", reason: "Save a city and Jarvis will look up real businesses. None have been invented." };
-  return { business: "website-agency", reason: "The next check searches OpenStreetMap in the saved city. Buxme and DriveNest stay blocked until their sources are connected." };
+  const issue = (state.issues ?? []).find(item => item.status === "open");
+  if (issue) return { business: issue.business || "drivenest", reason: `${issue.title} Nothing will be purchased.` };
+  const route = nextResearch(state);
+  const drive = state.settings?.sources?.drivenest?.reason || "DriveNest stays held until a supplier cost is on file.";
+  const growth = state.settings?.sources?.buxme?.reason || "Buxme stays held until the subscription source answers.";
+  return { business: "website-agency", reason: `Next lookup is ${route.places[0]}, then ${route.next}. Research covers the United States, starting in Georgia, and is not limited to one city. ${drive} ${growth} No prospect was invented.` };
 }
 export function pageEvidence(html, now) {
   const text = String(html ?? "").slice(0, 500000);
@@ -128,13 +133,17 @@ function resultLinks(html) {
   }
   return found;
 }
+function publicEmail(tags) {
+  const raw = String(tags?.email || tags?.["contact:email"] || "").trim().toLowerCase();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) ? raw.slice(0, 120) : "";
+}
 function candidate(element, industry) {
   const tags = element?.tags ?? {};
   const name = String(tags.name ?? "").replace(/[\r\n]/g, " ").trim().slice(0, 80);
   const identity = identityOf(tags);
   if (name.length < 2 || (element?.type !== "node" && element?.type !== "way") || !Number.isInteger(element?.id) || tags[industry.key] !== industry.value || !identity) return null;
   const sourceId = `${element.type}/${element.id}`;
-  return { name, sourceId, sourceUrl: `https://www.openstreetmap.org/${sourceId}`, industry: industry.label, listed: listedWebsite(tags), identity };
+  return { name, sourceId, sourceUrl: `https://www.openstreetmap.org/${sourceId}`, industry: industry.label, listed: listedWebsite(tags), identity, email: publicEmail(tags) };
 }
 async function judge(item, fetchImpl, now) {
   const where = item.identity.number ? `${item.identity.number} ${item.identity.road}` : `phone ${item.identity.phone}`;
@@ -178,7 +187,7 @@ async function qualifyAll(elements, industry, fetchImpl, now, prefer = []) {
     attempts += 1;
     const verdict = await judge(item, fetchImpl, now);
     if (!verdict) continue;
-    (verdict.opportunity ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "" });
+    (verdict.opportunity ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "", email: item.email || "" });
   }
   return { prospects, checked };
 }
@@ -236,7 +245,7 @@ function saveLead(state, item, at, stage) {
   state.leads.push({
     id: randomUUID(), business: "website-agency", name: item.name, url: item.site || "", note: item.evidence, stage,
     source: "openstreetmap", sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry,
-    evidence: item.evidence, contacted: false, createdAt: at,
+    evidence: item.evidence, email: item.email || "", contacted: false, createdAt: at,
   });
 }
 function prepareOffer(state, at) {

@@ -1,4 +1,5 @@
-import { etDay } from "./operator.mjs";
+import { randomUUID } from "node:crypto";
+import { etDay, EXCLUSIONS } from "./operator.mjs";
 
 const STORE = "unungx-1m.myshopify.com";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
@@ -15,9 +16,11 @@ export function agencyArea(settings, env = {}) {
   return CITY.test(configured) ? configured : "";
 }
 
-export function researchNote(examined) {
+export function researchNote(examined, places = [], next = "") {
   const count = Number.isInteger(examined) && examined >= 0 ? examined : 0;
-  return `Examined ${count} public listing${count === 1 ? "" : "s"} this run. The daily research target is ${DAILY_RESEARCH_TARGET}. The hosted run continues on the next check. No prospect was invented.`;
+  const where = places.length ? ` in ${places.join(" and ")}` : "";
+  const follow = next ? ` Next is ${next}.` : "";
+  return `Examined ${count} public listing${count === 1 ? "" : "s"}${where}.${follow} The daily research target is ${DAILY_RESEARCH_TARGET}. The route covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented.`;
 }
 
 export function outreachStatus(env = {}) {
@@ -105,12 +108,114 @@ export function rememberSources(state, snapshot, now = new Date()) {
     research: { target: DAILY_RESEARCH_TARGET, examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0, note: clip(snapshot.research?.note) },
   };
   state.settings.sources = sources;
+  const live = item => ({ configured: item?.configured === true, connected: item?.connected === true, reason: clip(item?.reason) });
+  state.settings.connections = {
+    gmail: live(snapshot.gmail),
+    redis: live(snapshot.redis),
+    resend: live(snapshot.resend),
+    twilio: live(snapshot.twilio),
+    shopify: live(snapshot.shopify),
+    stripe: live(snapshot.stripe),
+  };
   const day = etDay(now);
   const report = [...state.reports].reverse().find(item => etDay(item.at) === day);
   if (!report) return sources;
   report.blocked ??= [];
-  for (const line of [sources.buxme.reason, sources.drivenest.reason, sources.outreach.reason, sources.research.note]) {
+  for (const line of [sources.buxme.reason, sources.drivenest.reason, sources.outreach.reason, sources.research.note, ...Object.values(state.settings.connections).map(item => item.reason)]) {
     if (line && !report.blocked.includes(line)) report.blocked.push(line);
   }
   return sources;
+}
+
+async function ask(fetchImpl, url, options) {
+  const response = await fetchImpl(url, { ...options, signal: AbortSignal.timeout(8000) });
+  return { ok: response?.ok === true, status: response?.status || 0 };
+}
+
+export async function probeRedis(env = {}, fetchImpl = fetch) {
+  const url = String(env.UPSTASH_REDIS_REST_URL || env.KV_REST_API_URL || "").trim();
+  const token = String(env.UPSTASH_REDIS_REST_TOKEN || env.KV_REST_API_TOKEN || "").trim();
+  if (!url || !token) return { configured: false, connected: false, reason: "Redis is not configured. Set UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN, or the existing KV pair." };
+  try {
+    const response = await fetchImpl(url.replace(/\/$/, ""), { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(["PING"]) });
+    const body = response?.ok && typeof response.json === "function" ? await response.json() : {};
+    const ok = response?.ok === true && body?.result === "PONG";
+    return { configured: true, connected: ok, reason: ok ? "Redis answered PONG." : `Redis returned ${response?.status || "no status"}.` };
+  } catch {
+    return { configured: true, connected: false, reason: "Redis did not respond." };
+  }
+}
+
+export async function probeTwilio(env = {}, fetchImpl = fetch) {
+  const sid = String(env.TWILIO_ACCOUNT_SID || "").trim();
+  const token = String(env.TWILIO_AUTH_TOKEN || "").trim();
+  const from = String(env.TWILIO_PHONE_NUMBER || "").trim();
+  const verified = String(env.JARVIS_VERIFIED_PHONE_NUMBER || "").trim();
+  if (!sid || !token || !from || !verified) return { configured: false, connected: false, reason: "Twilio is not fully configured. Prospect numbers are not dialed. An approved deal calls only the verified owner number." };
+  if (!/^AC[0-9a-f]{32}$/i.test(sid)) return { configured: true, connected: false, reason: "Twilio account SID is not usable. No call was placed." };
+  try {
+    const auth = Buffer.from(`${sid}:${token}`).toString("base64");
+    const result = await ask(fetchImpl, `https://api.twilio.com/2010-04-01/Accounts/${sid}.json`, { headers: { Authorization: `Basic ${auth}`, Accept: "application/json" } });
+    return { configured: true, connected: result.ok, reason: result.ok ? "Twilio accepted the account. No call was placed. Prospect numbers are not dialed." : `Twilio returned ${result.status}. No call was placed.` };
+  } catch {
+    return { configured: true, connected: false, reason: "Twilio did not respond. No call was placed." };
+  }
+}
+
+export async function probeResend(env = {}, fetchImpl = fetch) {
+  const key = env.RESEND_API_KEY?.trim() || "";
+  if (!key) return { configured: false, connected: false, reason: "Resend is not configured. No email was sent." };
+  try {
+    const result = await ask(fetchImpl, "https://api.resend.com/domains", { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" } });
+    return { configured: true, connected: result.ok, reason: result.ok ? "Resend accepted the key. No email was sent by this check." : `Resend returned ${result.status}. No email was sent.` };
+  } catch {
+    return { configured: true, connected: false, reason: "Resend did not respond. No email was sent." };
+  }
+}
+
+export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = new Date()) {
+  const status = outreachStatus(env);
+  state.settings ??= {};
+  if (!status.ready) {
+    state.settings.lastOutreach = { sent: false, reason: status.reason };
+    return state.settings.lastOutreach;
+  }
+  const lead = (state.leads ?? []).find(item => {
+    const email = String(item.email || "").toLowerCase();
+    if (item.business !== "website-agency" || item.stage !== "discovered" || item.contacted === true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
+    if (EXCLUSIONS.some(rule => rule.test.test(item.name) || rule.test.test(email))) return false;
+    return !(state.inbox ?? []).some(message => {
+      const opted = message.optOut === true || /\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(message.text || "");
+      const haystack = `${message.from || ""} ${message.text || ""}`.toLowerCase();
+      return opted && haystack.includes(email);
+    });
+  });
+  if (!lead) {
+    state.settings.lastOutreach = { sent: false, reason: "No qualified prospect has a public email. Nothing was sent." };
+    return state.settings.lastOutreach;
+  }
+  const from = (env.RESEND_FROM_EMAIL || env.JARVIS_OUTREACH_FROM).trim();
+  const postal = env.JARVIS_POSTAL_ADDRESS.trim();
+  const text = `${lead.name} is listed publicly without a matching website.\nSource: ${lead.sourceUrl}\nI can prepare a simple site. The price stays blank until you ask for one.\nReply STOP to opt out.\n${postal}`;
+  let response;
+  try {
+    response = await fetchImpl("https://api.resend.com/emails", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: [lead.email], subject: `Website for ${lead.name}`.slice(0, 120), text: text.slice(0, 2000) }),
+    });
+  } catch {
+    response = null;
+  }
+  if (!response?.ok) {
+    state.settings.lastOutreach = { sent: false, reason: `Resend returned ${response?.status || "no status"}. Nothing was sent.` };
+    return state.settings.lastOutreach;
+  }
+  lead.contacted = true;
+  lead.stage = "contacted";
+  const at = new Date(now).toISOString();
+  state.logs ??= [];
+  state.logs.push({ id: randomUUID(), at, level: "info", message: `Sent one email to the public address for ${lead.name}. This is not revenue.`, taskId: null });
+  state.settings.lastOutreach = { sent: true, reason: `Sent one email to the public address for ${lead.name}. This is not revenue.` };
+  return state.settings.lastOutreach;
 }

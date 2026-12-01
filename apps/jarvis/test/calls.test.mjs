@@ -99,7 +99,7 @@ test("an approved acceptance dials the verified number once and a miss is not re
   const missed = await app.recordCallStatus("msg-won-00001", "no-answer");
   assert.equal(missed.status, "missed");
   await app.collectInbox();
-  assert.equal(calls.filter(call => call.url.includes("api.twilio.com")).length, 1);
+  assert.equal(calls.filter(call => call.url.includes("Calls.json")).length, 1);
   const desk = briefing(await app.store.read("2026-11-26"), new Date("2026-11-26T15:00:00Z"));
   assert.match(desk.calls[0].note, /No second call/);
   const repeat = await app.recordCallStatus("msg-won-00001", "no-answer");
@@ -129,8 +129,8 @@ test("a phone-line timeout is not dialed a second time", async () => {
     dataDir: dir,
     env: line,
     now: () => Date.parse("2026-11-26T15:00:00Z"),
-    fetchImpl: async () => {
-      attempts += 1;
+    fetchImpl: async (url) => {
+      if (String(url).includes("Calls.json")) attempts += 1;
       throw new Error("timeout");
     },
   });

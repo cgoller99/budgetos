@@ -524,7 +524,7 @@ function renderHome() {
     el("p", { class: "headline" }, [desk?.headline || "Nothing new has been recorded."]),
     desk?.headlineAt ? el("p", { class: "muted" }, [formatTime(desk.headlineAt)]) : null,
     el("h2", {}, ["Chosen step"]),
-    el("p", {}, [desk?.choice || "Save a city and Jarvis will look up real businesses. None have been invented."]),
+    el("p", {}, [desk?.choice || "Research covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented."]),
     renderDaily(),
     el("div", { class: "home-grid" }, [
       el("article", { class: "panel" }, [
@@ -557,7 +557,7 @@ function renderHome() {
 }
 function renderDiscovery() {
   const report = state.desk?.report;
-  const area = el("input", { "aria-label": "City to search", maxlength: "80", value: state.discoveryArea || state.desk?.discoveryArea || "" });
+  const area = el("input", { "aria-label": "Add a city to the nationwide route", maxlength: "80", value: state.discoveryArea || state.desk?.discoveryArea || "" });
   const prospects = report?.prospects || [];
   return [
     el("h3", {}, ["Find businesses"]),

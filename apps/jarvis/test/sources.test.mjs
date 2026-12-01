@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { agencyArea, DAILY_RESEARCH_TARGET, outreachStatus, readBuxme, readShopify, researchNote } from "../lib/sources.mjs";
+import { nextResearch } from "../lib/places.mjs";
+import { agencyArea, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, researchNote } from "../lib/sources.mjs";
 import { answerFromRecords, businessDesk } from "../lib/operator.mjs";
 
 const secret = "token-should-stay-out-of-urls";
@@ -80,4 +81,54 @@ test("the hosted check records the city, the store, and the research target with
   assert.match(desk.drivenest.answer, /margin is unknown/);
   assert.match(answerFromRecords("what is the scanner margin", saved), /margin is unknown/);
   assert.match(saved.reports.at(-1).blocked.join(" "), /No campaign was ranked|not connected|No count was invented/);
+});
+
+test("provider probes and outreach use live calls without leaking secrets", async () => {
+  const route = nextResearch({});
+  assert.match(route.places[0], /Georgia$/);
+  assert.match(route.places[1], /Georgia$/);
+  assert.notEqual(route.places[0], route.places[1]);
+  const redis = await probeRedis({ UPSTASH_REDIS_REST_URL: "https://example.upstash.io", UPSTASH_REDIS_REST_TOKEN: secret }, async (url, options) => {
+    assert.equal(String(url).includes(secret), false);
+    assert.equal(options.body, JSON.stringify(["PING"]));
+    return { ok: true, json: async () => ({ result: "PONG" }) };
+  });
+  assert.equal(redis.connected, true);
+  const sid = `AC${"a".repeat(32)}`;
+  const phone = await probeTwilio({
+    TWILIO_ACCOUNT_SID: sid, TWILIO_AUTH_TOKEN: secret, TWILIO_PHONE_NUMBER: "+15555550100", JARVIS_VERIFIED_PHONE_NUMBER: "+15555550101",
+  }, async (url) => {
+    assert.equal(String(url).includes("Calls.json"), false);
+    assert.equal(String(url).includes(secret), false);
+    return { ok: true, status: 200 };
+  });
+  assert.match(phone.reason, /not dialed/);
+  const env = { RESEND_API_KEY: secret, RESEND_FROM_EMAIL: "agency@buxme.co", JARVIS_POSTAL_ADDRESS: "1 Main Street, Decatur, GA 30030" };
+  const base = {
+    leads: [
+      { business: "website-agency", stage: "discovered", contacted: false, name: "Reynolds and Sons Automotive", email: "shop@example.com", sourceUrl: "https://www.openstreetmap.org/node/1" },
+      { business: "website-agency", stage: "discovered", contacted: false, name: "Gap Dental", email: "hello@gapdental.example", sourceUrl: "https://www.openstreetmap.org/node/9" },
+    ],
+    inbox: [{ optOut: true, from: "Gap Dental", text: "stop emailing hello@gapdental.example" }],
+    logs: [],
+    settings: {},
+  };
+  const blocked = await deliverOutreach(structuredClone(base), env, async () => { throw new Error("should not send"); });
+  assert.equal(blocked.sent, false);
+  const open = structuredClone(base);
+  open.inbox = [];
+  let posted = null;
+  const sent = await deliverOutreach(open, env, async (url, options) => {
+    posted = JSON.parse(options.body);
+    assert.equal(String(url).includes(secret), false);
+    return { ok: true, status: 200 };
+  });
+  assert.equal(sent.sent, true);
+  assert.equal(posted.to[0], "hello@gapdental.example");
+  assert.match(posted.text, /STOP/);
+  assert.match(posted.text, /1 Main Street/);
+  assert.doesNotMatch(posted.text, /\$\s?\d/);
+  assert.equal(open.leads[0].contacted, false);
+  const repeat = await deliverOutreach(open, env, async () => { throw new Error("second send"); });
+  assert.equal(repeat.sent, false);
 });

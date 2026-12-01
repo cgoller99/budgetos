@@ -38,7 +38,7 @@ export function ingestAgencyReply(state, event, now = new Date()) {
   const optedOut = /\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(text);
   const replyToOffer = /^\s*re\s*:/i.test(text);
   const interested = /\b(interested|yes|let's|lets|quote|how much|available|website)\b/i.test(text);
-  const item = { messageId, from, text, at, repliedAt, pickedUpAt: at, pickupMs, business: "website-agency", excluded: Boolean(excluded), interested: interested || replyToOffer, draftId: null };
+  const item = { messageId, from, text, at, repliedAt, pickedUpAt: at, pickupMs, business: "website-agency", excluded: Boolean(excluded), optOut: optedOut, interested: interested || replyToOffer, draftId: null };
   state.inbox.push(item);
   let draft = null;
   if (excluded) {
