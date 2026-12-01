@@ -57,25 +57,97 @@ export function saveVault(vault, body = {}) {
   return next;
 }
 
-export function publicIntegrations(env = {}, vault = {}) {
+const LINKS = {
+  vercel: "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables",
+  shopify: "https://admin.shopify.com/store/unungx-1m/settings/apps/development",
+  shopifyApps: "https://admin.shopify.com/store/unungx-1m/settings/apps",
+  twilio: "https://console.twilio.com/",
+  twilioKeys: "https://console.twilio.com/us1/account/keys-credentials/api-keys",
+  twilioNumbers: "https://console.twilio.com/us1/develop/phone-numbers/manage/incoming",
+  composio: "https://app.composio.dev/",
+  composioAuth: "https://app.composio.dev/auth_apps",
+  resend: "https://resend.com/domains",
+};
+
+export function connectionGuide(env = {}, vault = {}) {
   const live = applyVault(env, vault);
   const set = value => Boolean(clean(value));
+  const ready = {
+    postal: set(live.JARVIS_POSTAL_ADDRESS),
+    inbox: set(live.JARVIS_AGENCY_INBOX),
+    fromEmail: set(live.RESEND_FROM_EMAIL),
+    composio: set(live.COMPOSIO_API_KEY),
+    shopify: set(live.SHOPIFY_ADMIN_TOKEN),
+    twilio: [live.TWILIO_ACCOUNT_SID, live.TWILIO_AUTH_TOKEN, live.TWILIO_PHONE_NUMBER, live.JARVIS_VERIFIED_PHONE_NUMBER].every(set),
+  };
+  const steps = [
+    {
+      id: "postal",
+      title: "Postal address",
+      ready: ready.postal,
+      mode: "form",
+      missing: ready.postal ? "" : "A street address is required before any outreach email can leave.",
+      authUrl: "",
+      fields: ["postal"],
+      note: "Enter it here. Nothing is purchased.",
+    },
+    {
+      id: "gmail",
+      title: "Agency inbox",
+      ready: ready.composio || (ready.inbox && ready.fromEmail),
+      mode: "oauth",
+      missing: ready.composio || ready.inbox
+        ? ""
+        : "Authorize Gmail through Composio, or save the agency inbox address. Replies stay unread until one of those is present.",
+      authUrl: LINKS.composioAuth,
+      fields: ["composioKey", "inbox", "fromEmail"],
+      note: "Prefer Composio OAuth for Gmail. A paid plan is not required for this connection path.",
+    },
+    {
+      id: "shopify",
+      title: "DriveNest Shopify",
+      ready: ready.shopify,
+      mode: "oauth",
+      missing: ready.shopify ? "" : "Open the Shopify custom app page for unungx-1m, install the app, then paste the Admin API access token here. No listing is published from this step.",
+      authUrl: LINKS.shopify,
+      fields: ["shopifyToken"],
+      note: "Uses the free custom-app install page. Do not buy apps or inventory.",
+    },
+    {
+      id: "twilio",
+      title: "Owner call line",
+      ready: ready.twilio,
+      mode: "console",
+      missing: ready.twilio ? "" : "Twilio account SID, auth token, Twilio number, and the verified owner phone are still missing. No prospect number is dialed.",
+      authUrl: LINKS.twilioKeys,
+      fields: ["twilioSid", "twilioToken", "twilioFrom", "verifiedPhone"],
+      note: "Twilio has no owner OAuth for this use. Open the API keys and numbers pages, then save the four values here.",
+    },
+  ];
+  const missing = steps.filter(step => !step.ready).map(step => ({ id: step.id, title: step.title, missing: step.missing, authUrl: step.authUrl }));
+  return { ready, steps, missing, links: LINKS };
+}
+
+export function publicIntegrations(env = {}, vault = {}) {
+  const live = applyVault(env, vault);
+  const guide = connectionGuide(env, vault);
   return {
     postal: clean(live.JARVIS_POSTAL_ADDRESS).slice(0, 200),
-    ready: {
-      postal: set(live.JARVIS_POSTAL_ADDRESS),
-      inbox: set(live.JARVIS_AGENCY_INBOX),
-      fromEmail: set(live.RESEND_FROM_EMAIL),
-      composio: set(live.COMPOSIO_API_KEY),
-      shopify: set(live.SHOPIFY_ADMIN_TOKEN),
-      twilio: [live.TWILIO_ACCOUNT_SID, live.TWILIO_AUTH_TOKEN, live.TWILIO_PHONE_NUMBER, live.JARVIS_VERIFIED_PHONE_NUMBER].every(set),
-    },
-    links: {
-      vercel: "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables",
-      shopify: "https://admin.shopify.com/store/unungx-1m/settings/apps",
-      twilio: "https://console.twilio.com/",
-      composio: "https://app.composio.dev/",
-      resend: "https://resend.com/domains",
+    ready: guide.ready,
+    links: guide.links,
+    guide: {
+      ready: guide.ready,
+      steps: guide.steps.map(step => ({
+        id: step.id,
+        title: step.title,
+        ready: step.ready,
+        mode: step.mode,
+        missing: step.missing,
+        authUrl: step.authUrl,
+        fields: step.fields,
+        note: step.note,
+      })),
+      missing: guide.missing,
     },
   };
 }

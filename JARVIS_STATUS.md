@@ -1,21 +1,21 @@
 # JARVIS status
 
-Snapshot from the hosted records on December 1, 2026, 7:59 AM ET. Later runs replace these counts. Do not treat this file as live revenue.
+Snapshot after PR #186 production deploy on December 1, 2026. Later hosted runs replace the research counts. Do not treat this file as live revenue.
+
+## Production deploy
+
+- PR #186 merged to `main` at commit `356a580`.
+- CI on `main` succeeded.
+- Vercel Production – budgetos deployment for `356a580` completed successfully at 8:17 AM ET.
+- Hosted at https://buxme.co/jarvis. State remains `public.jarvis_state` id `current`.
 
 ## Operating
 
-- Hosted at https://buxme.co/jarvis. State is the BudgetOS Supabase row `public.jarvis_state` id `current`. Redis is not configured.
-- The daily production check is `15 7 * * *` UTC (2:15 AM ET). The hobby plan rejects an hourly schedule. Do not edit that cron.
-- A failed city is queued and the route continues. Two provider failures in a row stop that pass. The queue is retried on the next run with backoff.
-- A copyright year alone is not a missing or broken website.
-
-## Recorded December 1
-
-- 297 public listings examined. Target is 1,000. Next city was Huntsville, Alabama, after the public map servers stopped answering.
-- Nine businesses saved. Eight have a current matching website. Kelly and Stan’s Automotive was saved from a 2009 copyright and is not a qualified prospect under the current rule.
-- No email was sent. No call was placed. Recorded website-agency revenue is zero.
-- Stripe reported 1 active Buxme subscription. No customer record was saved. App Store downloads are not in Stripe.
-- Shopify admin token is unset. The red V410 supplier cost is unknown. Nothing was published.
+- Daily production check stays `15 7 * * *` UTC (2:15 AM ET). Do not edit that cron.
+- Failed cities retry with backoff. Copyright year alone is not a prospect.
+- Autonomous day plan now seeds safe internal tasks once per ET day, generates website demos from saved leads, and records memory plus notifications. Blocked credential workflows are isolated and do not stop the rest.
+- Guided account setup lives in Settings with provider authorize links and immediate verify-after-save. Secrets are never returned to the page.
+- Phone Command is voice-first with a central orb, live strip, and direct Buxme / Agency / DriveNest access.
 
 ## Connected in production
 
@@ -25,11 +25,13 @@ Snapshot from the hosted records on December 1, 2026, 7:59 AM ET. Later runs rep
 
 ## Still required from Christian
 
-Enter these in Jarvis → Settings → Accounts. Do not paste them into chat.
+Complete Jarvis → Settings → Guided setup. Do not paste secrets into chat.
 
 1. Postal address.
-2. One agency inbox address, or a Composio key.
-3. Shopify admin token for `unungx-1m`.
+2. Composio Gmail OAuth (preferred) or an agency inbox address.
+3. Shopify Admin API token for `unungx-1m` from the custom app page.
 4. Twilio account SID, auth token, Twilio number, and the verified owner phone.
 
-Links: Vercel environment variables, Shopify apps for `unungx-1m`, Twilio console, Composio, Resend domains. The in-app Accounts page has the same links.
+## Spend
+
+Keep the $5 daily AI spending ceiling. Do not purchase apps, ads, inventory, or schedulers.

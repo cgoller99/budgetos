@@ -21,10 +21,10 @@ test("a reply waits on Christian before any approved work runs", () => {
   assert.match(route.summary, /Nothing will be sent/);
 });
 
-test("the daily check completes one approved task and does not repeat it", async () => {
+test("the daily check completes approved work and does not repeat it", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-next-"));
-  const app = createApp({ dataDir: dir, env: {} });
-  await app.store.update("2026-11-26", state => {
+  const app = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T16:00:00Z") });
+  await app.store.update("2026-12-01", state => {
     const task = createTask(state, { title: "Prepare scanner notes", business: "drivenest", detail: "Red V410. Supplier cost is unknown." }, {});
     reviewTask(state, task.id, "approved");
   });
@@ -32,17 +32,22 @@ test("the daily check completes one approved task and does not repeat it", async
   const second = await app.collectInbox();
   assert.equal(first.run.action, "approved");
   assert.equal(first.sent, false);
-  assert.equal(first.worker.completed.length, 1);
-  assert.equal(second.worker.completed.length, 0);
-  const saved = await app.store.read("2026-11-26");
-  assert.equal(saved.tasks.filter(task => task.status === "completed").length, 1);
-  assert.deepEqual(saved.tasks[0].externalSideEffects, []);
+  assert.ok(first.worker.completed.length >= 1);
+  assert.ok((first.checks?.autonomy?.created ?? 0) >= 1);
+  assert.equal(second.checks?.autonomy?.created ?? 0, 0);
+  const saved = await app.store.read("2026-12-01");
+  const scanner = saved.tasks.find(task => task.title === "Prepare scanner notes");
+  assert.equal(scanner.status, "completed");
+  assert.deepEqual(scanner.externalSideEffects, []);
+  assert.ok(saved.tasks.filter(task => task.status === "completed").length >= 1);
+  assert.ok((saved.notifications ?? []).some(item => item.kind === "blocked"));
+  assert.ok((saved.memory ?? []).length >= 1);
 });
 
 test("a high-risk approval is blocked once and does not purchase anything", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-risk-"));
-  const app = createApp({ dataDir: dir, env: {} });
-  await app.store.update("2026-11-26", state => {
+  const app = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T16:00:00Z") });
+  await app.store.update("2026-12-01", state => {
     const task = createTask(state, { title: "Purchase a scanner", business: "drivenest", detail: "Do not buy it." }, {});
     reviewTask(state, task.id, "approved");
   });
@@ -50,7 +55,8 @@ test("a high-risk approval is blocked once and does not purchase anything", asyn
   const second = await app.collectInbox();
   assert.equal(first.worker.blocked.length, 1);
   assert.equal(second.worker.blocked.length, 0);
-  const saved = await app.store.read("2026-11-26");
-  assert.equal(saved.tasks[0].status, "blocked");
-  assert.deepEqual(saved.tasks[0].externalSideEffects, []);
+  const saved = await app.store.read("2026-12-01");
+  const purchase = saved.tasks.find(task => task.title === "Purchase a scanner");
+  assert.equal(purchase.status, "blocked");
+  assert.deepEqual(purchase.externalSideEffects, []);
 });

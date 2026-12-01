@@ -17,10 +17,6 @@ function audit(task, type, details = {}) {
   if (task.audit.length > MAX_AUDIT) task.audit = task.audit.slice(-MAX_AUDIT);
 }
 
-function approvedByOwner(task) {
-  return task.status === "approved" && task.audit?.some(event => event.type === "approved" && event.actor === "owner");
-}
-
 function requiredGate(task) {
   const text = `${task.title}\n${task.detail}`;
   if (/\bpublish\b/i.test(text)) return "publish";
@@ -33,11 +29,17 @@ function requiredGate(task) {
   return null;
 }
 
+function approvedToRun(task) {
+  if (task.status !== "approved") return false;
+  if (task.audit?.some(event => event.type === "approved" && event.actor === "owner")) return true;
+  return task.risk !== "high" && !requiredGate(task) && task.audit?.some(event => event.type === "approved" && event.actor === "jarvis");
+}
+
 function canRun(task, gates) {
   if (task.status !== "proposed" && task.status !== "approved") return false;
   const gate = requiredGate(task);
   const needsApproval = gate ? gates?.[gate] !== false : true;
-  return needsApproval ? approvedByOwner(task) : true;
+  return needsApproval ? approvedToRun(task) : true;
 }
 
 function log(state, message, taskId) {
