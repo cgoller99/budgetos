@@ -489,7 +489,7 @@ function renderLogin() {
       el("p", { class: "muted" }, ["Sign in to Buxme with the admin account. Jarvis opens from that session. Shopify, Twilio, and CRON secrets are not required to open this screen."]),
       state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
       el("div", { class: "row" }, [
-        el("a", { class: "primary", href: "/login?redirect=/jarvis", style: "display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;padding:0 14px;border-radius:12px;background:linear-gradient(180deg,#1c8eb8,#0e6286);color:#fff" }, ["Sign in to Buxme"]),
+        el("a", { class: "primary", href: "/login?redirect=/jarvis" }, ["Sign in to Buxme"]),
         button("Retry", () => { state.error = ""; boot(); }),
       ]),
     ])]));
@@ -1217,7 +1217,7 @@ function render() {
           state.notice = "";
           render();
         },
-      }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab])])),
+      }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab])]))),
     ]));
     const thread = document.querySelector(".thread");
     if (thread) thread.scrollTop = thread.scrollHeight;

@@ -25,7 +25,12 @@ body {
 button, input, textarea, select { font: inherit; color: inherit; }
 button { min-height: 44px; border: 0; border-radius: 12px; padding: 0 14px; background: #143044; cursor: pointer; }
 button:hover, button:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-button.primary { background: linear-gradient(180deg, #1c8eb8, #0e6286); }
+button.primary, a.primary {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 44px; padding: 0 14px; border-radius: 12px;
+  background: linear-gradient(180deg, #1c8eb8, #0e6286); color: #fff;
+  text-decoration: none;
+}
 button.warn { background: #5a3030; }
 button.exit { flex: 0 0 auto; min-width: 76px; background: transparent; border: 1px solid var(--line); }
 button:disabled { opacity: 0.55; cursor: not-allowed; }

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { parse } from "acorn";
+
+test("the dashboard client is valid ES module syntax", async () => {
+  const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => parse(script, { ecmaVersion: 2022, sourceType: "module" }));
+});
 
 test("the dashboard client keeps voice, model display, and live updates", async () => {
   const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
