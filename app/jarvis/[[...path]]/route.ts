@@ -16,6 +16,9 @@ const jarvis = createApp({
 const SHARE_PATH = /^\/jarvis\/share\/([A-Za-z0-9_-]{43})$/;
 /** Shell assets must load even when the session cookie is delayed in iOS WebView. */
 const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|silence\.wav)$/;
+/** HTML shell must load without admin auth so boot can show diagnostics instead of a blank redirect. */
+const PUBLIC_SHELL = /^\/jarvis\/?(index\.html)?$/;
+const SOFT_SESSION = /^\/jarvis\/api\/(session|health)$/;
 
 function refreshOidc() {
   try {
@@ -26,37 +29,75 @@ function refreshOidc() {
   }
 }
 
+async function adminWithin(ms = 8000) {
+  try {
+    return await Promise.race([
+      verifyJarvisAdmin(),
+      new Promise<{ ok: false; status: 401; error: string }>(resolve => {
+        setTimeout(() => resolve({ ok: false, status: 401, error: "Buxme sign-in timed out. Retry." }), ms);
+      }),
+    ]);
+  } catch {
+    return { ok: false as const, status: 503, error: "Buxme sign-in is unavailable right now." };
+  }
+}
+
 async function handle(request: Request) {
   refreshOidc();
   const pathname = new URL(request.url).pathname;
-  if (SHARE_PATH.test(pathname) && (request.method === "GET" || request.method === "HEAD")) {
+  const method = request.method.toUpperCase();
+  if (SHARE_PATH.test(pathname) && (method === "GET" || method === "HEAD")) {
     const share = pathname.match(SHARE_PATH);
     return mountJarvis(request, jarvis, "/jarvis", { shareToken: share?.[1] });
   }
-  if (PUBLIC_ASSET.test(pathname) && (request.method === "GET" || request.method === "HEAD")) {
+  if (PUBLIC_ASSET.test(pathname) && (method === "GET" || method === "HEAD")) {
     return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
   }
-  const admin = await verifyJarvisAdmin();
+  if (PUBLIC_SHELL.test(pathname) && (method === "GET" || method === "HEAD")) {
+    return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
+  }
+  if (SOFT_SESSION.test(pathname) && method === "GET") {
+    const admin = await adminWithin();
+    if (admin.ok) {
+      return mountJarvis(request, jarvis, "/jarvis", { buxme: "required", userId: admin.userId });
+    }
+    if (pathname.endsWith("/api/session")) {
+      return new Response(JSON.stringify({
+        authenticated: false,
+        product: "jarvis",
+        buxme: true,
+        error: admin.error,
+        status: admin.status,
+      }), {
+        status: 200,
+        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
+    return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
+  }
+  const admin = await adminWithin();
   if (!admin.ok) return denied(request, admin.status, admin.error);
   return mountJarvis(request, jarvis, "/jarvis", { buxme: "required", userId: admin.userId });
 }
 
 function denied(request: Request, status: number, error: string) {
   const url = new URL(request.url);
-  const htmlLike = !url.pathname.startsWith("/jarvis/api");
-  if (htmlLike && status === 401 && (request.method === "GET" || request.method === "HEAD")) {
-    const login = new URL("/login", url.origin);
-    login.searchParams.set("redirect", "/jarvis");
-    return Response.redirect(login, 303);
+  const api = url.pathname.startsWith("/jarvis/api");
+  if (!api) {
+    const body = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jarvis</title><link rel="stylesheet" href="/jarvis/app.css"></head><body><main class="login"><section class="card"><p class="kicker">Jarvis</p><h1>Sign-in needed</h1><p class="muted">${escapeHtml(error)}</p><p><a href="/login?redirect=/jarvis">Sign in to Buxme</a></p><p><a href="/jarvis">Retry Jarvis</a></p></section></main></body></html>`;
+    return new Response(body, {
+      status,
+      headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+    });
   }
-  const body = url.pathname.startsWith("/jarvis/api") ? JSON.stringify({ error }) : error;
-  return new Response(body, {
+  return new Response(JSON.stringify({ error }), {
     status,
-    headers: {
-      "Content-Type": url.pathname.startsWith("/jarvis/api") ? "application/json; charset=utf-8" : "text/plain; charset=utf-8",
-      "Cache-Control": "no-store",
-    },
+    headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" },
   });
+}
+
+function escapeHtml(value: string) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
 export const GET = handle;

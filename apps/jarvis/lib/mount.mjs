@@ -27,7 +27,7 @@ export function clientAddress(headers) {
  * @param {Request} request
  * @param {{ handle: (request: Request, access?: { buxme?: string, userId?: string } | null) => Promise<Response> }} app
  * @param {string} [prefix]
- * @param {{ buxme?: string, userId?: string, shareToken?: string, publicAsset?: boolean } | null} [access]
+ * @param {{ buxme?: string, userId?: string | null, shareToken?: string, publicAsset?: boolean } | null} [access]
  * @returns {Promise<Response>}
  */
 export async function mountJarvis(request, app, prefix = PREFIX, access = null) {

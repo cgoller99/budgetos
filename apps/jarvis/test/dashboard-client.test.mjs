@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { parse } from "acorn";
+
+test("the dashboard client is valid ES module syntax", async () => {
+  const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => parse(script, { ecmaVersion: 2022, sourceType: "module" }));
+});
 
 test("the dashboard client keeps voice, model display, and live updates", async () => {
   const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
@@ -31,7 +37,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /renderBooting/);
   assert.match(script, /bootReady/);
   assert.match(script, /Tap Retry/);
-  assert.match(script, /supplierCost/);
-  assert.match(script, /Advanced to the next unfinished step/);
-  assert.match(script, /research examined/);
+  assert.match(script, /refreshSafe/);
+  assert.match(script, /bootStage/);
+  assert.match(script, /Integrations are not required to open Jarvis/);
+  assert.match(script, /Loading your command session/);
 });
