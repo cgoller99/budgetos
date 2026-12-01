@@ -1,0 +1,31 @@
+name: Jarvis autonomy tick
+on:
+  schedule:
+    - cron: "5,20,35,50 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger hosted autonomy tick
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          JARVIS_TICK_URL: ${{ secrets.JARVIS_TICK_URL }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CRON_SECRET:-}" ]; then
+            echo "CRON_SECRET is not set on GitHub Actions; skipping hosted tick."
+            exit 0
+          fi
+          URL="${JARVIS_TICK_URL:-https://buxme.co/api/cron/jarvis-priorities}"
+          code=$(curl -sS -o /tmp/jarvis-tick.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            -H "Cache-Control: no-store" \
+            "$URL")
+          echo "status=$code"
+          head -c 1200 /tmp/jarvis-tick.json || true
+          echo
+          test "$code" = "200"

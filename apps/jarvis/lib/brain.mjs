@@ -1,15 +1,4 @@
-import { createRequire } from "node:module";
 import { classifyJarvisTask, estimateSpendCents, modelChain, spendCap, spendCeiling } from "./routing.mjs";
-
-const require = createRequire(import.meta.url);
-
-function runtimeOidc() {
-  try {
-    return String(require("@vercel/oidc").getVercelOidcTokenSync?.() ?? "").trim();
-  } catch {
-    return "";
-  }
-}
 
 const SYSTEM = [
   "You are Jarvis, a calm operations assistant for three separate businesses: Buxme, a website-building agency, and DriveNest Auto Care.",
@@ -41,7 +30,7 @@ function headerToken(headers) {
 export function gatewayCredential(env = {}, headers) {
   const key = String(env.AI_GATEWAY_API_KEY ?? "").trim();
   if (key) return { token: key, source: "api-key" };
-  const oidc = headerToken(headers) || String(env.VERCEL_OIDC_TOKEN ?? "").trim() || runtimeOidc();
+  const oidc = headerToken(headers) || String(env.VERCEL_OIDC_TOKEN ?? process.env.VERCEL_OIDC_TOKEN ?? "").trim();
   if (oidc) return { token: oidc, source: "oidc" };
   return { token: "", source: "" };
 }

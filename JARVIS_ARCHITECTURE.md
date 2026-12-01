@@ -6,9 +6,11 @@
 
 The phone UI is `apps/jarvis/public/app.js` and `app.css`. Widths at or below 899px use the five-section dock. Wider windows keep the desktop shell. The Capacitor iOS app loads `https://buxme.co`, so a production web deploy updates the phone without an App Store build when Swift is unchanged.
 
+`app/jarvis/[[...path]]/route.ts` serves `app.js`, `app.css`, `voice-commands.mjs`, and `silence.wav` without the Buxme admin session so iOS WebView can boot the shell even when cookies are delayed. HTML and `/jarvis/api/*` still require admin auth. The client boot screen always exposes Close and Retry, uses fetch timeouts, and defers `/api/work/tick` until after the first successful paint.
+
 ## Memory
 
-`apps/jarvis/lib/app.mjs` chooses Redis when Upstash or KV credentials exist, otherwise Supabase `public.jarvis_state`, otherwise a local file. Production uses Supabase. Serverless disk is not durable.
+`apps/jarvis/lib/app.mjs` prefers Supabase `public.jarvis_state`, then Redis when Upstash or KV credentials exist, otherwise a local file. Production uses Supabase. Serverless disk is not durable. Redis is optional.
 
 `settings.researchCursor` is the next city on the fixed United States route in `apps/jarvis/lib/places.mjs`. `settings.researchRetries` holds cities whose lookup did not respond, with an attempt count and `nextAt`. Backoff starts at 15 minutes and doubles, capped at 6 hours. The queue is capped at 20. A later hosted run tries due retries first, then continues the route.
 
@@ -16,10 +18,8 @@ Leads, drafts, tasks, logs, and runs live in the same document. Outreach, calls,
 
 ## Schedule and guards
 
-`GET /api/cron/jarvis-priorities` is the daily production check. `GET /api/cron/jarvis-inbox` accepts the cron bearer or a single-use `x-jarvis-run` ticket stored in `public.jarvis_run_tickets`. Tickets are not a second scheduler. pg_cron and pg_net are not installed. Do not add a paid scheduler.
+`GET /api/cron/jarvis-priorities` is the daily Vercel cron and runs `runDayTick()`. GitHub Actions `jarvis-autonomy-tick` calls that route about every 15 minutes when `CRON_SECRET` is set in Actions secrets, so work continues while devices are offline. The open dashboard may also post `/api/work/tick`. `GET /api/cron/jarvis-inbox` accepts the cron bearer or a single-use `x-jarvis-run` ticket stored in `public.jarvis_run_tickets`. Tickets are not a second scheduler. pg_cron and pg_net are not installed. Do not add a paid scheduler or edit `vercel.json` for hourly cron.
+
+Model auth uses `AI_GATEWAY_API_KEY` when present, otherwise Vercel OIDC written into `VERCEL_OIDC_TOKEN` by the Next jarvis/cron routes via `getVercelOidcTokenSync`. The $5 daily spend ceiling stays enforced.
 
 Jarvis diffs stay at or under 12 files and 600 changed lines, with no deletions, binaries, or protected paths. The GitHub guard job runs only on `jarvis/` branches. Run `node scripts/jarvis-guard-diff.mjs` before opening a pull request.
-
-## Spend
-
-Model calls use the existing gateway and stop at the $5 daily ceiling. Research, routing, and record answers stay deterministic and do not call a model.

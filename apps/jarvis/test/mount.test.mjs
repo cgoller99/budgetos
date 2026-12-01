@@ -51,6 +51,10 @@ test("the mount keeps Jarvis under /jarvis and leaves the Buxme root alone", asy
   assert.doesNotMatch(proxy, /jarvis\(\?:\/\|\$\)/);
   const route = await readFile(new URL("../../../app/jarvis/[[...path]]/route.ts", import.meta.url), "utf8");
   assert.match(route, /verifyJarvisAdmin/);
+  assert.match(route, /PUBLIC_ASSET/);
+  assert.match(route, /publicAsset:\s*true/);
+  assert.match(route, /getVercelOidcTokenSync/);
+  assert.match(route, /request\.method === "HEAD"/);
   const gate = await readFile(new URL("../../../lib/jarvis/buxmeAdmin.ts", import.meta.url), "utf8");
   assert.match(gate, /getUserById/);
   assert.match(gate, /canAccessAdminDashboard\(record\?\.email\)/);

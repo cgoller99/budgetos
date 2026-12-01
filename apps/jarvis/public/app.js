@@ -58,16 +58,26 @@ function formatTime(iso) {
   if (!iso) return "";
   return `${new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso))} ET`;
 }
-async function api(path, { method = "GET", body } = {}) {
-  const response = await fetch(`${base}${path}`, {
-    method,
-    headers: { "Content-Type": "application/json", "x-jarvis-client": "dashboard" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const type = response.headers.get("content-type") || "";
-  const payload = type.includes("json") ? await response.json() : null;
-  if (!response.ok) throw new Error(payload?.error || "Request failed.");
-  return payload;
+async function api(path, { method = "GET", body, timeoutMs = 12000 } = {}) {
+  const controller = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = controller && timeoutMs ? setTimeout(() => controller.abort(), timeoutMs) : null;
+  try {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: { "Content-Type": "application/json", "x-jarvis-client": "dashboard" },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: controller?.signal,
+    });
+    const type = response.headers.get("content-type") || "";
+    const payload = type.includes("json") ? await response.json().catch(() => null) : null;
+    if (!response.ok) throw new Error(payload?.error || "Request failed.");
+    return payload;
+  } catch (error) {
+    if (error?.name === "AbortError") throw new Error("Jarvis timed out. Tap Retry.");
+    throw error;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 function setOrb(next) { state.orb = next; const orb = document.querySelector(".orb"); if (orb) orb.dataset.state = next; const label = document.querySelector("#orb-label"); if (label) label.textContent = next; }
 function unlockAudio() {
@@ -324,32 +334,36 @@ async function startListening() {
   }
 }
 let lastTickAt = 0;
+let bootReady = false;
+let tickInFlight = false;
 async function maybeTick(force = false) {
-  if (!state.authenticated) return null;
+  if (!state.authenticated || !bootReady || tickInFlight) return null;
   if (!force && Date.now() - lastTickAt < 14 * 60 * 1000) return null;
+  tickInFlight = true;
   lastTickAt = Date.now();
   const previous = state.orb;
   setOrb("working");
   try {
-    const result = await api("/api/work/tick", { method: "POST", body: {} });
+    const result = await api("/api/work/tick", { method: "POST", body: {}, timeoutMs: 45000 });
     if (!result.skipped) {
       const done = result.worker?.completed?.length || 0;
       state.notice = done
         ? `Autonomy tick completed ${done} task${done === 1 ? "" : "s"}. Drafts and research are not counted as sales.`
         : (result.note || "Autonomy tick ran. No task finished this pass.");
-      await refresh();
-      render();
+      await refresh({ allowTick: false });
+      if (state.authenticated) render();
     }
     return result;
   } catch (error) {
     state.error = error.message;
-    render();
+    if (state.authenticated) render();
     return null;
   } finally {
+    tickInFlight = false;
     if (state.orb === "working") setOrb(previous === "working" ? "idle" : previous);
   }
 }
-async function refresh() {
+async function refresh({ allowTick = true } = {}) {
   const [chat, tasks, logs, businesses, services, status, settings, desk, integrations] = await Promise.all([
     api("/api/chat"), api("/api/tasks"), api("/api/logs"), api("/api/businesses"), api("/api/services"), api("/api/status"), api("/api/settings"), api("/api/desk"), api("/api/integrations"),
   ]);
@@ -362,7 +376,7 @@ async function refresh() {
   state.status = status;
   state.gates = settings.gates;
   state.integrations = integrations;
-  maybeTick(false);
+  if (allowTick) maybeTick(false);
 }
 function deskWait() {
   const operator = state.desk?.operator;
@@ -1274,9 +1288,42 @@ setInterval(async () => {
     if (changed && !typing) render();
   } catch { /* keep the last saved state on screen */ }
 }, 3000);
-api("/api/session").then(async data => {
-  state.authenticated = data.authenticated;
-  state.buxme = data.buxme === true;
-  if (state.authenticated) await refresh();
-  render();
-}).catch(error => { state.error = error.message; renderLogin(); });
+function renderBooting() {
+  root.replaceChildren(el("main", { class: "login" }, [el("section", { class: "card" }, [
+    el("div", { class: "row" }, [exitButton()]),
+    el("p", { class: "kicker" }, ["Jarvis"]),
+    el("h1", {}, ["Starting"]),
+    el("p", { class: "muted" }, ["Loading your command session. Close always returns to Buxme."]),
+    state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
+    el("div", { class: "row" }, [
+      button("Retry", () => { state.error = ""; boot(); }, "primary"),
+      exitButton(),
+    ]),
+  ])]));
+}
+async function boot() {
+  bootReady = false;
+  renderBooting();
+  try {
+    const data = await api("/api/session", { timeoutMs: 10000 });
+    state.authenticated = data.authenticated;
+    state.buxme = data.buxme === true;
+    if (!state.authenticated) {
+      renderLogin();
+      return;
+    }
+    try {
+      await refresh({ allowTick: false });
+    } catch (error) {
+      state.error = error.message || "Jarvis could not load live data.";
+    }
+    bootReady = true;
+    render();
+    setTimeout(() => { maybeTick(false); }, 2500);
+  } catch (error) {
+    state.error = error.message || "Jarvis could not start.";
+    if (state.buxme || /sign in|buxme|session/i.test(state.error)) renderLogin();
+    else renderBooting();
+  }
+}
+boot();

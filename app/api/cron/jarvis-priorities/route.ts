@@ -3,6 +3,7 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAiTeamSnapshot } from "@/lib/ai-team/snapshot";
 import { signalsFromAiTeamSnapshot } from "@/lib/ai-team/signalExtraction";
 import { prioritizeAutonomousSignals } from "@/lib/ai-team/autonomousPriorities";
+import { getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../../apps/jarvis/lib/app.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,6 +25,10 @@ export async function GET(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   }
+  try {
+    const token = getVercelOidcTokenSync()?.trim();
+    if (token) process.env.VERCEL_OIDC_TOKEN = token;
+  } catch { /* gateway may still use AI_GATEWAY_API_KEY */ }
   const inbox = await agencyInbox();
   let tick: Record<string, unknown> = { skipped: true, note: "Autonomy tick was not attempted." };
   try {
