@@ -50,12 +50,9 @@ export function chooseWork(state) {
   const growth = state.settings?.sources?.buxme?.reason || "Buxme stays held until the subscription source answers.";
   return { business: "website-agency", reason: `Next lookup is ${route.places[0]}, then ${route.next}. Research covers the United States, starting in Georgia, and is not limited to one city. ${drive} ${growth} No prospect was invented.` };
 }
-export function pageEvidence(html, now) {
+export function pageEvidence(html) {
   const text = String(html ?? "").slice(0, 500000);
   if (/under construction|coming soon|domain (?:is )?for sale|this domain is parked/i.test(text)) return "The page says it is unfinished or for sale.";
-  const years = [...text.matchAll(/(?:©|\(c\)|copyright)\s*(20\d{2})/gi)].map(match => Number(match[1]));
-  const newest = years.length ? Math.max(...years) : 0;
-  if (newest && newest <= Number(etDay(now).slice(0, 4)) - 6) return `The page copyright is ${newest}.`;
   return "";
 }
 function blockedLines(extra = []) {
@@ -221,24 +218,65 @@ async function overpass(bbox, industry, fetchImpl) {
   }
   throw new Error("lookup failed");
 }
+export function rememberRetry(state, area, now) {
+  const clean = String(area ?? "").trim();
+  if (!CITY.test(clean)) return;
+  state.settings ??= {};
+  const list = Array.isArray(state.settings.researchRetries) ? state.settings.researchRetries : [];
+  const prior = list.find(item => item.area === clean);
+  const attempts = Math.min(8, (Number(prior?.attempts) || 0) + 1);
+  const waitMs = Math.min(6 * 60 * 60 * 1000, 15 * 60 * 1000 * 2 ** (attempts - 1));
+  const next = { area: clean, attempts, nextAt: new Date(new Date(now).getTime() + waitMs).toISOString() };
+  state.settings.researchRetries = [next, ...list.filter(item => item.area !== clean)].slice(0, 20);
+}
+export function dueRetries(state, now, limit = 2) {
+  const time = new Date(now).getTime();
+  return (state.settings?.researchRetries ?? [])
+    .filter(item => CITY.test(item?.area || "") && Date.parse(item.nextAt) <= time)
+    .slice(0, limit)
+    .map(item => item.area);
+}
+export function clearRetry(state, area) {
+  if (!Array.isArray(state.settings?.researchRetries)) return;
+  state.settings.researchRetries = state.settings.researchRetries.filter(item => item.area !== area);
+}
+export function releaseCopyrightOnly(state) {
+  const released = [];
+  for (const lead of state.leads ?? []) {
+    if (lead.business !== "website-agency" || lead.stage !== "discovered") continue;
+    if (!/^The page copyright is 20\d{2}\./.test(lead.evidence || "")) continue;
+    lead.stage = "checked";
+    lead.evidence = "A copyright year alone is not a website problem. No offer was drafted.";
+    lead.note = lead.evidence;
+    state.drafts = (state.drafts ?? []).filter(draft => !(draft.leadId === lead.id && draft.kind === "offer" && draft.status === "draft"));
+    released.push(lead.name);
+  }
+  return released;
+}
 export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = [] }) {
-  const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [], advanced: 0 };
+  const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [], advanced: 0, retry: [] };
+  let consecutive = 0;
   for (const [index, area] of areas.entries()) {
     if (Date.now() > deadline) break;
     let part;
     try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index }); }
     catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
     if (part.error && /did not respond/i.test(part.error)) {
+      merged.retry.push(area);
       merged.error = part.error;
-      break;
+      merged.advanced = index + 1;
+      consecutive += 1;
+      if (consecutive >= 2) break;
+      continue;
     }
+    consecutive = 0;
     merged.areas.push(area);
     merged.prospects.push(...(part.prospects ?? []));
     merged.checked.push(...(part.checked ?? []));
     merged.scanned += Number(part.scanned) || 0;
     if (!merged.industry && part.industry) merged.industry = part.industry;
     if (part.error) merged.error = part.error;
-    merged.advanced = merged.areas.length;
+    merged.advanced = index + 1;
   }
   return merged;
 }

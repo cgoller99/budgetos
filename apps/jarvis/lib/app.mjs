@@ -17,7 +17,7 @@ import { commandFrom, connectionFor, think } from "./brain.mjs";
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
-import { applyDiscovery, chooseWork, searchBusinesses, searchRoute } from "./discover.mjs";
+import { applyDiscovery, chooseWork, clearRetry, dueRetries, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
 import { nextResearch } from "./places.mjs";
 import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
@@ -554,6 +554,7 @@ export function createApp(options = {}) {
           businesses: businessDesk(current),
           discoveryArea: current.settings?.discoveryArea ?? "",
           report: current.reports?.at(-1) ?? null,
+          retries: (current.settings?.researchRetries ?? []).map(item => ({ area: item.area, attempts: item.attempts, nextAt: item.nextAt })),
           choice: chooseWork(current).reason,
           connection: connectionFor(env, current.usage, new Date(nowFn())),
         });
@@ -799,22 +800,29 @@ export function createApp(options = {}) {
     const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
     const routeDue = priorExamined < DAILY_RESEARCH_TARGET;
     const plan = nextResearch(current, routeDue ? 6 : 1);
+    const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
+    const retries = dueRetries(current, now, 2);
+    const routeDeadline = Date.now() + 25000;
+    const retryFound = retries.length ? await searchRoute({ areas: retries, now, fetchImpl, deadline: Date.now() + 10000, prefer }) : null;
     let found = null;
-    if (routeDue) {
-      const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
-      found = await searchRoute({ areas: plan.places, now, fetchImpl, deadline: Date.now() + 25000, prefer });
-    }
+    if (routeDue && Date.now() < routeDeadline) found = await searchRoute({ areas: plan.places, now, fetchImpl, deadline: routeDeadline, prefer });
     const [shop, growth, redis, phone, mail] = await Promise.all([
       readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl),
     ]);
-    const examined = priorExamined + (found ? Number(found.scanned) || 0 : 0);
+    const examined = priorExamined + (retryFound ? Number(retryFound.scanned) || 0 : 0) + (found ? Number(found.scanned) || 0 : 0);
     const saved = await store.update(today, async state => {
-      if (found) applyDiscovery(state, found, { area: found.areas.join(", ") || plan.places[0], now });
-      if (routeDue) {
-        const failed = Boolean(found?.error && /did not respond/i.test(found.error));
-        state.settings.lastRouteDay = failed ? state.settings.lastRouteDay : today;
-        state.settings.lastRouteOk = !found?.error;
-        if (found?.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
+      for (const part of [retryFound, found]) {
+        if (!part) continue;
+        if (part.areas?.length || part.prospects?.length || part.checked?.length || part.error) applyDiscovery(state, part, { area: part.areas.join(", ") || plan.places[0], now });
+        for (const area of part.retry ?? []) rememberRetry(state, area, now);
+        for (const area of part.areas ?? []) clearRetry(state, area);
+      }
+      const released = releaseCopyrightOnly(state);
+      if (released.length) state.logs.push({ id: randomUUID(), at: now.toISOString(), level: "info", message: `Copyright year alone is not a website problem for ${released.join(", ")}. No offer remains.`, taskId: null });
+      if (routeDue && found) {
+        if (found.areas?.length || found.scanned) state.settings.lastRouteDay = today;
+        state.settings.lastRouteOk = !(found.retry?.length) && !found.error;
+        if (found.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
       }
       const sent = await deliverOutreach(state, live, fetchImpl, now);
       const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
@@ -828,7 +836,11 @@ export function createApp(options = {}) {
           examined,
           prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
           discovered,
-          note: found ? researchNote(examined, found.areas, nextPlace) : (prior?.day === today && prior.note) || researchNote(examined, [], nextPlace),
+          note: (() => {
+            const base = found ? researchNote(examined, found.areas, nextPlace) : (prior?.day === today && prior.note) || researchNote(examined, [], nextPlace);
+            const queued = (state.settings.researchRetries ?? []).map(item => item.area).filter(Boolean).slice(0, 3);
+            return queued.length ? `${base} Retry queued: ${queued.join(", ")}.` : base;
+          })(),
         },
         gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
         redis, resend: mail, twilio: phone,

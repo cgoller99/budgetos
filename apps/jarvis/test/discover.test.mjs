@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, publicHttpUrl, searchBusinesses, searchRoute } from "../lib/discover.mjs";
+import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, publicHttpUrl, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "../lib/discover.mjs";
 import { createTask, reviewTask } from "../lib/worker.mjs";
 const now = new Date("2026-11-25T15:00:00Z");
 const day = "2026-11-25";
@@ -38,7 +38,7 @@ function mapFetch(elements) {
       return { ok: true, text: async () => link };
     }
     if (address.includes("decfamilydental.com")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Decatur Family Dental 814 Church Street Decatur GA 30030" };
-    if (address.startsWith("https://stale.example")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Stale Page Dental 9 Oak Road Copyright 2012 <a href=\"mailto:shop@stale.example\">shop</a> <a href=\"mailto:noreply@example.com\">skip</a>" };
+    if (address.startsWith("https://stale.example")) return { ok: true, url: address, headers: { get: () => "text/html" }, text: async () => "Stale Page Dental 9 Oak Road This domain is parked Copyright 2012 <a href=\"mailto:shop@stale.example\">shop</a> <a href=\"mailto:noreply@example.com\">skip</a>" };
     throw new Error(`unexpected ${address}`);
   };
   return { calls, fetchImpl };
@@ -69,7 +69,7 @@ test("an approval outranks an unpriced offer", () => {
 });
 test("page evidence and private urls stay factual", () => {
   assert.match(pageEvidence("This domain is parked", now), /unfinished or for sale/);
-  assert.match(pageEvidence("Copyright 2014", now), /2014/);
+  assert.equal(pageEvidence("Copyright 2014", now), "");
   assert.equal(pageEvidence("© 2014 copyright 2024", now), "");
   assert.equal(publicHttpUrl("http://127.0.0.1/secret"), "");
   assert.equal(publicHttpUrl("http://10.0.0.8/cost"), "");
@@ -126,7 +126,7 @@ test("an outdated page is evidence and a failed lookup invents nothing", async (
   const stale = [{ type: "node", id: 9, tags: { name: "Stale Page Dental", [industry.key]: industry.value, website: "https://stale.example", "addr:housenumber": "9", "addr:street": "Oak Road", "addr:city": "Decatur" } }];
   const found = await searchBusinesses({ area: "Decatur, Georgia", now, fetchImpl: mapFetch(stale).fetchImpl });
   assert.equal(found.prospects.length, 1);
-  assert.match(found.prospects[0].evidence, /2012/);
+  assert.match(found.prospects[0].evidence, /unfinished or for sale/);
   assert.equal(found.prospects[0].email, "shop@stale.example");
   assert.doesNotMatch(found.prospects[0].evidence, /shop@stale/);
   const huge = mapFetch([]);
@@ -196,7 +196,8 @@ test("a later city timeout keeps the businesses already found", async () => {
   };
   const found = await searchRoute({ areas: ["Decatur, Georgia", "Savannah, Georgia"], now, fetchImpl, deadline: Date.now() + 20000 });
   assert.deepEqual(found.areas, ["Decatur, Georgia"]);
-  assert.equal(found.advanced, 1);
+  assert.deepEqual(found.retry, ["Savannah, Georgia"]);
+  assert.equal(found.advanced, 2);
   assert.match(found.error, /did not respond/);
   assert.equal(found.prospects.some(item => item.name === "Gap Dental"), true);
   const state = { leads: [], drafts: [], logs: [], settings: {} };
@@ -205,4 +206,17 @@ test("a later city timeout keeps the businesses already found", async () => {
   assert.match(report.accomplished.join(" "), /None were contacted/);
   assert.match(report.accomplished.join(" "), /did not respond/);
   assert.equal(report.pipeline.revenueCents, 0);
+  const queued = { settings: {} };
+  rememberRetry(queued, "Huntsville, Alabama", now);
+  const firstWait = Date.parse(queued.settings.researchRetries[0].nextAt) - now.getTime();
+  rememberRetry(queued, "Huntsville, Alabama", now);
+  const secondWait = Date.parse(queued.settings.researchRetries[0].nextAt) - now.getTime();
+  assert.equal(queued.settings.researchRetries.length, 1);
+  assert.equal(queued.settings.researchRetries[0].attempts, 2);
+  assert.equal(secondWait > firstWait, true);
+  const held = { leads: [{ id: "old", business: "website-agency", name: "Kelly Example", stage: "discovered", evidence: "The page copyright is 2009. The page matches the name and phone.", note: "The page copyright is 2009.", contacted: false }], drafts: [{ id: "offer", leadId: "old", kind: "offer", status: "draft", title: "Offer for Kelly Example" }] };
+  assert.deepEqual(releaseCopyrightOnly(held), ["Kelly Example"]);
+  assert.equal(held.leads[0].stage, "checked");
+  assert.equal(held.drafts.length, 0);
+  assert.match(held.leads[0].evidence, /not a website problem/);
 });

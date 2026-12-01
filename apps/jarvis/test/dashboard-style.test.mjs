@@ -10,6 +10,8 @@ test("the dashboard layout fits a phone viewport", async () => {
   assert.match(css, /safe-area-inset-left/);
   assert.match(css, /button\.exit/);
   assert.match(css, /--jarvis-height/);
+  assert.match(css, /\.dock/);
+  assert.match(css, /overflow: hidden/);
   const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
   assert.match(script, /function leaveJarvis/);
   assert.match(script, /Close Jarvis and return to Buxme/);
