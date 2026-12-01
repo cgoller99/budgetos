@@ -816,7 +816,19 @@ export function createApp(options = {}) {
     const picked = (saved.inbox ?? []).filter(item => item.draftId && item.pickedUpAt).at(-1);
     const preview = picked ? (saved.previews ?? []).find(item => item.draftId === picked.draftId) : null;
     const pickup = picked ? { repliedAt: picked.repliedAt, pickedUpAt: picked.pickedUpAt, waitedMs: picked.pickupMs, draftId: picked.draftId, previewId: preview?.id ?? null, desk: "https://buxme.co/jarvis" } : null;
-    const report = { sent: saved.settings?.lastOutreach?.sent === true, performedExternal: saved.settings?.lastOutreach?.sent === true, durable, delay: pulled.delay, run, worker, calls, pickup };
+    const checks = {
+      gmail: saved.settings?.connections?.gmail ?? null,
+      redis: saved.settings?.connections?.redis ?? null,
+      resend: saved.settings?.connections?.resend ?? null,
+      twilio: saved.settings?.connections?.twilio ?? null,
+      shopify: saved.settings?.connections?.shopify ?? null,
+      stripe: saved.settings?.connections?.stripe ?? null,
+      research: saved.settings?.sources?.research ?? null,
+      buxme: saved.settings?.sources?.buxme ?? null,
+      drivenest: saved.settings?.sources?.drivenest ?? null,
+      outreach: { sent: saved.settings?.lastOutreach?.sent === true, reason: saved.settings?.lastOutreach?.reason ?? "" },
+    };
+    const report = { sent: saved.settings?.lastOutreach?.sent === true, performedExternal: saved.settings?.lastOutreach?.sent === true, durable, delay: pulled.delay, run, worker, calls, checks, pickup };
     if (!pulled.connected) return { connected: false, reason: pulled.reason, created: 0, duplicates: 0, drafts: [], remaining: 0, ...report };
     return {
       connected: true,

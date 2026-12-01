@@ -85,10 +85,10 @@ async function listPage({ fetchImpl, headers, address, after }) {
   const params = new URLSearchParams({ limit: String(PER_RUN) });
   if (address) params.set("to", address);
   if (after) params.set("after", after);
-  let response = await fetchImpl(`${RECEIVING}?${params}`, { method: "GET", headers });
+  let response = await fetchImpl(`${RECEIVING}?${params}`, { method: "GET", headers, signal: AbortSignal.timeout(8000) });
   if (response.status === 422 && params.has("to")) {
     params.delete("to");
-    response = await fetchImpl(`${RECEIVING}?${params}`, { method: "GET", headers });
+    response = await fetchImpl(`${RECEIVING}?${params}`, { method: "GET", headers, signal: AbortSignal.timeout(8000) });
   }
   return { response, body: await readBody(response) };
 }
@@ -104,6 +104,7 @@ async function composioTool(env, fetchImpl, slug, args) {
     method: "POST",
     headers: { "x-api-key": env.COMPOSIO_API_KEY.trim(), "Content-Type": "application/json", Accept: "application/json" },
     body: JSON.stringify({ user_id: env.COMPOSIO_USER_ID?.trim() || SENDER, arguments: { user_id: "me", ...args } }),
+    signal: AbortSignal.timeout(8000),
   });
   return { response, body: await readBody(response) };
 }
@@ -174,7 +175,7 @@ export async function pullAgencyInbox({ env = process.env, fetchImpl = fetch, se
         remaining += 1;
         continue;
       }
-      const detailResponse = await fetchImpl(`${RECEIVING}/${id}`, { method: "GET", headers });
+      const detailResponse = await fetchImpl(`${RECEIVING}/${id}`, { method: "GET", headers, signal: AbortSignal.timeout(8000) });
       const detail = detailResponse.ok ? await readBody(detailResponse) : {};
       const detailFor = recipients(detail);
       if (detailFor.length && !detailFor.includes(status.address.toLowerCase())) {

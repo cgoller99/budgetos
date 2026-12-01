@@ -1,7 +1,9 @@
 import { createApp } from "../../../../apps/jarvis/lib/app.mjs";
+import { claimRunTicket } from "../../../../apps/jarvis/lib/runTicket.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 const jarvis = createApp({
   dataDir: process.env.JARVIS_DATA_DIR || (process.env.VERCEL === "1" ? "/tmp/jarvis" : undefined),
@@ -15,8 +17,15 @@ function denied(request: Request) {
   return null;
 }
 
+async function deniedGet(request: Request) {
+  if (!denied(request)) return null;
+  const ticket = await claimRunTicket(request.headers.get("x-jarvis-run"), process.env, fetch);
+  if (ticket) return null;
+  return Response.json({ error: "Unauthorized" }, { status: 401, headers: { "Cache-Control": "no-store" } });
+}
+
 export async function GET(request: Request) {
-  const rejection = denied(request);
+  const rejection = await deniedGet(request);
   if (rejection) return rejection;
   try {
     const result = await jarvis.collectInbox();
