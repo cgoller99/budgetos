@@ -316,7 +316,7 @@ export function createApp(options = {}) {
 
   /**
    * @param {Request} request
-   * @param {{ buxme?: string, userId?: string } | null} [access]
+   * @param {{ buxme?: string, userId?: string, shareToken?: string, publicAsset?: boolean } | null} [access]
    */
   async function handle(request, access = null) {
     const url = new URL(request.url);
