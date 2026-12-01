@@ -37,8 +37,10 @@ test("a scheduled read saves one draft and a second pass does not", async () => 
   assert.equal(result.duplicates, 1);
   assert.equal(result.sent, false);
   assert.equal(result.drafts.length, 1);
-  assert.equal(mail.calls.length, 2);
-  assert.equal(mail.calls.every(call => call.method === "GET" && call.url.startsWith("https://api.resend.com/emails/receiving")), true);
+  const receiving = mail.calls.filter(call => call.url.startsWith("https://api.resend.com/emails/receiving"));
+  assert.equal(receiving.length, 2);
+  assert.equal(receiving.every(call => call.method === "GET"), true);
+  assert.equal(mail.calls.some(call => call.url === "https://api.resend.com/domains"), true);
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
   const saved = await app.store.read(day);
   assert.equal(saved.drafts.length, 1);
@@ -123,10 +125,10 @@ test("one scoped Gmail reply survives a second check and a fresh server", async 
 
 test("mail for another address and a missing key are ignored", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-mail-"));
-  let called = false;
-  const quiet = createApp({ dataDir: dir, env: {}, fetchImpl: async () => { called = true; throw new Error("no"); } });
+  const urls = [];
+  const quiet = createApp({ dataDir: dir, env: {}, fetchImpl: async (url) => { urls.push(String(url)); throw new Error("no"); } });
   const disconnected = await quiet.collectInbox();
-  assert.equal(called, false);
+  assert.equal(urls.some(url => url.includes("api.resend.com") || url.includes("api.twilio.com")), false);
   assert.match(disconnected.reason, /RESEND_API_KEY/);
   const mail = mailbox([{ id, from: "Other Shop <other@example.com>", to: ["other@example.com"], subject: "Website", text: "We are interested." }]);
   const app = createApp({ dataDir: dir, env, fetchImpl: mail.fetchImpl });

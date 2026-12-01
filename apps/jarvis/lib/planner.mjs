@@ -7,7 +7,7 @@ export function chooseNext(state, now = new Date()) {
   const issues = (state.issues ?? []).filter(issue => issue.status === "open");
   const approved = (state.tasks ?? []).filter(task => task.status === "approved" && task.risk !== "high");
   let action = "check-inbox";
-  let summary = "No reply, deadline, or approved task is waiting. The next check reads the agency inbox. Nothing will be sent.";
+  let summary = "No reply, deadline, or approved task is waiting. The next productive work is United States business research, starting in Georgia. It is not limited to one city. Nothing will be sent.";
   if (waiting.length) {
     action = "reply";
     summary = `${waiting[0].title} is first. ${waiting.length} decision${waiting.length === 1 ? "" : "s"} need Christian. Nothing will be sent.`;

@@ -63,7 +63,9 @@ test("an approval outranks an unpriced offer", () => {
   assert.match(offer.reason, /not revenue/);
   const waiting = chooseWork({ drafts: [{ status: "needs-christian", title: "Reply to Northline Dental", business: "website-agency" }, { kind: "offer", status: "draft", title: "Offer for Example Dental" }] });
   assert.match(waiting.reason, /Reply to Northline Dental/);
-  assert.match(chooseWork({}).reason, /None have been invented/);
+  assert.match(chooseWork({}).reason, /No prospect was invented/);
+  assert.match(chooseWork({}).reason, /not limited to one city/);
+  assert.match(chooseWork({}).reason, /Georgia/);
 });
 test("page evidence and private urls stay factual", () => {
   assert.match(pageEvidence("This domain is parked", now), /unfinished or for sale/);
@@ -91,7 +93,7 @@ test("a saved city stores only evidenced businesses and an unpriced offer", asyn
   assert.equal(first.run.action, "approved");
   assert.equal(first.worker.completed.length, 1);
   assert.equal(second.sent, false);
-  assert.equal(map.calls.filter(call => call.address.includes("overpass")).length, 1);
+  assert.equal(map.calls.filter(call => call.address.includes("overpass")).length, 2);
   assert.match(map.calls.find(call => call.address.includes("overpass")).body, /33\.75/);
   assert.doesNotMatch(map.calls.find(call => call.address.includes("overpass")).body, /30\.69/);
   const saved = await app.store.read(day);
@@ -136,15 +138,24 @@ test("an outdated page is evidence and a failed lookup invents nothing", async (
   assert.match(missing.error, /not found/);
   assert.equal(missing.prospects.length, 0);
 });
-test("the daily check does not search or invent prospects until a city is saved", async () => {
+test("the daily check searches the national route and invents nothing when lookup fails", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-quiet-"));
-  let called = false;
-  const app = createApp({ dataDir: dir, env: {}, fetchImpl: async () => { called = true; throw new Error("no"); }, now: () => now.getTime() });
+  const calls = [];
+  const app = createApp({
+    dataDir: dir,
+    env: {},
+    fetchImpl: async (url) => { calls.push(String(url)); return { ok: false, status: 503, json: async () => ({}) }; },
+    now: () => now.getTime(),
+  });
   await app.collectInbox();
-  assert.equal(called, false);
   const saved = await app.store.read(day);
   assert.equal(saved.leads.length, 0);
-  assert.match(saved.reports[0].accomplished[0], /No prospects were invented/);
+  assert.match(saved.reports[0].accomplished.join(" "), /No prospects were invented/);
+  assert.match(calls.find(url => url.includes("nominatim")) || "", /Georgia/);
+  assert.match(saved.settings.sources.research.note, /not limited to one city/);
+  assert.match(saved.settings.connections.redis.reason, /not configured/);
+  assert.match(saved.settings.connections.twilio.reason, /not dialed/);
+  assert.equal(saved.settings.lastOutreach.sent, false);
 });
 test("the city route refuses a blank city and does not contact anyone", async () => {
   const industry = industryFor(now);

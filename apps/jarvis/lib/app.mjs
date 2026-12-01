@@ -17,8 +17,9 @@ import { commandFrom, connectionFor, think } from "./brain.mjs";
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
-import { applyDiscovery, chooseWork, noteBlockedDay, searchBusinesses } from "./discover.mjs";
-import { agencyArea, outreachStatus, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
+import { applyDiscovery, chooseWork, searchBusinesses } from "./discover.mjs";
+import { nextResearch } from "./places.mjs";
+import { deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
 import { modelChain, spendCap, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
@@ -756,23 +757,53 @@ export function createApp(options = {}) {
         for (const id of pulled.skipIds) rememberSkip(state, id, now);
       });
     }
-    const area = agencyArea(current.settings, env);
-    const searchDue = Boolean(area) && (current.settings?.lastDiscoveryDay !== today || current.settings?.lastDiscoveryOk === false);
+    const plan = nextResearch(current);
+    const routeDue = current.settings?.lastRouteDay !== today || current.settings?.lastRouteOk === false;
     let found = null;
-    if (searchDue) {
-      try { found = await searchBusinesses({ area, now, fetchImpl, prefer: (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId) }); }
-      catch { found = { prospects: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
+    let advanced = 0;
+    if (routeDue) {
+      const deadline = Date.now() + 6000;
+      const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [] };
+      const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
+      for (const area of plan.places) {
+        if (Date.now() > deadline) break;
+        let part;
+        try { part = await searchBusinesses({ area, now, fetchImpl, prefer }); }
+        catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
+        merged.areas.push(area);
+        merged.prospects.push(...(part.prospects ?? []));
+        merged.checked.push(...(part.checked ?? []));
+        merged.scanned += Number(part.scanned) || 0;
+        if (!merged.industry && part.industry) merged.industry = part.industry;
+        if (part.error) {
+          merged.error = part.error;
+          if (/did not respond/i.test(part.error)) break;
+        }
+        advanced = merged.areas.length;
+      }
+      found = merged;
     }
-    const [shop, growth] = await Promise.all([readShopify(env, fetchImpl), readBuxme(env, fetchImpl)]);
+    const [shop, growth, redis, phone, mail] = await Promise.all([
+      readShopify(env, fetchImpl), readBuxme(env, fetchImpl), probeRedis(env, fetchImpl), probeTwilio(env, fetchImpl), probeResend(env, fetchImpl),
+    ]);
     const examined = found ? Number(found.scanned) || 0 : Number(current.settings?.sources?.research?.examined) || 0;
-    const saved = await store.update(today, state => {
-      if (found) applyDiscovery(state, found, { area, now });
-      else if (!area) noteBlockedDay(state, now);
+    const saved = await store.update(today, async state => {
+      if (found) applyDiscovery(state, found, { area: found.areas.join(" and ") || plan.places[0], now });
+      if (routeDue) {
+        state.settings.lastRouteDay = found?.error && /did not respond/i.test(found.error) ? state.settings.lastRouteDay : today;
+        state.settings.lastRouteOk = !found?.error;
+        if (advanced) state.settings.researchCursor = (plan.cursor + advanced) % plan.count;
+      }
+      const sent = await deliverOutreach(state, env, fetchImpl, now);
       rememberSources(state, {
         buxme: growth,
         drivenest: shop,
-        outreach: outreachStatus(env),
-        research: { examined, note: researchNote(examined) },
+        outreach: sent.sent ? { ready: true, reason: sent.reason } : outreachStatus(env),
+        research: { examined, note: researchNote(examined, plan.places, plan.next) },
+        gmail: { configured: Boolean(env.COMPOSIO_API_KEY?.trim() || env.RESEND_API_KEY?.trim()), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+        redis, resend: mail, twilio: phone,
+        shopify: { configured: Boolean(env.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
+        stripe: { configured: Boolean(env.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
       }, now);
       recordOperatorRun(state, { trigger, connected: pulled.connected, created: once.created, now });
     });
@@ -785,7 +816,7 @@ export function createApp(options = {}) {
     const picked = (saved.inbox ?? []).filter(item => item.draftId && item.pickedUpAt).at(-1);
     const preview = picked ? (saved.previews ?? []).find(item => item.draftId === picked.draftId) : null;
     const pickup = picked ? { repliedAt: picked.repliedAt, pickedUpAt: picked.pickedUpAt, waitedMs: picked.pickupMs, draftId: picked.draftId, previewId: preview?.id ?? null, desk: "https://buxme.co/jarvis" } : null;
-    const report = { sent: false, performedExternal: false, durable, delay: pulled.delay, run, worker, calls, pickup };
+    const report = { sent: saved.settings?.lastOutreach?.sent === true, performedExternal: saved.settings?.lastOutreach?.sent === true, durable, delay: pulled.delay, run, worker, calls, pickup };
     if (!pulled.connected) return { connected: false, reason: pulled.reason, created: 0, duplicates: 0, drafts: [], remaining: 0, ...report };
     return {
       connected: true,
