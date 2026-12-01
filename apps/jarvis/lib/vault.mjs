@@ -4,6 +4,7 @@ const FIELDS = {
   fromEmail: [6, 120],
   composioKey: [8, 200],
   shopifyToken: [8, 200],
+  supplierCost: [1, 40],
   twilioSid: [34, 34],
   twilioToken: [8, 80],
   twilioFrom: [8, 20],
@@ -27,6 +28,7 @@ export function applyVault(env = {}, vault = {}) {
     RESEND_FROM_EMAIL: pick(env.RESEND_FROM_EMAIL || env.JARVIS_OUTREACH_FROM, saved.fromEmail),
     COMPOSIO_API_KEY: pick(env.COMPOSIO_API_KEY, saved.composioKey),
     SHOPIFY_ADMIN_TOKEN: pick(env.SHOPIFY_ADMIN_TOKEN, saved.shopifyToken),
+    JARVIS_DRIVENEST_COST: pick(env.JARVIS_DRIVENEST_COST, saved.supplierCost),
     TWILIO_ACCOUNT_SID: pick(env.TWILIO_ACCOUNT_SID, saved.twilioSid),
     TWILIO_AUTH_TOKEN: pick(env.TWILIO_AUTH_TOKEN, saved.twilioToken),
     TWILIO_PHONE_NUMBER: pick(env.TWILIO_PHONE_NUMBER, saved.twilioFrom),
@@ -51,6 +53,9 @@ export function saveVault(vault, body = {}) {
     }
     if (key === "twilioSid" && !/^AC[0-9a-f]{32}$/i.test(value)) {
       throw Object.assign(new Error("The Twilio account SID was not saved."), { status: 400 });
+    }
+    if (key === "supplierCost" && !/^\d+(\.\d{1,2})?$/.test(value)) {
+      throw Object.assign(new Error("Supplier cost must be a dollar amount like 49.00."), { status: 400 });
     }
     next[key] = value;
   }
@@ -110,10 +115,10 @@ export function connectionGuide(env = {}, vault = {}) {
       title: "DriveNest Shopify",
       ready: ready.shopify,
       mode: "oauth",
-      missing: ready.shopify ? "" : "Open the Shopify custom app page for unungx-1m, install the app, then paste the Admin API access token here. No listing is published from this step.",
+      missing: ready.shopify ? "" : "Open the Shopify custom app page for unungx-1m, install the app, then paste the Admin API access token here. Optional: save the delivered supplier cost so margin can be computed from real numbers only. No listing is published from this step.",
       authUrl: LINKS.shopify,
-      fields: ["shopifyToken"],
-      note: "Uses the free custom-app install page. Do not buy apps or inventory.",
+      fields: ["shopifyToken", "supplierCost"],
+      note: "Uses the free custom-app install page. Paste the Admin token, then the delivered cost you already paid. Do not buy apps or inventory.",
     },
     {
       id: "twilio",

@@ -41,8 +41,37 @@ test("guided setup lists authorize links and missing reasons without secrets", (
   assert.equal(guide.steps.length, 4);
   assert.match(guide.steps.find(step => step.id === "gmail").authUrl, /composio/);
   assert.match(guide.steps.find(step => step.id === "shopify").authUrl, /unungx-1m/);
+  assert.deepEqual(guide.steps.find(step => step.id === "shopify").fields, ["shopifyToken", "supplierCost"]);
   assert.match(guide.missing.find(item => item.id === "postal").missing, /street address/i);
   const shown = publicIntegrations({}, {});
   assert.equal(shown.guide.missing.length, 4);
   assert.equal(JSON.stringify(shown).includes("shpat"), false);
+});
+
+test("saving integrations remembers source probes without leaking secrets", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-vault-sources-"));
+  const app = createApp({
+    dataDir: dir,
+    env: { STRIPE_SECRET_KEY: "sk_test_demo" },
+    now: () => Date.parse("2026-12-01T16:00:00Z"),
+    fetchImpl: async (url) => {
+      if (String(url).includes("stripe.com")) return { ok: true, json: async () => ({ has_more: false, data: [{ id: "sub_1" }] }) };
+      return { ok: false, status: 503, json: async () => ({}) };
+    },
+  });
+  const saved = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ postal: "1 Main Street, Decatur, GA 30030", supplierCost: "49.00" }),
+  }), access);
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.equal(body.ready.postal, true);
+  assert.equal(JSON.stringify(body).includes("sk_test_demo"), false);
+  const state = await app.store.read("2026-12-01");
+  assert.equal(state.settings.sources.buxme.connected, true);
+  assert.match(state.settings.sources.buxme.reason, /1 active subscription/);
+  assert.equal(state.vault.supplierCost, "49.00");
+  const bad = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ supplierCost: "forty" }),
+  }), access);
+  assert.equal(bad.status, 400);
 });

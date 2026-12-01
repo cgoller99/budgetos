@@ -63,10 +63,19 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     price: clip(product?.variants?.[0]?.price).slice(0, 20),
   })).filter(product => product.title);
   const scanner = products.find(product => /v410/i.test(product.title));
-  const reason = scanner
-    ? `${scanner.title} is listed${scanner.price ? ` at ${scanner.price}` : ""}. Supplier delivered cost is not in Shopify, so margin is unknown. Nothing was published.`
-    : `Shopify returned ${products.length} product${products.length === 1 ? "" : "s"}. The red V410 supplier cost is not in the store, so margin is unknown. Nothing was published.`;
-  return { connected: true, shop, products, reason };
+  const costRaw = String(env.JARVIS_DRIVENEST_COST ?? "").trim();
+  const cost = /^\d+(\.\d{1,2})?$/.test(costRaw) ? Number(costRaw) : null;
+  const price = scanner?.price && /^\d+(\.\d{1,2})?$/.test(scanner.price) ? Number(scanner.price) : null;
+  let reason;
+  if (scanner && price != null && cost != null) {
+    const margin = Math.round((price - cost) * 100) / 100;
+    reason = `${scanner.title} is listed at ${scanner.price}. Owner-recorded delivered cost is ${costRaw}. Computed margin before fees is ${margin.toFixed(2)}. Nothing was published.`;
+  } else if (scanner) {
+    reason = `${scanner.title} is listed${scanner.price ? ` at ${scanner.price}` : ""}. ${cost != null ? "Listing price is missing, so margin stays unknown." : "Supplier delivered cost is not recorded, so margin is unknown."} Nothing was published.`;
+  } else {
+    reason = `Shopify returned ${products.length} product${products.length === 1 ? "" : "s"}. The red V410 supplier cost ${cost != null ? `is recorded as ${costRaw}, but the listing was not found` : "is not recorded"}, so margin is unknown. Nothing was published.`;
+  }
+  return { connected: true, shop, products, cost, price, reason };
 }
 
 export async function readBuxme(env = {}, fetchImpl = fetch) {

@@ -31,4 +31,7 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /renderBooting/);
   assert.match(script, /bootReady/);
   assert.match(script, /Tap Retry/);
+  assert.match(script, /supplierCost/);
+  assert.match(script, /Advanced to the next unfinished step/);
+  assert.match(script, /research examined/);
 });
