@@ -189,13 +189,21 @@ button.orb { min-height: 0; border-radius: 50%; }
 .shell.phone .hero-orb { width: min(168px, 46vw); margin: 8px 0; transition: transform 180ms ease, box-shadow 180ms ease; }
 .shell.phone .hero-orb[data-state="listening"] { transform: scale(1.05); }
 .shell.phone .hero-orb[data-state="speaking"] { transform: scale(1.08); }
+.shell.phone .hero-orb[data-state="thinking"], .shell.phone .hero-orb[data-state="working"] { animation: pulse 1.1s ease-in-out infinite; }
+.orb[data-state="working"] { box-shadow: 0 0 90px rgba(126, 224, 255, 0.55); }
 .shell.phone .orb-caption { margin: 0; color: var(--muted); font-size: 0.9rem; }
 .shell.phone .live-strip { width: 100%; display: grid; gap: 6px; text-align: left; padding: 10px 12px; border: 1px solid var(--line); border-radius: 16px; background: rgba(7, 20, 33, 0.88); }
+.shell.phone .command-thread { width: 100%; max-height: 18dvh; text-align: left; }
+.shell.phone .command-actions { width: 100%; justify-content: center; }
 .shell.phone .biz-rail { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .shell.phone .biz-rail button { min-height: 44px; font-size: 0.86rem; }
 .shell.phone .setup-nudge { width: 100%; background: rgba(228, 194, 122, 0.14); border: 1px solid rgba(228, 194, 122, 0.35); color: var(--gold); }
 .phone-composer { flex: none; display: grid; gap: 8px; padding: 8px 12px; background: rgba(4, 12, 24, 0.98); border-top: 1px solid var(--line); }
-.phone-composer button { width: 100%; }
+.phone-composer.compact { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
+.phone-composer.compact input { min-height: 44px; margin: 0; border-radius: 999px; padding: 10px 16px; }
+.phone-composer.compact .send-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; border-radius: 50%; padding: 0; font-size: 1.1rem; line-height: 1; }
+.dock-tab { display: grid; justify-items: center; gap: 2px; }
+.dock-icon { font-size: 0.95rem; line-height: 1; }
 .shell.phone .notice-line { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0 12px 8px; }
 .biz-grid { gap: 12px; }
 .biz-card { display: grid; gap: 4px; padding: 16px; text-align: left; border: 1px solid var(--line); background: rgba(8, 20, 34, 0.92); }

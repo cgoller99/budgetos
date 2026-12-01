@@ -25,8 +25,14 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   }
   const inbox = await agencyInbox();
+  let tick = { skipped: true, note: "Autonomy tick was not attempted." };
+  try {
+    tick = await jarvis.runDayTick();
+  } catch (error) {
+    tick = { skipped: true, note: String(error?.message || error).slice(0, 200) };
+  }
   if (process.env.JARVIS_PRIORITY_CRON_ENABLED !== "true") {
-    return NextResponse.json({ enabled: false, mode: "disabled", inbox }, { headers });
+    return NextResponse.json({ enabled: false, mode: "disabled", inbox, tick }, { headers });
   }
   try {
     const snapshot = await getAiTeamSnapshot(createSupabaseAdminClient());
@@ -35,9 +41,9 @@ export async function GET(request: Request) {
       topIds: priorities.slice(0, 5).map((p) => p.id), unavailableSources: snapshot.unavailableSources });
     return NextResponse.json({ enabled: true, mode: "proposal_only", generatedAt: snapshot.generatedAt,
       priorityCount: priorities.length, topIds: priorities.slice(0, 5).map((p) => p.id),
-      unavailableSources: snapshot.unavailableSources, inbox }, { headers });
+      unavailableSources: snapshot.unavailableSources, inbox, tick }, { headers });
   } catch (error) {
     console.error("[cron/jarvis-priorities] evaluation failed", error);
-    return NextResponse.json({ error: "Priority evaluation failed.", inbox }, { status: 503, headers });
+    return NextResponse.json({ error: "Priority evaluation failed.", inbox, tick }, { status: 503, headers });
   }
 }

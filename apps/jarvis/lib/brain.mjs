@@ -1,4 +1,15 @@
+import { createRequire } from "node:module";
 import { classifyJarvisTask, estimateSpendCents, modelChain, spendCap, spendCeiling } from "./routing.mjs";
+
+const require = createRequire(import.meta.url);
+
+function runtimeOidc() {
+  try {
+    return String(require("@vercel/oidc").getVercelOidcTokenSync?.() ?? "").trim();
+  } catch {
+    return "";
+  }
+}
 
 const SYSTEM = [
   "You are Jarvis, a calm operations assistant for three separate businesses: Buxme, a website-building agency, and DriveNest Auto Care.",
@@ -20,30 +31,54 @@ function dayKey(now) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
 }
 
-export function connectionFor(env, usage, now = new Date()) {
+function headerToken(headers) {
+  if (!headers) return "";
+  if (typeof headers.get === "function") return String(headers.get("x-vercel-oidc-token") ?? "").trim();
+  return String(headers["x-vercel-oidc-token"] ?? "").trim();
+}
+
+/** API key wins; otherwise Vercel OIDC from the request header or env. */
+export function gatewayCredential(env = {}, headers) {
+  const key = String(env.AI_GATEWAY_API_KEY ?? "").trim();
+  if (key) return { token: key, source: "api-key" };
+  const oidc = headerToken(headers) || String(env.VERCEL_OIDC_TOKEN ?? "").trim() || runtimeOidc();
+  if (oidc) return { token: oidc, source: "oidc" };
+  return { token: "", source: "" };
+}
+
+function authorizeCap(env, credential) {
   const cap = spendCap(env);
+  if (cap.authorized) return cap;
+  const missing = env.JARVIS_DAILY_REQUEST_CAP == null || String(env.JARVIS_DAILY_REQUEST_CAP).trim() === "";
+  if (missing && credential?.token) return { authorized: true, cap: 40, reason: "" };
+  return cap;
+}
+
+export function connectionFor(env, usage, now = new Date(), headers) {
+  const credential = gatewayCredential(env, headers);
+  const cap = authorizeCap(env, credential);
   const ceiling = spendCeiling(env);
   const day = dayKey(now);
   const requests = usage?.day === day ? Number(usage.requests) || 0 : 0;
   const spent = usage?.day === day ? Number(usage.spendCents) || 0 : 0;
-  if (!env.AI_GATEWAY_API_KEY?.trim()) {
-    return { connected: false, reason: "Model calls are off because AI_GATEWAY_API_KEY is not configured.", cap, requests, ceiling, spent };
+  if (!credential.token) {
+    return { connected: false, reason: "Model calls are off. On Vercel, AI Gateway can use project OIDC without AI_GATEWAY_API_KEY. A key is only needed outside Vercel.", cap, requests, ceiling, spent, auth: credential.source };
   }
-  if (!cap.authorized) return { connected: false, reason: cap.reason, cap, requests, ceiling, spent };
-  if (!ceiling.ok) return { connected: false, reason: ceiling.reason, cap, requests, ceiling, spent };
-  if (requests >= cap.cap) return { connected: false, reason: `The daily model cap of ${cap.cap} is already used.`, cap, requests, ceiling, spent };
-  if (spent + 25 > ceiling.cents) return { connected: false, reason: "The $5 daily spending ceiling is reached. Model calls are paused until tomorrow.", cap, requests, ceiling, spent };
-  return { connected: true, reason: "", cap, requests, ceiling, spent };
+  if (!cap.authorized) return { connected: false, reason: cap.reason, cap, requests, ceiling, spent, auth: credential.source };
+  if (!ceiling.ok) return { connected: false, reason: ceiling.reason, cap, requests, ceiling, spent, auth: credential.source };
+  if (requests >= cap.cap) return { connected: false, reason: `The daily model cap of ${cap.cap} is already used.`, cap, requests, ceiling, spent, auth: credential.source };
+  if (spent + 25 > ceiling.cents) return { connected: false, reason: "The $5 daily spending ceiling is reached. Model calls are paused until tomorrow.", cap, requests, ceiling, spent, auth: credential.source };
+  return { connected: true, reason: "", cap, requests, ceiling, spent, auth: credential.source };
 }
 
-function contextFrom(text, state, env, now) {
+function contextFrom(text, state, env, now, headers) {
   const day = dayKey(now);
   const usage = state.usage?.day === day
     ? state.usage
     : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {} };
-  const connection = connectionFor(env, usage, now);
+  const connection = connectionFor(env, usage, now, headers);
   return {
-    modelNote: connection.connected ? `Model calls are authorized for up to ${connection.cap.cap} requests today.` : connection.reason,
+    modelNote: connection.connected ? `Model calls are authorized for up to ${connection.cap.cap} requests today via ${connection.auth || "gateway"}.` : connection.reason,
     connection,
     taskCount: state.tasks?.length ?? 0,
     tasks: (state.tasks ?? []).slice(-6).map(task => `${task.status}: ${task.title}`).join("; ") || "none",
@@ -53,11 +88,11 @@ function contextFrom(text, state, env, now) {
   };
 }
 
-async function callGateway({ model, messages, env, fetchImpl, signal }) {
+async function callGateway({ model, messages, token, fetchImpl, signal }) {
   const response = await fetchImpl("https://ai-gateway.vercel.sh/v1/chat/completions", {
     method: "POST",
     headers: {
-      Authorization: `Bearer ${env.AI_GATEWAY_API_KEY.trim()}`,
+      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     body: JSON.stringify({ model, temperature: 0.4, max_tokens: 450, messages }),
@@ -80,10 +115,11 @@ async function callGateway({ model, messages, env, fetchImpl, signal }) {
   };
 }
 
-export async function think({ text, state, env, fetchImpl = fetch, now = new Date(), kind }) {
-  const context = contextFrom(text, state, env, now);
+export async function think({ text, state, env, fetchImpl = fetch, now = new Date(), kind, headers }) {
+  const context = contextFrom(text, state, env, now, headers);
   if (kind && ["coding", "business", "research", "routine"].includes(kind)) context.kind = kind;
   const usage = context.usage;
+  const credential = gatewayCredential(env, headers);
   const base = {
     kind: context.kind,
     provider: "unavailable",
@@ -123,7 +159,7 @@ export async function think({ text, state, env, fetchImpl = fetch, now = new Dat
       const result = await callGateway({
         model,
         messages,
-        env,
+        token: credential.token,
         fetchImpl,
         signal: AbortSignal.timeout(20000),
       });

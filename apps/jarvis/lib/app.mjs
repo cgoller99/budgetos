@@ -13,7 +13,7 @@ import {
   sessionCookie,
   sessionSecret,
 } from "./auth.mjs";
-import { commandFrom, connectionFor, think } from "./brain.mjs";
+import { commandFrom, connectionFor, gatewayCredential, think } from "./brain.mjs";
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
@@ -23,7 +23,7 @@ import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, pro
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
-import { modelChain, spendCap, spendCeiling } from "./routing.mjs";
+import { modelChain, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
 import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
 import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
@@ -54,9 +54,10 @@ export function redisCredentials(env = {}) {
   return url && token ? { url, token } : null;
 }
 
-function speechEngine(env) {
-  const cap = spendCap(env);
-  return env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && env.AI_GATEWAY_API_KEY?.trim() && cap.authorized ? "neural" : "browser";
+function speechEngine(env, headers) {
+  const cred = gatewayCredential(env, headers);
+  const connected = connectionFor(env, {}, new Date(), headers).connected;
+  return env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && cred.token && connected ? "neural" : "browser";
 }
 
 function json(body, status = 200, extra = {}) {
@@ -72,21 +73,23 @@ function json(body, status = 200, extra = {}) {
   });
 }
 
-function services(env) {
-  const cap = spendCap(env);
+function services(env, headers, storeMode = "file") {
+  const link = connectionFor(env, {}, new Date(), headers);
+  const cred = gatewayCredential(env, headers);
   return {
     aiGateway: {
-      configured: Boolean(env.AI_GATEWAY_API_KEY?.trim()),
-      spendAuthorized: cap.authorized,
-      connected: Boolean(env.AI_GATEWAY_API_KEY?.trim()) && cap.authorized,
-      spendNote: cap.authorized ? `Up to ${cap.cap} model requests per day.` : cap.reason,
+      configured: Boolean(cred.token),
+      spendAuthorized: link.cap?.authorized === true,
+      connected: link.connected === true,
+      auth: cred.source || "none",
+      spendNote: link.connected ? `Up to ${link.cap.cap} model requests per day via ${cred.source || "gateway"}.` : link.reason,
       routes: modelRoutes(env),
-      requiredEnv: ["AI_GATEWAY_API_KEY", "JARVIS_DAILY_REQUEST_CAP"],
+      requiredEnv: ["JARVIS_DAILY_REQUEST_CAP"],
     },
     redis: {
       configured: Boolean(redisCredentials(env)),
       requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"],
-      note: "Uses the existing Redis database when UPSTASH_REDIS_REST_URL or KV_REST_API_URL is already set. Jarvis does not create a database.",
+      note: "Optional. BudgetOS Supabase is preferred for Jarvis memory.",
     },
     github: {
       configured: Boolean(env.GITHUB_TOKEN?.trim() || env.GH_TOKEN?.trim()),
@@ -95,8 +98,8 @@ function services(env) {
     },
     speech: {
       browser: true,
-      neural: Boolean(env.AI_GATEWAY_API_KEY?.trim() && cap.authorized && env.JARVIS_ENABLE_NEURAL_SPEECH === "1"),
-      note: "Device speech works without a provider. Neural speech also requires JARVIS_ENABLE_NEURAL_SPEECH=1 and a daily request cap.",
+      neural: Boolean(cred.token && link.connected && env.JARVIS_ENABLE_NEURAL_SPEECH === "1"),
+      note: "Device speech works without a provider. Neural speech uses the same AI Gateway credential and JARVIS_ENABLE_NEURAL_SPEECH=1.",
     },
     repository: {
       configured: Boolean(env.JARVIS_REPO_ROOT?.trim()),
@@ -126,11 +129,11 @@ function services(env) {
       const ceiling = spendCeiling(env);
       return { cents: ceiling.cents, ok: ceiling.ok, note: ceiling.ok ? `Model spend stops at $${ceiling.cents / 100} per day.` : ceiling.reason };
     })(),
-    persistence: redisCredentials(env)
-      ? { mode: "redis", configured: true, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "Conversations, tasks, approvals, and logs are stored in the existing Redis database and survive a restart." }
-      : supabaseCredentials(env)
-        ? { mode: "supabase", configured: true, requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], note: "Conversations, tasks, approvals, and research are stored in the existing BudgetOS database and survive a restart." }
-        : { mode: "file", configured: false, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "This server stores data on local disk. A serverless deploy loses that disk on restart until an existing Upstash Redis database is configured. Jarvis does not create a database." },
+    persistence: storeMode === "supabase"
+      ? { mode: "supabase", configured: true, requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], note: "Conversations, tasks, approvals, research, and memory are stored in the existing BudgetOS database and survive restarts." }
+      : storeMode === "redis"
+        ? { mode: "redis", configured: true, requiredEnv: ["UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"], note: "Conversations, tasks, approvals, and logs are stored in Redis and survive a restart." }
+        : { mode: "file", configured: false, requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], note: "This process is on local disk only. Production should use the BudgetOS Supabase jarvis_state row. Jarvis does not create a database." },
   };
 }
 
@@ -166,14 +169,15 @@ export function createApp(options = {}) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const redis = redisCredentials(env);
   const database = supabaseCredentials(env);
-  const store = options.store ?? (redis
-    ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
-    : database
-      ? createSupabaseStore({ url: database.url, key: database.key, fetchImpl })
+  const store = options.store ?? (database
+    ? createSupabaseStore({ url: database.url, key: database.key, fetchImpl })
+    : redis
+      ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
       : createStore(dataDir));
   const limiter = options.limiter ?? createLimiter({ fetchImpl, now: nowFn });
   const execFileImpl = options.execFileImpl;
   let failOnce = options.failOnce ?? null;
+  let requestHeaders = null;
 
   function secure(request) {
     return request.url.startsWith("https:") || env.VERCEL === "1";
@@ -241,6 +245,7 @@ export function createApp(options = {}) {
           fetchImpl,
           usage,
           now: new Date(nowFn()),
+          headers: requestHeaders,
         });
         if (produced.usage) usage = produced.usage;
         outcomes.push({ id: task.id, ok: true, result: produced.result, model: produced.model, usage: produced.usage });
@@ -279,7 +284,7 @@ export function createApp(options = {}) {
         remember(state, recorded, { source: "records" });
         return state.messages.at(-1);
       }
-      const thought = await think({ text: clean, state, env, fetchImpl, now: new Date(nowFn()) });
+      const thought = await think({ text: clean, state, env, fetchImpl, now: new Date(nowFn()), headers: requestHeaders });
       state.usage = thought.usage;
       remember(state, thought.reply, {
         source: thought.source,
@@ -305,7 +310,7 @@ export function createApp(options = {}) {
       attempted: last.attempted ?? [],
       connected: last.source === "gateway",
       messages,
-      speak: { text: last.content ?? "", engine: speechEngine(env) },
+      speak: { text: last.content ?? "", engine: speechEngine(env, requestHeaders) },
     };
   }
 
@@ -317,8 +322,9 @@ export function createApp(options = {}) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const buxme = access?.buxme === "required";
+    requestHeaders = request.headers;
     function visibleServices() {
-      const body = services(env);
+      const body = services(env, request.headers, store.mode);
       if (buxme && access.userId) body.auth = { configured: true, source: "buxme", requiredEnv: [] };
       return body;
     }
@@ -412,15 +418,16 @@ export function createApp(options = {}) {
             drafts: state.drafts.length,
             messages: state.messages.length,
           },
-          connection: connectionFor(env, state.usage, new Date(nowFn())),
+          connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers),
           usage: state.usage,
           gates: state.settings.gates,
           lastError: state.usage?.errors?.at(-1) ?? null,
+          persistence: store.mode,
         });
       }
       if (request.method === "GET" && path === "/api/chat") {
         const state = await store.read(dayKey(new Date(nowFn())));
-        return json({ messages: state.messages, connection: connectionFor(env, state.usage, new Date(nowFn())) });
+        return json({ messages: state.messages, connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers) });
       }
       if (request.method === "POST" && (path === "/api/chat" || path === "/api/voice/turn")) {
         const body = await readJson(request);
@@ -442,20 +449,21 @@ export function createApp(options = {}) {
         return json(spoken(result.messages));
       }
       if (request.method === "POST" && path === "/api/speech") {
-        const cap = spendCap(env);
-        const enabled = env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && Boolean(env.AI_GATEWAY_API_KEY?.trim()) && cap.authorized;
+        const cred = gatewayCredential(env, request.headers);
+        const link = connectionFor(env, {}, new Date(nowFn()), request.headers);
+        const enabled = env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && Boolean(cred.token) && link.connected;
         if (!enabled) {
-          return json({ error: "Neural voice is off. Set AI_GATEWAY_API_KEY, JARVIS_DAILY_REQUEST_CAP, and JARVIS_ENABLE_NEURAL_SPEECH=1. This device can still speak the reply.", fallback: "browser" }, 503);
+          return json({ error: "Neural voice is off. AI Gateway OIDC or AI_GATEWAY_API_KEY, plus JARVIS_ENABLE_NEURAL_SPEECH=1, are required. This device can still speak the reply.", fallback: "browser" }, 503);
         }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
         if (!transcript || transcript.length > 2400) return json({ error: "Speech text must be 1 to 2400 characters.", fallback: "browser" }, 400);
         const state = await store.read(dayKey(new Date(nowFn())));
         const usage = state.usage?.day === dayKey(new Date(nowFn())) ? state.usage : { day: dayKey(new Date(nowFn())), requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {} };
-        if (usage.requests >= cap.cap) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
+        if (usage.requests >= link.cap.cap) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
         const response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
           method: "POST",
-          headers: { Authorization: `Bearer ${env.AI_GATEWAY_API_KEY.trim()}`, "Content-Type": "application/json" },
+          headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
           body: JSON.stringify({ model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts", voice: "onyx", input: transcript, response_format: "mp3" }),
           signal: AbortSignal.timeout(20000),
         });
@@ -560,6 +568,9 @@ export function createApp(options = {}) {
           sent: false,
         });
       }
+      if (request.method === "POST" && path === "/api/work/tick") {
+        return json(await runDayTick());
+      }
       if (request.method === "POST" && path === "/api/operator/run") {
         const result = await collectInbox("dashboard");
         return json({ ...result, sent: result.sent === true });
@@ -573,7 +584,8 @@ export function createApp(options = {}) {
           report: current.reports?.at(-1) ?? null,
           retries: (current.settings?.researchRetries ?? []).map(item => ({ area: item.area, attempts: item.attempts, nextAt: item.nextAt })),
           choice: chooseWork(current).reason,
-          connection: connectionFor(env, current.usage, new Date(nowFn())),
+          connection: connectionFor(env, current.usage, new Date(nowFn()), request.headers),
+          persistence: store.mode,
           ...publicNotices(current),
         });
       }
@@ -895,7 +907,7 @@ export function createApp(options = {}) {
     if (!pulled.connected) return { connected: false, reason: pulled.reason, created: 0, duplicates: 0, drafts: [], remaining: 0, ...report };
     return {
       connected: true,
-      reason: durable ? "Saved. Sending still requires your approval." : "Saved on this server only. Add UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN or the phone will not see this draft.",
+      reason: durable ? "Saved. Sending still requires your approval." : "Saved on this server only. Production needs the BudgetOS Supabase jarvis_state connection so memory survives a restart.",
       created: once.created,
       duplicates: twice.duplicates,
       drafts: once.drafts,
@@ -904,7 +916,34 @@ export function createApp(options = {}) {
     };
   }
 
-  return { handle, ingest, collectInbox, recordCallStatus, store, env, setFailOnce(value) { failOnce = value; } };
+  async function runDayTick() {
+    const now = new Date(nowFn());
+    const today = dayKey(now);
+    const current = await store.read(today);
+    const due = !current.settings?.nextTickAt || Date.parse(current.settings.nextTickAt) <= now.getTime();
+    if (!due) {
+      return { skipped: true, nextTickAt: current.settings.nextTickAt, note: "Next tick is not due yet.", persistence: store.mode, ...publicNotices(current), sent: false };
+    }
+    const live = applyVault(env, current.vault);
+    await store.update(today, state => {
+      advanceAutonomy(state, { now, ready: publicIntegrations(live, state.vault).ready });
+      state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
+    });
+    const worker = await executeWorker();
+    const saved = await store.read(today);
+    return {
+      skipped: false,
+      worker,
+      nextTickAt: saved.settings?.nextTickAt,
+      persistence: store.mode,
+      autonomy: saved.settings?.lastAutonomy ?? null,
+      ...publicNotices(saved),
+      sent: false,
+    };
+  }
+
+  return { handle, ingest, collectInbox, recordCallStatus, runDayTick, store, env, setFailOnce(value) { failOnce = value; } };
+
 }
 
 async function serveStatic(path) {

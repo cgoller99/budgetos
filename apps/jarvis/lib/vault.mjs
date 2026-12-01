@@ -96,9 +96,11 @@ export function connectionGuide(env = {}, vault = {}) {
       title: "Agency inbox",
       ready: ready.composio || (ready.inbox && ready.fromEmail),
       mode: "oauth",
-      missing: ready.composio || ready.inbox
+      missing: ready.composio || (ready.inbox && ready.fromEmail)
         ? ""
-        : "Authorize Gmail through Composio, or save the agency inbox address. Replies stay unread until one of those is present.",
+        : ready.inbox
+          ? "Agency inbox is saved. Add the From email, or finish Composio Gmail OAuth, before replies can be read."
+          : "Authorize Gmail through Composio, or save the agency inbox and From email. Replies stay unread until one path is complete.",
       authUrl: LINKS.composioAuth,
       fields: ["composioKey", "inbox", "fromEmail"],
       note: "Prefer Composio OAuth for Gmail. A paid plan is not required for this connection path.",
