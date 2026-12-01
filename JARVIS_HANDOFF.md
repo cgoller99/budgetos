@@ -24,4 +24,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-Priority is confirming the iPhone load fix after shell assets were gated behind admin auth. The employee loop can research and remember in Supabase. It cannot send mail, read replies, place the owner call, or read DriveNest cost until the account values in `JARVIS_STATUS.md` are saved. Hosted ticks need `CRON_SECRET` in GitHub Actions for phone-locked autonomy.
+Activation stage: owner must copy Production `CRON_SECRET` into GitHub Actions secrets and Run `jarvis-autonomy-tick` once (workflow is already active; this agent gets 403 on secret write/dispatch). Guided setup on the phone is one field at a time with authorize links. Work now can research and leave unsent drafts without Actions. Mail, replies, owner calls, and DriveNest publish still wait on Guided values in `JARVIS_STATUS.md`.

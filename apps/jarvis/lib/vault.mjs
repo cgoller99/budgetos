@@ -132,7 +132,20 @@ export function connectionGuide(env = {}, vault = {}) {
     },
   ];
   const missing = steps.filter(step => !step.ready).map(step => ({ id: step.id, title: step.title, missing: step.missing, authUrl: step.authUrl }));
-  return { ready, steps, missing, links: LINKS };
+  const activation = {
+    title: "Hosted autonomy (Actions)",
+    vercelEnv: "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables",
+    actionsSecrets: "https://github.com/cgoller99/budgetos/settings/secrets/actions",
+    workflow: "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml",
+    steps: [
+      "Reveal Production CRON_SECRET on the Vercel budgetos Environment Variables page.",
+      "Create GitHub Actions repository secret CRON_SECRET with the same value. Do not paste it into chat.",
+      "Optional: Actions secret JARVIS_TICK_URL = https://buxme.co/api/cron/jarvis-priorities",
+      "Open Jarvis autonomy tick → Run workflow → Branch main → Run workflow.",
+      "Confirm the run log shows status=200. Schedule stays at minutes 5, 20, 35, 50.",
+    ],
+  };
+  return { ready, steps, missing, links: LINKS, activation };
 }
 
 export function publicIntegrations(env = {}, vault = {}) {
@@ -142,6 +155,7 @@ export function publicIntegrations(env = {}, vault = {}) {
     postal: clean(live.JARVIS_POSTAL_ADDRESS).slice(0, 200),
     ready: guide.ready,
     links: guide.links,
+    activation: guide.activation,
     guide: {
       ready: guide.ready,
       steps: guide.steps.map(step => ({
@@ -155,6 +169,7 @@ export function publicIntegrations(env = {}, vault = {}) {
         note: step.note,
       })),
       missing: guide.missing,
+      activation: guide.activation,
     },
   };
 }
