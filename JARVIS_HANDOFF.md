@@ -24,4 +24,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-Activation stage: owner must copy Production `CRON_SECRET` into GitHub Actions secrets and Run `jarvis-autonomy-tick` once (workflow is already active; this agent gets 403 on secret write/dispatch). Guided setup on the phone is one field at a time with authorize links. Work now can research and leave unsent drafts without Actions. Mail, replies, owner calls, and DriveNest publish still wait on Guided values in `JARVIS_STATUS.md`.
+Chat must use operational tools (`apps/jarvis/lib/tools.mjs` via `brain.mjs`) for health, integrations, desk, metrics, tasks, research, inbox, and work ticks — not chatbot refusals. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist.
