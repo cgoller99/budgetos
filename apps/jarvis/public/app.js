@@ -1024,7 +1024,22 @@ function renderCommand() {
       button("DriveNest", () => { state.phoneTab = "Businesses"; state.section = "DriveNest"; render(); }),
     ]),
     missing.length ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Settings"; state.section = "Settings"; state.setupStep = 0; render(); } }, [`Finish setup · ${missing.length} needed`]) : null,
-    renderChat(),
+  ]);
+}
+function renderPhoneComposer() {
+  const box = el("textarea", { "aria-label": "Message Jarvis", maxlength: "2000", rows: "2" });
+  return el("div", { class: "phone-composer" }, [
+    box,
+    button("Send", async () => {
+      const text = box.value.trim();
+      if (!text) return;
+      try {
+        const data = await api("/api/chat", { method: "POST", body: { text } });
+        state.messages = data.messages;
+        render();
+        if (state.voiceOn) await speak(data.reply);
+      } catch (error) { state.error = error.message; render(); }
+    }, "primary"),
   ]);
 }
 function renderActivity() {
@@ -1089,6 +1104,7 @@ function render() {
         state.notice ? el("p", { class: "muted notice-line" }, [state.notice]) : null,
         renderPhone(),
       ]),
+      (state.phoneTab || "Command") === "Command" ? renderPhoneComposer() : null,
       el("nav", { class: "dock", "aria-label": "Jarvis sections" }, PHONE_TABS.map(tab => el("button", {
         type: "button",
         class: "dock-tab",

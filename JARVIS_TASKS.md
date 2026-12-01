@@ -9,12 +9,8 @@
 
 ## Blocked (isolated)
 
-Outreach: postal. Replies: Composio OAuth or inbox. Calls: four Twilio values to the verified owner number only, 8 AM–9 PM ET. DriveNest publish: Shopify token plus real V410 cost. Buxme video: existing ChatGPT job owns it.
+Outreach: postal. Replies: Composio OAuth or inbox. Calls: four Twilio values to the verified owner number only, 8 AM–9 PM ET. DriveNest publish: Shopify token plus real V410 cost. Buxme video: existing ChatGPT job owns it. Do not stop for these.
 
 ## Do not redo
 
-PRs #179–#186. Do not merge #148, #158, #160. Do not edit `vercel.json`, `package.json`, auth, Stripe, Plaid, or billing for Jarvis. Do not stop for the same four missing credentials.
-
-## Milestone
-
-A hosted check selects, executes, and completes multiple autonomous business tasks in one pass; blocked outreach/calls/publish appear as notices only.
+PRs #179–#186. Do not merge #148, #158, #160. Do not edit `vercel.json`, `package.json`, auth, Stripe, Plaid, or billing for Jarvis. Milestone: a hosted check selects, executes, and completes multiple autonomous business tasks; blocked outreach/calls/publish appear as notices only.
