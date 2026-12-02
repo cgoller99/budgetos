@@ -62,6 +62,12 @@ The four-book baseline in that file lost $38.28. Long-only lost $29.00. The regi
 
 This environment still has no AI Gateway credential, and the production free tier refused `openai/gpt-6-luna` on December 2. No model reply was invented. AI cost for this pass is $0. Adding AI Gateway credit is an owner action. Paper trading stayed on.
 
+## Model-written rules
+
+The menu study above let a model pick one of the seven existing rules and then risked 0.5% of equity, so most of the cash stayed idle. This pass is separate. Each model writes its own rule: the symbols, the long-term core, the active entry, the hold, and the stop. A deterministic search then varies that rule across several thousand training simulations. The search keeps the model's symbols and long/short choice. It ranks a candidate by its weakest of four chronological training folds, using training dates only. The locked rule is scored once, after the lock, at 25%, 50%, 75%, and 100% of capital. Nothing is borrowed. A core sleeve stays invested. An active sleeve uses its budget when its signal is on.
+
+There are two untouched comparisons. One buys and holds the same mix with 100% of the cash. The other buys and holds that mix scaled to the strategy's average exposure. The windows are the first 30, 90, and 365 days of the test, plus the full test. One test starts in 2025 after a lock that could see the second half of 2024. The other starts in 2024 from a lock that saw only earlier profiles. The published test results from the menu study are not in the prompt. `settings.aiPaperStudy` and the two result files above are left in place. The new record is `settings.aiPaperDesign`. No order is placed, the run cap is $1.50, and the $3 and $30 ceilings still apply. Automatic reloading stays off.
+
 ## Production model study
 
 `apps/jarvis/scripts/run-ai-live.mjs` runs only on the production build of the `budgetos` Vercel project, where the gateway login exists. Other projects, preview builds, and local builds skip it. One build claims a lock in `jarvis_state`. It calls `openai/gpt-6-luna`, `openai/gpt-4o-mini`, and the stronger catalog models only while the next call still fits under a $2 run cap and the $3 and $30 ceilings. Choices for the 2025 test are made from bars through June 30, 2024. A separate choice for the three-year test is made only from bars before 2024. The test prices are not in the prompt. Replies, token counts, costs, and paper results are written to `settings.aiPaperStudy`. A failure exits 0 so the site build continues. No order is placed. Automatic credit reloading is not changed. The first production pass on December 2 connected all six models and spent $0.52, but the choice text was cut off before it could be scored. The next pass parses every complete choice and scores it. The first pass stays on the study record.
@@ -84,5 +90,5 @@ Owner has approved continued paper-trading R&D and preparing this PR for merge. 
 ## Local check
 
 ```bash
-node --test apps/jarvis/test/trading.test.mjs
+node --test apps/jarvis/test/trading.test.mjs apps/jarvis/test/spec-engine.test.mjs apps/jarvis/test/ai-design.test.mjs
 ```
