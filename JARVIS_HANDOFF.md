@@ -10,7 +10,7 @@ ChatGPT coordinates direction. Cursor implements in this repository. Claude may 
 - Phone calls go only to `JARVIS_VERIFIED_PHONE_NUMBER`, from 8 AM to 9 PM ET, after an approved deal is accepted.
 - Keep the $5 daily model ceiling.
 - Do not put secret values in git, chat, or these files.
-- Do not merge Trading Intelligence (#198) without explicit owner approval.
+- #198, #199, and #200 are merged. #201 is the open stock/ETF paper book. Do not open a second trading implementation.
 
 ## Where to edit
 
@@ -18,7 +18,7 @@ ChatGPT coordinates direction. Cursor implements in this repository. Claude may 
 - Accounts: `apps/jarvis/lib/vault.mjs` and Settings → Guided setup. Production env wins over a saved vault value.
 - Phone and desktop UI: `apps/jarvis/public/app.js`, `app.css`, `hologram.mjs`.
 - Tools / memory / personality: `apps/jarvis/lib/tools.mjs`, `brain.mjs`.
-- Neural voice: `apps/jarvis/lib/app.mjs` `/api/speech` (default voice `fable`) and optional `JARVIS_SPEECH_VOICE`.
+- Neural voice: `apps/jarvis/lib/app.mjs` `/api/speech` (default voice `fable`, speed from the slider). The client reuses one audio element unlocked on Talk or Send. `/api/voice/diagnostics` reports the last result and does not spend the cap. A failed provider response releases the reserved request.
 - Do not edit `vercel.json` to make the cron hourly.
 
 ## Verification
@@ -27,4 +27,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-Command-center UI + memory tools ship on this branch. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Track D revenue workflows continue without fabricated results.
+#198–#200 are on main. Voice playback, the Memory tab, and Testing diagnostics are the current branch. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. Track D revenue workflows continue without fabricated results.

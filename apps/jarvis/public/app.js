@@ -15,6 +15,8 @@ const NAV = [
   { id: "Services", label: "Integrations", icon: "☍" },
   { id: "Approvals", label: "Approvals", icon: "✓" },
   { id: "History", label: "Activity History", icon: "▤" },
+  { id: "Memory", label: "Memory", icon: "◌" },
+  { id: "Testing", label: "Testing", icon: "⌁" },
   { id: "Settings", label: "Settings", icon: "◉" },
 ];
 
@@ -50,6 +52,11 @@ const state = {
   micStream: null,
   voiceRate: storedNumber("jarvis-voice-rate", 1),
   voiceVolume: storedNumber("jarvis-voice-volume", 1),
+  voiceDiag: { microphone: "Not started", recognition: "Unchecked", tts: "Unchecked", playback: "Idle", lastError: "", lastEngine: "", lastBytes: 0 },
+  memoryRows: null,
+  memoryQuery: "",
+  memoryDraft: "",
+  memoryEdit: "",
   clock: "",
   trading: null,
 };
@@ -121,6 +128,8 @@ function mapOrbState(next) {
   if (next === "speaking") return "speaking";
   if (next === "researching") return "researching";
   if (next === "waiting") return "waiting";
+  if (next === "warning") return "warning";
+  if (next === "error") return "error";
   if (!opsStatus().on) return "offline";
   const running = (state.tasks || []).some(task => task.status === "running");
   const waiting = (state.desk?.waiting || []).length || (state.tasks || []).some(task => task.status === "proposed");
@@ -165,11 +174,28 @@ function nowClock() {
     minute: "2-digit",
   }).format(new Date()) + " ET";
 }
+function speaker() {
+  if (!audio) {
+    audio = new Audio();
+    audio.preload = "auto";
+    audio.setAttribute("playsinline", "true");
+  }
+  return audio;
+}
 function unlockAudio() {
-  try {
-    const silent = new Audio(`${base}/silence.wav`);
-    silent.play().catch(() => undefined);
-  } catch { /* playback can still use speech synthesis */ }
+  const el = speaker();
+  if (!el.src) el.src = `${base}/silence.wav`;
+  el.volume = Math.max(0.05, Number(state.voiceVolume) || 1);
+  const started = el.play();
+  if (started?.then) {
+    started.then(() => {
+      el.pause();
+      state.voiceDiag.playback = "Unlocked";
+    }).catch(error => {
+      state.voiceDiag.playback = "Blocked";
+      state.voiceDiag.lastError = error?.message || "The browser blocked audio.";
+    });
+  }
   if (window.speechSynthesis) {
     const primer = new SpeechSynthesisUtterance(" ");
     primer.volume = 0;
@@ -221,27 +247,46 @@ async function speak(text) {
   setOrb("speaking");
   if (state.services?.speech?.neural) {
     try {
+      state.voiceDiag.tts = "Requesting neural audio";
       const response = await fetch(`${base}/api/speech`, {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-jarvis-client": "dashboard" },
-        body: JSON.stringify({ text: spoken }),
+        body: JSON.stringify({ text: spoken, speed: state.voiceRate || 1 }),
       });
-      if (response.ok) {
-        const url = URL.createObjectURL(await response.blob());
+      const type = response.headers.get("content-type") || "";
+      if (response.ok && type.includes("audio")) {
+        const blob = await response.blob();
+        const bytes = Number(response.headers.get("x-jarvis-audio-bytes") || blob.size || 0);
+        if (blob.size < 64) throw new Error("Neural audio was empty.");
+        const url = URL.createObjectURL(blob);
+        const el = speaker();
+        el.pause();
+        el.src = url;
+        el.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
+        el.playbackRate = Math.max(0.75, Math.min(1.25, Number(state.voiceRate) || 1));
+        state.voiceDiag.tts = "Neural audio received";
+        state.voiceDiag.lastEngine = "neural";
+        state.voiceDiag.lastBytes = bytes;
+        state.voiceDiag.playback = "Playing";
         await new Promise((resolve, reject) => {
-          audio = new Audio(url);
-          audio.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
-          audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
-          audio.onerror = () => { URL.revokeObjectURL(url); reject(new Error("playback")); };
-          audio.play().catch(reject);
+          el.onended = () => { URL.revokeObjectURL(url); state.voiceDiag.playback = "Finished"; resolve(); };
+          el.onerror = () => { URL.revokeObjectURL(url); reject(new Error("playback")); };
+          el.play().then(() => { state.voiceDiag.playback = "Playing"; }).catch(reject);
         });
         if (sequence !== speakSeq || state.muted) return;
         setOrb(state.handsFree ? "listening" : "idle");
         if (state.handsFree) setTimeout(() => { if (!state.muted && speakSeq === sequence) startListening(); }, 400);
         return;
       }
-    } catch {
+      const failure = await response.json().catch(() => ({}));
+      state.voiceDiag.lastError = failure.error || "Neural voice did not return audio.";
+      state.voiceDiag.tts = "Neural unavailable";
       state.error = "Neural speech did not play. Device speech will be used.";
+    } catch (error) {
+      state.voiceDiag.playback = "Blocked";
+      state.voiceDiag.lastError = error?.message || "Neural speech did not play.";
+      state.error = "Neural speech did not play. Device speech will be used.";
+      setOrb("warning");
     }
   }
   if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== "function") {
@@ -255,13 +300,16 @@ async function speak(text) {
     const finish = () => { if (settled) return; settled = true; resolve(); };
     const timer = setTimeout(finish, Math.min(20000, 1200 + spoken.length * 45));
     try {
+      state.voiceDiag.tts = "Device speech";
+      state.voiceDiag.lastEngine = "device";
+      state.voiceDiag.playback = "Playing";
       const item = new SpeechSynthesisUtterance(spoken);
       item.rate = Math.max(0.7, Math.min(1.35, Number(state.voiceRate) || 1));
       item.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
       item.lang = "en-GB";
       const british = pickBritishVoice();
       if (british) item.voice = british;
-      item.onend = () => { clearTimeout(timer); finish(); };
+      item.onend = () => { clearTimeout(timer); state.voiceDiag.playback = "Finished"; finish(); };
       item.onerror = () => {
         clearTimeout(timer);
         state.error = "Speech playback stopped. The reply is still on screen.";
@@ -406,6 +454,7 @@ async function startListening() {
       const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       if (state.micId) audioConstraints.deviceId = { exact: state.micId };
       state.micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      state.voiceDiag.microphone = "Open";
       await loadMics(state.micStream);
     } catch (error) {
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
@@ -425,6 +474,7 @@ async function startListening() {
   recognition?.abort?.();
   recognition?.stop();
   recognition = new Ctor();
+  state.voiceDiag.recognition = "Starting";
   recognition.lang = "en-US";
   recognition.interimResults = false;
   recognition.continuous = false;
@@ -450,6 +500,7 @@ async function startListening() {
   recognition.onend = () => { if (state.orb === "listening" && !state.handsFree) setOrb("idle"); };
   try {
     recognition.start();
+    state.voiceDiag.recognition = "Listening";
     setOrb("listening");
   } catch (error) {
     state.error = `The microphone did not start. ${phoneMode() ? "Tap Talk" : "Click the globe"} once more.`;
@@ -1025,6 +1076,7 @@ function renderChat() {
       button("Send", async () => {
         const text = box.value.trim();
         if (!text) return;
+        unlockAudio();
         try {
           const data = await api("/api/chat", { method: "POST", body: { text } });
           state.messages = data.messages;
@@ -1146,6 +1198,94 @@ function renderIntegrations() {
 function link(label, href) {
   return el("a", { href: href || "https://buxme.co/jarvis", target: "_blank", rel: "noreferrer" }, [label]);
 }
+function voiceDiagnostics() {
+  const diag = state.voiceDiag || {};
+  const recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  return el("div", { class: "list" }, [
+    el("h3", {}, ["Voice diagnostics"]),
+    el("p", {}, [`Microphone: ${diag.microphone || "Not started"}`]),
+    el("p", {}, [`Speech recognition: ${recognition ? (diag.recognition || "Available") : "Unavailable in this browser"}`]),
+    el("p", {}, [`Text to speech: ${diag.tts || "Unchecked"} · ${state.services?.speech?.neural ? "neural provider allowed" : "device fallback"}`]),
+    el("p", {}, [`Playback: ${diag.playback || "Idle"}${diag.lastBytes ? ` · ${diag.lastBytes} audio bytes` : ""}`]),
+    el("p", {}, [`Last engine: ${diag.lastEngine || "none"}`]),
+    diag.lastError ? el("p", { class: "danger" }, [diag.lastError]) : el("p", { class: "muted" }, ["No voice error recorded in this session."]),
+  ]);
+}
+function renderMemory() {
+  const query = String(state.memoryQuery || "").toLowerCase();
+  const rows = (state.memoryRows || []).filter(item => !query || String(item.text || "").toLowerCase().includes(query));
+  const draft = el("input", { "aria-label": "New memory", maxlength: "500", value: state.memoryDraft || "" });
+  draft.addEventListener("input", () => { state.memoryDraft = draft.value; });
+  return el("section", { class: "section-body" }, [
+    el("h2", {}, ["Memory"]),
+    el("p", { class: "muted" }, ["Owner notes stored for Jarvis. Credentials are refused. Production durability follows the memory store shown in Settings."]),
+    el("div", { class: "row" }, [
+      draft,
+      button("Save memory", async () => {
+        try {
+          const saved = await api("/api/memory", { method: "POST", body: { text: state.memoryDraft, kind: "instruction" } });
+          state.memoryRows = saved.memory || [];
+          state.memoryDraft = "";
+          state.notice = "Memory saved.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "primary"),
+    ]),
+    el("input", {
+      "aria-label": "Search memory",
+      placeholder: "Search memory",
+      oninput: event => { state.memoryQuery = event.target.value; render(); },
+    }),
+    rows.length ? rows.slice().reverse().map(item => {
+      const editing = state.memoryEdit === item.id;
+      const box = editing ? el("input", { "aria-label": "Edit memory", value: item.text, maxlength: "500" }) : null;
+      return el("article", { class: "item" }, [
+        el("p", { class: "muted" }, [`${formatTime(item.at)} · ${item.kind || "note"}`]),
+        editing ? box : el("p", {}, [item.text]),
+        el("div", { class: "row" }, [
+          editing ? button("Save", async () => {
+            try {
+              const saved = await api(`/api/memory/${item.id}`, { method: "POST", body: { text: box.value } });
+              state.memoryRows = saved.memory || [];
+              state.memoryEdit = "";
+            } catch (error) { state.error = error.message; }
+            render();
+          }, "primary") : button("Edit", () => { state.memoryEdit = item.id; render(); }),
+          button("Delete", async () => {
+            try {
+              const saved = await api(`/api/memory/${item.id}`, { method: "DELETE" });
+              state.memoryRows = saved.memory || [];
+            } catch (error) { state.error = error.message; }
+            render();
+          }, "warn"),
+        ]),
+      ]);
+    }) : el("p", { class: "muted" }, [state.memoryRows ? "No matching memory." : "Open this tab to load stored memory."]),
+  ]);
+}
+function renderTesting() {
+  return el("section", { class: "section-body" }, [
+    el("h2", {}, ["Testing and diagnostics"]),
+    el("p", { class: "muted" }, ["This screen shows checks this browser and this server have actually recorded. It does not mark a suite passed unless a CI run did."]),
+    voiceDiagnostics(),
+    el("p", {}, [el("a", { href: "https://github.com/cgoller99/budgetos/actions" }, ["GitHub Actions runs"])]),
+    el("p", { class: "muted" }, [deskWait()]),
+    el("p", { class: "muted" }, [`Memory store: ${state.desk?.persistence || state.services?.persistence?.mode || "unknown"}`]),
+    el("p", { class: "muted" }, [`AI: ${opsStatus().text}`]),
+    button("Reload diagnostics", async () => {
+      try {
+        const report = await api("/api/voice/diagnostics");
+        state.notice = report.neural
+          ? `Neural voice is allowed. Last audio ${report.last?.ok ? `${report.last.bytes} bytes` : "not generated on this server yet"}.`
+          : (report.reason || "Neural voice is not connected.");
+        state.voiceDiag.tts = report.neural ? "Provider allowed" : "Provider unavailable";
+        if (report.last?.error) state.voiceDiag.lastError = report.last.error;
+        if (report.last?.bytes) state.voiceDiag.lastBytes = report.last.bytes;
+      } catch (error) { state.error = error.message; }
+      render();
+    }, "primary"),
+  ]);
+}
 function renderPanel() {
   if (state.section === "Preview" && state.focusPreview) {
     return el("section", { class: "panel" }, [
@@ -1185,6 +1325,7 @@ function renderPanel() {
           const text = box.value.trim();
           if (!text) return;
           state.error = "";
+          unlockAudio();
           try {
             const data = await api("/api/chat", { method: "POST", body: { text } });
             state.messages = data.messages;
@@ -1300,6 +1441,8 @@ function renderPanel() {
       state.setup === name ? el("p", {}, [`Set these environment variables on the Jarvis host: ${(service.requiredEnv || []).join(", ") || "None. This connector is intentionally absent."}`]) : null,
     ])));
   }
+  if (state.section === "Memory") return renderMemory();
+  if (state.section === "Testing") return renderTesting();
   if (state.section === "History") {
     return el("section", { class: "panel list" }, [
       el("h2", {}, ["Execution history"]),
@@ -1358,6 +1501,8 @@ function renderPanel() {
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       el("h2", {}, ["Voice"]),
       el("p", { class: "muted" }, [`Neural British voice: ${state.services?.speech?.neural ? "on (fable via AI Gateway)" : "waiting on AI Gateway · device British fallback"}. ${state.services?.speech?.note || ""}`]),
+      button("Preview voice", () => { unlockAudio(); speak("Jarvis online. This is a voice preview. No real money is in use."); }, "primary"),
+      voiceDiagnostics(),
       el("h2", {}, ["Persistent memory"]),
       el("p", { class: "muted" }, [`Mode: ${state.desk?.persistence || state.services?.persistence?.mode || "unknown"} · ${(state.desk?.memory || []).length} recent notes.`]),
       (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
@@ -1574,6 +1719,7 @@ function renderPhoneComposer() {
     const text = box.value.trim();
     if (!text) return;
     box.value = "";
+    unlockAudio();
     setOrb("thinking");
     try {
       const data = await api("/api/chat", { method: "POST", body: { text } });
@@ -1657,6 +1803,7 @@ function desktopComposer() {
     const text = box.value.trim();
     if (!text) return;
     box.value = "";
+    unlockAudio();
     setOrb("thinking");
     try {
       const data = await api("/api/chat", { method: "POST", body: { text } });
@@ -1735,6 +1882,11 @@ function render() {
           state.error = "";
           state.notice = "";
           render();
+          if (item.id === "Memory") {
+            try { state.memoryRows = (await api("/api/memory")).memory || []; render(); }
+            catch (error) { state.error = error.message; render(); }
+            return;
+          }
           if (item.id === "Trading") {
             try {
               state.trading = await api("/api/trading/state");
@@ -1745,7 +1897,6 @@ function render() {
             }
             return;
           }
-          if (item.id !== "Home") await refresh().catch(error => { state.error = error.message; render(); });
         },
       }, [el("span", { class: "ico", "aria-hidden": "true" }, [item.icon]), item.label])),
     ]),

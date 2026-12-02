@@ -6,7 +6,7 @@
 
 The phone UI is `apps/jarvis/public/app.js`, `app.css`, and `hologram.mjs`. Widths at or below 899px use the five-section Command dock. Wider windows use the desktop OS shell (left sidebar + command grid + holographic core). The Capacitor iOS app loads `https://buxme.co`, so a production web deploy updates the phone without an App Store build when Swift is unchanged.
 
-`app/jarvis/[[...path]]/route.ts` serves `app.js`, `app.css`, `voice-commands.mjs`, `hologram.mjs`, and `silence.wav` without the Buxme admin session so iOS WebView can boot the shell even when cookies are delayed. HTML and `/jarvis/api/*` still require admin auth. The client boot screen always exposes Close and Retry, uses fetch timeouts, polls live data about every 15s, and defers `/api/work/tick` until after the first successful paint. Chat tools in `tools.mjs` (including durable memory) share the same store as workers.
+`app/jarvis/[[...path]]/route.ts` serves `app.js`, `app.css`, `voice-commands.mjs`, `hologram.mjs`, and `silence.wav` without the Buxme admin session so iOS WebView can boot the shell even when cookies are delayed. HTML and `/jarvis/api/*` still require admin auth. The client boot screen always exposes Close and Retry, uses fetch timeouts, polls live data about every 15s, and defers `/api/work/tick` until after the first successful paint. Sidebar changes paint immediately and do not start another full refresh. Chat tools in `tools.mjs` and `/api/memory` share the same store as workers. `/api/speech` accepts only real audio bytes from the gateway and `/api/voice/diagnostics` records that result without spending the cap.
 
 ## Memory
 
