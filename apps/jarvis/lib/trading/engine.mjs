@@ -1,4 +1,4 @@
-import { SYMBOLS } from "./constants.mjs";
+import { SYMBOLS, RESEARCH_INTERVALS, RESEARCH_TRADE_TARGET, RESEARCH_PF_TARGET } from "./constants.mjs";
 import { fetchUniverse, fetchHistory } from "./marketData.mjs";
 import { runAgentSuite } from "./agents.mjs";
 import { evaluateStrategies, exitSignal } from "./strategies.mjs";
@@ -6,6 +6,8 @@ import { closePosition, markPositions, openLong, portfolioSnapshot } from "./bro
 import { riskHalt } from "./risk.mjs";
 import { compareStrategies, runBacktest, walkForward, shouldDisable } from "./backtest.mjs";
 import { maybeMilestone, pushActivity } from "./state.mjs";
+import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./review.mjs";
+import { snapshot } from "./indicators.mjs";
 
 function marksFrom(candles) {
   const marks = {};
@@ -13,6 +15,28 @@ function marksFrom(candles) {
     if (bars?.length) marks[symbol] = bars.at(-1).close;
   }
   return marks;
+}
+
+/** Aggregate closed bars into a coarser timeframe without look-ahead (complete buckets only). */
+function downsample(bars, factor = 4) {
+  if (!Array.isArray(bars) || factor < 2) return [];
+  const complete = bars.length - (bars.length % factor);
+  const out = [];
+  for (let i = 0; i < complete; i += factor) {
+    const chunk = bars.slice(i, i + factor);
+    out.push({
+      symbol: chunk[0].symbol,
+      openTime: chunk[0].openTime,
+      open: chunk[0].open,
+      high: Math.max(...chunk.map(bar => bar.high)),
+      low: Math.min(...chunk.map(bar => bar.low)),
+      close: chunk.at(-1).close,
+      volume: chunk.reduce((sum, bar) => sum + (bar.volume || 0), 0),
+      closeTime: chunk.at(-1).closeTime,
+      source: chunk[0].source,
+    });
+  }
+  return out;
 }
 
 export async function ingestMarkets({ store, fetchImpl = fetch } = {}) {
@@ -46,12 +70,29 @@ export async function runResearchPass({
   symbol = "BTCUSDT",
   interval = "15m",
   bars = 3000,
+  intervals = RESEARCH_INTERVALS,
 } = {}) {
-  // Prefer finer interval for sample size; live paper ticks still use 1h.
-  const history = await fetchHistory({ symbol, interval, bars, fetchImpl });
-  const rankingsBundle = compareStrategies(history);
-  const wf = walkForward({ bars: history, foldBars: 480, stepBars: 240 });
-  // Also score across the paper universe and keep the denser ranking set.
+  // Multi-timeframe + multi-symbol fixed-rule research. Live paper ticks stay on 1h.
+  const primary = await fetchHistory({ symbol, interval, bars, fetchImpl });
+  const rankingsBundle = compareStrategies(primary);
+  const wf = walkForward({ bars: primary, foldBars: 480, stepBars: 240, purgeBars: 24 });
+  const byTimeframe = [];
+  for (const tf of intervals) {
+    try {
+      const hist = tf === interval ? primary : await fetchHistory({ symbol, interval: tf, bars: Math.min(bars, tf === "4h" ? 1500 : 3000), fetchImpl });
+      const ranked = compareStrategies(hist);
+      const fold = walkForward({ bars: hist, foldBars: tf === "4h" ? 180 : 480, stepBars: tf === "4h" ? 90 : 240, purgeBars: tf === "15m" ? 32 : 16 });
+      byTimeframe.push({
+        symbol,
+        interval: tf,
+        bars: hist.length,
+        rankings: ranked.rankings,
+        walkForward: { combinedTrades: fold.combinedTrades, avgProfitFactor: fold.avgProfitFactor, folds: fold.folds?.length || 0, note: fold.note },
+      });
+    } catch (error) {
+      byTimeframe.push({ symbol, interval: tf, error: String(error.message || error).slice(0, 160) });
+    }
+  }
   const multi = [];
   for (const asset of SYMBOLS) {
     if (asset === symbol) continue;
@@ -62,17 +103,26 @@ export async function runResearchPass({
       /* keep primary symbol rankings if a pair is unavailable */
     }
   }
+  const combinedTrades = (wf.combinedTrades || 0) + byTimeframe.reduce((sum, row) => sum + (row.walkForward?.combinedTrades || 0), 0);
+  const gate = researchGate({
+    trades: Math.max(wf.combinedTrades || 0, rankingsBundle.rankings.reduce((sum, row) => sum + (row.trades || 0), 0)),
+    profitFactor: wf.avgProfitFactor,
+    targetTrades: RESEARCH_TRADE_TARGET,
+    targetPf: RESEARCH_PF_TARGET,
+  });
   const state = await store.update(current => {
     current.rankings = rankingsBundle.rankings;
     current.walkForward = wf;
+    current.timeframeResearch = byTimeframe;
     current.multiSymbolResearch = multi.map(item => ({
       symbol: item.symbol,
       rankings: item.rankings,
       generatedAt: item.generatedAt,
     }));
+    current.researchGate = gate;
     current.lastBacktestAt = rankingsBundle.generatedAt;
     for (const row of rankingsBundle.rankings) {
-      current.strategies[row.strategyId] ??= { id: row.strategyId, enabled: true };
+      current.strategies[row.strategyId] ??= { id: row.strategyId, enabled: true, disabledReason: "", liveTrades: 0, livePnl: 0 };
       current.strategies[row.strategyId].lastBacktest = row;
       if (row.disabled && current.strategies[row.strategyId].enabled) {
         current.strategies[row.strategyId].enabled = false;
@@ -83,15 +133,18 @@ export async function runResearchPass({
     }
     pushActivity(
       current,
-      `Research pass on ${symbol} ${interval}: ${history.length} bars, ${rankingsBundle.rankings.length} strategies ranked. Results are provisional.`,
+      `Research pass on ${symbol} across ${intervals.join(", ")}: primary ${primary.length} bars, ${rankingsBundle.rankings.length} strategies. ${gate.note}`,
     );
   });
   return {
-    bars: history.length,
+    bars: primary.length,
     interval,
     rankings: rankingsBundle.rankings,
     walkForward: wf,
+    timeframeResearch: byTimeframe,
     multiSymbol: multi.map(item => ({ symbol: item.symbol, rankings: item.rankings })),
+    researchGate: gate,
+    combinedTrades,
     state,
   };
 }
@@ -158,23 +211,19 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
 
       if (current.portfolio.positions.some(pos => pos.symbol === symbol)) continue;
 
-      const signals = evaluateStrategies(bars)
+      const htfBars = downsample(bars, 4);
+      const htf = htfBars.length >= 60 ? snapshot(htfBars) : null;
+      const signals = evaluateStrategies(bars, { htf })
         .filter(signal => current.strategies[signal.strategyId]?.enabled !== false)
         .sort((a, b) => b.strength - a.strength);
       const best = signals[0];
       if (!best) continue;
 
-      // Live disable check from rolling closed trades for strategy
-      const statsProxy = {
-        trades: current.strategies[best.strategyId]?.liveTrades || 0,
-        profitFactor: null,
-        winRate: 0.5,
-        expectancy: (current.strategies[best.strategyId]?.livePnl || 0) / Math.max(1, current.strategies[best.strategyId]?.liveTrades || 0),
-        netPnl: current.strategies[best.strategyId]?.livePnl || 0,
-      };
-      if (shouldDisable({ ...statsProxy, profitFactor: 0.5, trades: statsProxy.trades, winRate: 0.35 }) && statsProxy.trades >= 50) {
+      const liveStats = statsForStrategy(current.portfolio.closed || [], best.strategyId);
+      if (shouldDisable(liveStats)) {
         current.strategies[best.strategyId].enabled = false;
-        current.strategies[best.strategyId].disabledReason = "Auto-disabled from live paper expectancy.";
+        current.strategies[best.strategyId].disabledReason =
+          `Auto-disabled from live paper stats PF=${liveStats.profitFactor?.toFixed?.(2) ?? "n/a"} trades=${liveStats.trades}`;
         pushActivity(current, `${best.strategyId} disabled from live paper results.`, "warn");
         continue;
       }
@@ -196,11 +245,13 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
       }
     }
 
+    current.tradeReview = reviewUnsuccessfulTrades(current.portfolio.closed || [], 12);
     current.observations.push({
       at: now.toISOString(),
       type: "paper_tick",
       actions,
       agents: { whale: agents.whale.connected, sentiment: agents.sentiment.connected },
+      aiSpendUsed: false,
     });
     if (current.observations.length > 200) current.observations = current.observations.slice(-200);
 
@@ -213,8 +264,10 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
     portfolio: portfolioSnapshot(state.portfolio, marksFrom(data.candles)),
     errors: data.errors,
     agents: { whale: agents.whale, sentiment: agents.sentiment },
+    tradeReview: state.tradeReview || null,
     paperOnly: true,
     realMoney: false,
+    aiSpendUsed: false,
   };
 }
 
@@ -282,8 +335,18 @@ export function tradingDashboardModel(state) {
     ),
     equityCurve: curve.slice(-200),
     walkForward: state.walkForward,
+    timeframeResearch: state.timeframeResearch || [],
+    multiSymbolResearch: state.multiSymbolResearch || [],
+    tradeReview: state.tradeReview || reviewUnsuccessfulTrades(closed, 12),
+    researchGate: state.researchGate || researchGate({
+      trades: closed.length,
+      profitFactor: grossLoss > 0 ? grossWin / grossLoss : null,
+      targetTrades: RESEARCH_TRADE_TARGET,
+      targetPf: RESEARCH_PF_TARGET,
+    }),
     lastTickAt: state.lastTickAt,
     lastDataAt: state.lastDataAt,
     lastBacktestAt: state.lastBacktestAt,
+    aiSpendUsed: false,
   };
 }

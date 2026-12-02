@@ -382,6 +382,7 @@ export function createApp(options = {}) {
           storeMode: store.mode,
           services: () => services(env, requestHeaders, store.mode),
           ops: {
+            tradingDashboard: async () => tradingDashboardModel(await tradingStore.read()),
             researchArea: async area => {
               const now = new Date(nowFn());
               const today = dayKey(now);

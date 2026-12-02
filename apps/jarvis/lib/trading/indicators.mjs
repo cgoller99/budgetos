@@ -58,9 +58,31 @@ export function seriesCloses(bars) {
   return bars.map(bar => bar.close);
 }
 
+/** ATR percentile vs prior window (exclusive of current bar ATR in ranking set). */
+export function atrPercentile(bars, period = 14, lookback = 100) {
+  if (!Array.isArray(bars) || bars.length < period + lookback + 2) return null;
+  const series = [];
+  for (let end = period + 1; end <= bars.length; end += 1) {
+    const value = atr(bars.slice(0, end), period);
+    if (value != null) series.push(value);
+  }
+  if (series.length < lookback) return null;
+  const current = series.at(-1);
+  const window = series.slice(-lookback - 1, -1);
+  const below = window.filter(value => value <= current).length;
+  return below / window.length;
+}
+
+export function realizedVol(closes, period = 20) {
+  if (!Array.isArray(closes) || closes.length < period + 1) return null;
+  const slice = returns(closes.slice(-(period + 1)));
+  return stdev(slice);
+}
+
 export function snapshot(bars) {
   const closes = seriesCloses(bars);
   const volumes = bars.map(bar => bar.volume);
+  const atr14 = atr(bars, 14);
   return {
     close: closes.at(-1),
     sma20: sma(closes, 20),
@@ -68,9 +90,12 @@ export function snapshot(bars) {
     ema12: ema(closes, 12),
     ema26: ema(closes, 26),
     rsi14: rsi(closes, 14),
-    atr14: atr(bars, 14),
+    atr14,
+    atrPct: atrPercentile(bars, 14, 80),
+    realizedVol20: realizedVol(closes, 20),
     volSma20: sma(volumes, 20),
     volume: volumes.at(-1),
     ret20: closes.length > 20 ? (closes.at(-1) - closes.at(-21)) / closes.at(-21) : null,
+    ret5: closes.length > 5 ? (closes.at(-1) - closes.at(-6)) / closes.at(-6) : null,
   };
 }

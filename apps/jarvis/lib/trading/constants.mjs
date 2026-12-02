@@ -10,17 +10,22 @@ export const SLIPPAGE_BPS = 5; // 0.05% adverse
 export const SPREAD_BPS = 4; // half-spread applied each way ≈ 0.04%
 export const SYMBOLS = ["BTCUSDT", "ETHUSDT", "SOLUSDT"];
 export const INTERVAL = "1h";
+export const RESEARCH_INTERVALS = ["15m", "1h", "4h"];
 export const MIN_BARS = 120;
 export const LIVE_LOOKBACK = 500;
 export const DISABLE_PROFIT_FACTOR = 0.9;
 export const DISABLE_MIN_TRADES = 30;
+export const RESEARCH_TRADE_TARGET = 500;
+export const RESEARCH_PF_TARGET = 1.5;
 export const STRATEGY_IDS = [
   "momentum",
   "mean_reversion",
   "breakout",
   "trend_following",
   "volume_impulse",
+  "volatility_breakout",
+  "trend_pullback",
 ];
 
 export const ISOLATION_NOTE =
-  "Trading Intelligence is paper-only and isolated from Buxme customer data, banking, and business funds. Real-money trading is disabled.";
+  "Trading Intelligence is paper-only and isolated from Buxme customer data, banking, and business funds. Real-money trading is disabled. Paper ticks use public market data only and do not spend the $5 AI ceiling.";

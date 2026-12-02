@@ -161,6 +161,14 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "get_trading_status",
+      description: "Read paper-only Trading Intelligence status: equity, positions, rankings, research gate, and isolation notes. Never enables real-money trading and does not spend the AI ceiling.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
 ];
 
 function clipJson(value) {
@@ -389,6 +397,32 @@ export async function executeTool(name, rawArgs, ctx) {
           waiting,
           operator: briefing(state, now).operator,
           note: waiting.length ? "Replies/drafts waiting on Christian are listed. Nothing was sent." : "No reply draft is waiting.",
+        });
+      }
+      case "get_trading_status": {
+        if (typeof ctx.ops?.tradingDashboard !== "function") {
+          return clipJson({
+            ok: false,
+            paperOnly: true,
+            realMoneyEnabled: false,
+            error: "Trading Intelligence store is unavailable in this session.",
+          });
+        }
+        const dash = await ctx.ops.tradingDashboard();
+        return clipJson({
+          ok: true,
+          paperOnly: true,
+          realMoneyEnabled: false,
+          aiSpendUsed: false,
+          isolation: dash.isolation,
+          portfolio: dash.portfolio,
+          winRate: dash.winRate,
+          profitFactor: dash.profitFactor,
+          rankings: (dash.rankings || []).slice(0, 8),
+          researchGate: dash.researchGate,
+          tradeReview: dash.tradeReview,
+          lastTickAt: dash.lastTickAt,
+          note: "Paper-only. Targets of 500 trades and PF>1.5 are preliminary research gates, not proof of future profitability.",
         });
       }
       default:

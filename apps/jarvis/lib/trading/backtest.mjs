@@ -121,13 +121,17 @@ export function summarize(portfolio, equityCurve = [], strategyId = null) {
   };
 }
 
-/** Walk-forward: train window unused for param search (rules fixed); OOS contiguous folds. */
-export function walkForward({ bars, foldBars = 240, stepBars = 120 } = {}) {
+/**
+ * Walk-forward OOS folds for fixed rules (no in-fold parameter search → lower overfit risk).
+ * `purgeBars` skips overlap between adjacent folds to reduce leakage from serial dependence.
+ */
+export function walkForward({ bars, foldBars = 240, stepBars = 120, purgeBars = 12 } = {}) {
   if (!Array.isArray(bars) || bars.length < foldBars + 80) {
     return { ok: false, error: "Insufficient history for walk-forward.", folds: [] };
   }
   const folds = [];
-  for (let start = 0; start + foldBars < bars.length; start += stepBars) {
+  const stride = Math.max(1, stepBars + Math.max(0, purgeBars));
+  for (let start = 0; start + foldBars <= bars.length; start += stride) {
     const slice = bars.slice(start, start + foldBars);
     const result = runBacktest({ bars: slice });
     folds.push({
@@ -142,13 +146,15 @@ export function walkForward({ bars, foldBars = 240, stepBars = 120 } = {}) {
     });
   }
   const combinedTrades = folds.reduce((sum, fold) => sum + (fold.trades || 0), 0);
-  const avgPf = folds.filter(f => f.profitFactor != null).reduce((sum, f, _, arr) => sum + f.profitFactor / arr.length, 0);
+  const withPf = folds.filter(f => f.profitFactor != null);
+  const avgPf = withPf.length ? withPf.reduce((sum, f) => sum + f.profitFactor, 0) / withPf.length : null;
   return {
     ok: true,
     folds,
     combinedTrades,
-    avgProfitFactor: avgPf || null,
-    note: "Fixed-rule strategies; folds are chronological OOS segments without reshuffling.",
+    avgProfitFactor: avgPf,
+    purgeBars,
+    note: "Fixed-rule strategies; chronological OOS folds with purge gaps; no reshuffle and no in-sample parameter fitting.",
   };
 }
 

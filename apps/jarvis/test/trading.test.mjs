@@ -96,7 +96,7 @@ test("backtest is chronological and reports uncertainty honestly", () => {
   assert.equal(wf.ok, true);
   assert.ok(wf.folds.length >= 1);
   const compare = compareStrategies(bars);
-  assert.equal(compare.rankings.length, 5);
+  assert.equal(compare.rankings.length, 7);
 });
 
 test("strategy evaluation needs enough history", () => {
@@ -213,6 +213,19 @@ test("research pass ranks strategies on fixture history", async () => {
     bars: 900,
   });
   assert.ok(result.bars >= 100);
-  assert.equal(result.rankings.length, 5);
+  assert.equal(result.rankings.length, 7);
   assert.ok(result.walkForward.ok);
+  assert.ok(Array.isArray(result.timeframeResearch));
+  assert.equal(result.researchGate.preliminaryOnly, true);
+});
+
+test("trade review records lessons without claiming edge", async () => {
+  const { reviewUnsuccessfulTrades, researchGate } = await import("../lib/trading/review.mjs");
+  const review = reviewUnsuccessfulTrades([
+    { id: "1", symbol: "BTCUSDT", strategyId: "momentum", pnl: -5, reason: "Stop loss", closedAt: new Date().toISOString() },
+  ]);
+  assert.equal(review.reviewed, 1);
+  assert.match(review.losers[0].lesson, /Stopped out/i);
+  const gate = researchGate({ trades: 40, profitFactor: 0.4 });
+  assert.equal(gate.preliminaryOnly, true);
 });

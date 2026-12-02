@@ -203,13 +203,30 @@ function render() {
           row.disabled || data?.strategies?.[row.strategyId]?.enabled === false ? "disabled" : "active",
         ]), "Run Backtest to rank strategies on public history."),
       ]),
+      el("section", { class: "panel" }, [
+        el("h2", {}, ["Research gate"]),
+        el("p", {}, [data?.researchGate?.note || "Run Backtest for multi-timeframe research (15m / 1h / 4h)."]),
+        el("p", { class: "muted" }, ["500 trades and PF>1.5 are preliminary targets, not proof of future profitability."]),
+        table(["TF", "Bars", "WF trades", "Avg PF"], (data?.timeframeResearch || []).filter(row => !row.error).map(row => [
+          row.interval,
+          String(row.bars ?? "—"),
+          String(row.walkForward?.combinedTrades ?? "—"),
+          row.walkForward?.avgProfitFactor == null ? "—" : Number(row.walkForward.avgProfitFactor).toFixed(2),
+        ]), "No timeframe research stored yet."),
+      ]),
+      el("section", { class: "panel" }, [
+        el("h2", {}, ["Loser review"]),
+        table(["Symbol", "Strategy", "PnL", "Lesson"], (data?.tradeReview?.losers || []).slice(0, 8).map(row => [
+          row.symbol, row.strategyId, money(row.pnl), row.lesson || "",
+        ]), data?.tradeReview?.note || "No unsuccessful paper trades reviewed yet."),
+      ]),
     ]),
     el("aside", { class: "grid" }, [
       el("section", { class: "panel" }, [
         el("h2", {}, ["Agent network"]),
         el("div", { class: "agents" }, [
           agent("Market analysis", true, "Live public candles"),
-          agent("Technical indicators", true, "RSI / EMA / ATR / volume"),
+          agent("Technical indicators", true, "RSI / EMA / ATR / regimes"),
           agent("Whale / wallets", false, "Not connected (no paid feed)"),
           agent("News / sentiment", false, "Not connected (no paid APIs)"),
           agent("Fraud / majors check", true, "BTC ETH SOL universe only"),
