@@ -1,4 +1,4 @@
-import { commandFromSpeech, isEcho } from "./voice-commands.mjs";
+import { bargeIn, commandFromSpeech, holdForThought, isEcho } from "./voice-commands.mjs";
 import { createHologram } from "./hologram.mjs";
 
 const NAV = [
@@ -206,10 +206,14 @@ function stopMic() {
   state.micStream?.getTracks().forEach(track => track.stop());
   state.micStream = null;
 }
-function interruptSpeech() {
+function stopPlayback() {
   speakSeq += 1;
   audio?.pause();
   window.speechSynthesis?.cancel();
+  if (!state.muted && state.orb === "speaking") setOrb("listening");
+}
+function interruptSpeech() {
+  stopPlayback();
   recognition?.abort?.();
   recognition?.stop();
   stopMic();
@@ -224,24 +228,20 @@ function muteNow() {
 }
 function voiceBrief(text) {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim();
-  if (!clean) return "";
-  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
-  let out = "";
-  for (const part of sentences) {
-    const next = `${out} ${part}`.trim();
-    if (out && next.length > 220) break;
-    out = next;
-    if (out.length >= 120) break;
-  }
-  return out.slice(0, 280);
+  if (clean.length <= 900) return clean;
+  const cut = clean.slice(0, 900);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+  return (end > 240 ? cut.slice(0, end + 1) : cut).trim();
 }
 async function speak(text) {
   const spoken = voiceBrief(text) || String(text ?? "");
   const sequence = ++speakSeq;
   state.lastSpoken = spoken;
-  stopMic();
-  recognition?.abort?.();
-  recognition?.stop();
+  if (!state.handsFree) {
+    stopMic();
+    recognition?.abort?.();
+    recognition?.stop();
+  }
   audio?.pause();
   window.speechSynthesis?.cancel();
   setOrb("speaking");
@@ -476,11 +476,38 @@ async function startListening() {
   recognition = new Ctor();
   state.voiceDiag.recognition = "Starting";
   recognition.lang = "en-US";
-  recognition.interimResults = false;
-  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.continuous = true;
+  let latest = "";
+  let quietTimer = null;
+  const consider = () => {
+    clearTimeout(quietTimer);
+    const heard = latest.trim();
+    if (!heard || state.muted) return;
+    if (state.orb === "speaking") {
+      if (bargeIn(heard, state.lastSpoken)) stopPlayback();
+      return;
+    }
+    quietTimer = setTimeout(() => {
+      if (holdForThought(heard, 900)) {
+        quietTimer = setTimeout(() => {
+          const line = latest.trim();
+          latest = "";
+          if (line && !state.muted) handleTranscript(line);
+        }, 1300);
+        return;
+      }
+      latest = "";
+      handleTranscript(heard);
+    }, 900);
+  };
   recognition.onresult = event => {
-    if (state.muted || state.orb === "speaking") return;
-    handleTranscript(event.results?.[0]?.[0]?.transcript || "");
+    if (state.muted) return;
+    let text = "";
+    for (const result of event.results) text += `${result[0]?.transcript || ""} `;
+    latest = text.trim();
+    if (isEcho(latest, state.lastSpoken)) return;
+    consider();
   };
   recognition.onerror = event => {
     const code = event.error;

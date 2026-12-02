@@ -120,7 +120,7 @@ function services(env, headers, storeMode = "file") {
       browser: true,
       neural: neuralSpeechAllowed(env, cred, link),
       note: neuralSpeechAllowed(env, cred, link)
-        ? "Neural British voice (fable) uses the existing AI Gateway under the $5 daily ceiling."
+        ? "Neural British voice (fable) uses the existing AI Gateway under the $5 daily ceiling. Live speech-to-speech stays off until a session can be metered inside that ceiling."
         : "Neural voice needs AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY). Device British speech is the fallback. Set JARVIS_ENABLE_NEURAL_SPEECH=0 only to force browser speech.",
     },
     repository: {
@@ -812,7 +812,7 @@ export function createApp(options = {}) {
               voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
               input: transcript,
               speed,
-              instructions: "You are Jarvis, Christian's chief of staff. A composed British male voice: warm low baritone, refined English accent, measured pace, crisp articulation. Dry when the moment allows, never theatrical, and never an imitation of a specific actor.",
+              instructions: "You are Jarvis, Christian's chief of staff. British male baritone, refined accent, unhurried pace, and expression that follows the sentence. Dry when he is joking. Do not rush, do not sound like a call centre, and do not imitate a named actor.",
               response_format: "mp3",
             }),
             signal: AbortSignal.timeout(20000),

@@ -17,7 +17,7 @@ ChatGPT coordinates direction. Cursor implements in this repository. Claude may 
 - Research and retry: `apps/jarvis/lib/discover.mjs`, `places.mjs`, and the research block in `app.mjs`.
 - Accounts: `apps/jarvis/lib/vault.mjs` and Settings → Guided setup. Production env wins over a saved vault value.
 - Phone and desktop UI: `apps/jarvis/public/app.js`, `app.css`, `hologram.mjs`.
-- Tools / memory / personality: `apps/jarvis/lib/tools.mjs`, `brain.mjs`, `webSearch.mjs`. Default conversation model is `openai/gpt-4o` in `routing.mjs`. Do not raise the $5 ceiling to pay for it.
+- Tools / memory / personality: `apps/jarvis/lib/tools.mjs`, `brain.mjs`, `webSearch.mjs`. `routeJarvisTurn` in `routing.mjs` picks Sol, Astra, Claude Sonnet 5.5, or Luna. GPT-4o remains the fallback. Do not raise the $5 ceiling. Do not open realtime audio until the session is metered.
 - Neural voice: `apps/jarvis/lib/app.mjs` `/api/speech` (default voice `fable`, speed from the slider). The client reuses one audio element unlocked on Talk or Send. `/api/voice/diagnostics` reports the last result and does not spend the cap. A failed provider response releases the reserved request.
 - Do not edit `vercel.json` to make the cron hourly.
 
@@ -27,4 +27,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-#198–#202 are on main. The open conversation work is a stronger default model, memory on every turn, longer typed replies, short voice replies, and public web search. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. The $5 ceiling still pauses model calls. Track D revenue workflows continue without fabricated results.
+#198–#202 are on main. The open conversation work routes Sol, Astra, Claude, and Luna by task and remaining budget, keeps GPT-4o as fallback, reads public pages, and lets a spoken reply run as long as the subject needs. Live model comparison and metered speech-to-speech are still undone. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. The $5 ceiling still pauses model calls. Track D revenue workflows continue without fabricated results.

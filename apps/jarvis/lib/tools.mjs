@@ -5,7 +5,7 @@ import { publicIntegrations, applyVault } from "./vault.mjs";
 import { readBuxme, readShopify, rememberSources, outreachStatus } from "./sources.mjs";
 import { createTask, reviewTask, suggestTasks } from "./worker.mjs";
 import { BUSINESSES } from "./store.mjs";
-import { searchPublicWeb } from "./webSearch.mjs";
+import { readPublicPage, searchPublicWeb } from "./webSearch.mjs";
 
 const MAX_TOOL_CHARS = 6000;
 
@@ -171,7 +171,7 @@ export const TOOL_DEFINITIONS = [
         type: "object",
         properties: {
           text: { type: "string", minLength: 3, maxLength: 500 },
-          kind: { type: "string", enum: ["preference", "priority", "decision", "business", "instruction"] },
+          kind: { type: "string", enum: ["preference", "priority", "decision", "business", "instruction", "correction"] },
         },
         required: ["text"],
         additionalProperties: false,
@@ -197,13 +197,28 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "search_web",
-      description: "Search public Wikipedia and DuckDuckGo instant answers. Use for facts outside the owner's records. Cite the source title. If sources is empty, say the search returned nothing. Does not contact anyone, send mail, or return a live market price.",
+      description: "Search the public web, then read up to two result pages. Use for facts outside the owner's records. Cite the page title. If sources is empty, say so. Does not contact anyone or return a live market price.",
       parameters: {
         type: "object",
         properties: {
           query: { type: "string", minLength: 2, maxLength: 160 },
         },
         required: ["query"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "read_page",
+      description: "Read one public http or https page and return a short excerpt. Use when a search result needs a closer look. Refuse private addresses. Do not invent text the page did not return.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", minLength: 8, maxLength: 400 },
+        },
+        required: ["url"],
         additionalProperties: false,
       },
     },
@@ -461,7 +476,7 @@ export async function executeTool(name, rawArgs, ctx) {
           id: randomUUID(),
           at: now.toISOString(),
           text,
-          kind: ["preference", "priority", "decision", "business", "instruction"].includes(args.kind) ? args.kind : "instruction",
+          kind: ["preference", "priority", "decision", "business", "instruction", "correction"].includes(args.kind) ? args.kind : "instruction",
         };
         state.memory.push(entry);
         if (state.memory.length > 80) state.memory.splice(0, state.memory.length - 80);
@@ -480,6 +495,10 @@ export async function executeTool(name, rawArgs, ctx) {
       case "search_web": {
         const found = await searchPublicWeb({ query: args.query, fetchImpl: ctx.fetchImpl });
         return clipJson(found);
+      }
+      case "read_page": {
+        const page = await readPublicPage({ url: args.url, fetchImpl: ctx.fetchImpl });
+        return clipJson(page);
       }
       case "get_trading_status": {
         if (typeof ctx.ops?.tradingDashboard !== "function") {

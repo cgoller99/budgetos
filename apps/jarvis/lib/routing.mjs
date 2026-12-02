@@ -8,12 +8,38 @@ const MODEL_ENV_KEYS = {
 
 const MODEL_ID = /^[a-z0-9][a-z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
-// Conversation default is openai/gpt-4o. These lists run only after that model fails. Mini stays the cheap fallback.
+// Identifiers were listed by the unauthenticated AI Gateway catalog on 1 Dec 2026.
+// Prices there, per million tokens: Sol $2/$10, Astra $8/$40, Sonnet 5.5 $2/$10, Luna $0.10/$0.50, GPT-4o $2.50/$10.
+export const MODEL_CATALOG = {
+  conversation: "openai/gpt-6.2-sol",
+  reasoning: "openai/gpt-6.2-astra",
+  analysis: "anthropic/claude-sonnet-5.5",
+  background: "openai/gpt-6-luna",
+  fallback: "openai/gpt-4o",
+  cheap: "openai/gpt-4o-mini",
+};
+
+const DEFAULT_BY_KIND = {
+  coding: MODEL_CATALOG.analysis,
+  research: MODEL_CATALOG.analysis,
+  business: MODEL_CATALOG.conversation,
+  routine: MODEL_CATALOG.conversation,
+};
+
+const NO_TEMPERATURE = new Set([
+  MODEL_CATALOG.conversation,
+  MODEL_CATALOG.reasoning,
+  MODEL_CATALOG.analysis,
+  "anthropic/claude-haiku-5.5",
+  "anthropic/claude-opus-5.5",
+]);
+
+// Used only after the selected model fails. GPT-4o stays in every chain.
 const FALLBACKS = {
-  coding: ["anthropic/claude-sonnet-4", "openai/gpt-4o-mini", "google/gemini-2.5-pro"],
-  research: ["google/gemini-2.5-pro", "openai/gpt-4o-mini", "anthropic/claude-sonnet-4"],
-  business: ["openai/gpt-4o", "openai/gpt-4o-mini", "google/gemini-2.5-pro"],
-  routine: ["openai/gpt-4o-mini", "google/gemini-2.5-pro", "anthropic/claude-sonnet-4"],
+  coding: [MODEL_CATALOG.conversation, MODEL_CATALOG.fallback, MODEL_CATALOG.cheap],
+  research: [MODEL_CATALOG.conversation, "google/gemini-3.8-flash", MODEL_CATALOG.fallback],
+  business: [MODEL_CATALOG.fallback, MODEL_CATALOG.cheap, "google/gemini-3.8-flash"],
+  routine: [MODEL_CATALOG.fallback, MODEL_CATALOG.background, MODEL_CATALOG.cheap],
 };
 
 export function classifyJarvisTask(message) {
@@ -31,7 +57,7 @@ export function isValidJarvisModel(model) {
 export function selectJarvisModel(kind, env = process.env) {
   if (!Object.hasOwn(MODEL_ENV_KEYS, kind)) throw new Error("Unsupported Jarvis task kind");
   const configured = env[MODEL_ENV_KEYS[kind]]?.trim();
-  const model = configured || env.JARVIS_CHAT_MODEL?.trim() || "openai/gpt-4o";
+  const model = configured || env.JARVIS_CHAT_MODEL?.trim() || DEFAULT_BY_KIND[kind];
   if (!isValidJarvisModel(model)) throw new Error("Invalid Jarvis model identifier");
   return { kind, model, configured: Boolean(configured) };
 }
@@ -43,6 +69,44 @@ export function modelChain(kind, env = process.env) {
     if (isValidJarvisModel(model) && !chain.includes(model)) chain.push(model);
   }
   return chain;
+}
+
+export function modelSupportsTemperature(model) {
+  return !NO_TEMPERATURE.has(model);
+}
+
+function uniqueModels(models) {
+  const chain = [];
+  for (const model of models) {
+    if (isValidJarvisModel(model) && !chain.includes(model)) chain.push(model);
+  }
+  return chain;
+}
+
+/** Pick a model chain from the task, the mode, and the remaining $5 ceiling. */
+export function routeJarvisTurn({ text = "", mode = "chat", env = {}, spentCents = 0, ceilingCents = 500 } = {}) {
+  const kind = classifyJarvisTask(text);
+  const configured = env[MODEL_ENV_KEYS[kind]]?.trim() || env.JARVIS_CHAT_MODEL?.trim();
+  if (configured) {
+    if (!isValidJarvisModel(configured)) throw new Error("Invalid Jarvis model identifier");
+    return { kind, role: "configured", models: uniqueModels([configured, ...(FALLBACKS[kind] ?? [])]) };
+  }
+  const tail = [MODEL_CATALOG.fallback, MODEL_CATALOG.background, MODEL_CATALOG.cheap];
+  if (mode === "task") {
+    return { kind, role: "background", models: uniqueModels([MODEL_CATALOG.background, ...tail]) };
+  }
+  const hard = /\b(decide|decision|trade-?off|architecture|critically|which option)\b/i.test(text);
+  const roomForReasoning = Number(spentCents) + 80 <= Number(ceilingCents);
+  if ((kind === "coding" || kind === "research") && mode !== "voice") {
+    return { kind, role: "analysis", models: uniqueModels([MODEL_CATALOG.analysis, MODEL_CATALOG.conversation, ...tail]) };
+  }
+  if (hard && mode !== "voice" && roomForReasoning) {
+    return { kind, role: "reasoning", models: uniqueModels([MODEL_CATALOG.reasoning, MODEL_CATALOG.conversation, ...tail]) };
+  }
+  if (hard && mode !== "voice") {
+    return { kind, role: "budget-held", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };
+  }
+  return { kind, role: "conversation", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };
 }
 
 export function spendCap(env = process.env) {

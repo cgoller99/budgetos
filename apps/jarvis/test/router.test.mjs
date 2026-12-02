@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { connectionFor, gatewayCredential, think } from "../lib/brain.mjs";
-import { classifyJarvisTask, estimateSpendCents, modelChain, selectJarvisModel, spendCap, spendCeiling } from "../lib/routing.mjs";
+import { classifyJarvisTask, estimateSpendCents, modelChain, routeJarvisTurn, selectJarvisModel, spendCap, spendCeiling } from "../lib/routing.mjs";
 
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
 
@@ -15,9 +15,17 @@ test("model routing selects providers and rejects an unauthorized spend cap", ()
   assert.equal(classifyJarvisTask("Research and compare sources"), "research");
   assert.equal(selectJarvisModel("coding", routed).model, "anthropic/claude-sonnet-4");
   assert.equal(modelChain("research", routed)[0], "google/gemini-2.5-pro");
-  assert.equal(selectJarvisModel("routine", {}).model, "openai/gpt-4o");
-  assert.equal(modelChain("routine", {})[0], "openai/gpt-4o");
+  assert.equal(selectJarvisModel("routine", {}).model, "openai/gpt-6.2-sol");
+  assert.equal(selectJarvisModel("coding", {}).model, "anthropic/claude-sonnet-5.5");
+  assert.equal(modelChain("routine", {})[0], "openai/gpt-6.2-sol");
+  assert.equal(modelChain("routine", {}).includes("openai/gpt-4o"), true);
   assert.equal(modelChain("routine", {}).includes("openai/gpt-4o-mini"), true);
+  const hard = routeJarvisTurn({ text: "Decide the architecture for the next release", spentCents: 0, ceilingCents: 500 });
+  assert.equal(hard.models[0], "openai/gpt-6.2-astra");
+  assert.equal(routeJarvisTurn({ text: "Decide the architecture", mode: "voice" }).models[0], "openai/gpt-6.2-sol");
+  assert.equal(routeJarvisTurn({ text: "Decide the architecture", spentCents: 450, ceilingCents: 500 }).role, "budget-held");
+  assert.equal(routeJarvisTurn({ text: "Compare sources on this market", mode: "chat" }).models[0], "anthropic/claude-sonnet-5.5");
+  assert.equal(routeJarvisTurn({ text: "Draft the weekly note", mode: "task" }).models[0], "openai/gpt-6-luna");
   assert.equal(modelChain("routine", {}).at(-1) !== "", true);
   assert.equal(spendCap({}).authorized, false);
   assert.equal(spendCap({ JARVIS_DAILY_REQUEST_CAP: "0" }).authorized, false);

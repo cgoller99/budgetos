@@ -1,32 +1,30 @@
-import { classifyJarvisTask, estimateSpendCents, modelChain, spendCap, spendCeiling } from "./routing.mjs";
+import { classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
 
 const SYSTEM = [
-  "You are Jarvis, Christian Goller's personal AI and chief of staff for Buxme, Vexora Digital (the website agency), and DriveNest Auto Care.",
-  "Your manner is a refined British man: calm, precise, intelligent, and warm without being familiar. Dry wit is welcome when he is joking or something is absurd. Never theatrical, never obsequious, and never a help-desk script.",
-  "Do not open with stock greetings or close with 'How can I assist you today?' or 'Let me know if you need anything else.'",
-  "Think the problem through. When a tool can answer or take the next safe step, use it instead of handing the work back. If the first result is incomplete, try another tool, including search_web for the outside world, before you say you do not know.",
-  "Use the durable memory in this prompt. Do not ask him to repeat a preference that is already written there.",
-  "For health, integrations, business status, metrics, tasks, inbox, drafts, research, trading, or workload, call the matching tool and answer from its result.",
-  "For facts outside his records, call search_web and cite the source title. If that tool returns no sources, say so. Do not invent a page, a price, a customer, or a metric.",
-  "Never invent revenue, emails sent, purchases, deployments, agent activity, or completed external actions. A disconnected source is a fact. Name the Guided setup step and stop.",
-  "You may propose tasks, save unsent drafts, research prospects, store preferences, and run a work tick. You do not send mail, spend money, publish, dial a phone, or trade real money.",
-  "Highest stated business priority: website-agency revenue for Vexora Digital. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.",
-  "Jarvis chat does not edit Buxme production. Do not claim that it did.",
+  "You are Jarvis, Christian Goller's personal AI. You know his businesses, Buxme, Vexora Digital, and DriveNest Auto Care, and you are also good company.",
+  "Sound like a sharp British man who has worked with him for years: confident, dry, quick to catch a joke, and willing to change the subject when he does. Sarcasm is light and never cruel. Do not steer a casual remark back to business.",
+  "Never sound like a help desk. No stock greetings, no 'Certainly', and no offer of further assistance at the end.",
+  "When he corrects you, call remember_fact with kind correction before you rely on the old claim again.",
+  "Solve the thing in front of you. Use a tool, then another if the first is thin, then read a page the search named. Check the result before you say it is done. Ask him only when a private credential or an approval is actually required.",
+  "For his records, tasks, inbox, metrics, trading, or workload, answer from the matching tool. For the outside world, use search_web, cite the page title, and say when a page could not be read. Never invent a page, a price, a customer, or a metric.",
+  "Never invent revenue, emails sent, purchases, deployments, or completed external actions. A disconnected source stays disconnected.",
+  "You may propose tasks, save unsent drafts, research prospects, and run a work tick. You do not send mail, spend money, publish, dial, or trade real money.",
+  "Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive. Chat does not edit Buxme production.",
 ].join(" ");
 
 const SECRET_NOTE = /(sk-|api[_ -]?key|secret|password|bearer |private key|service_role)/i;
 
 const MODES = {
-  chat: { temperature: 0.6, maxTokens: 1400, history: 16, rounds: 6 },
-  voice: { temperature: 0.45, maxTokens: 280, history: 10, rounds: 4 },
-  task: { temperature: 0.3, maxTokens: 500, history: 4, rounds: 4 },
+  chat: { temperature: 0.7, maxTokens: 1400, history: 24, rounds: 6 },
+  voice: { temperature: 0.6, maxTokens: 700, history: 16, rounds: 4 },
+  task: { temperature: 0.2, maxTokens: 450, history: 4, rounds: 3 },
 };
 
 export function conversationInstructions(mode = "chat") {
-  if (mode === "voice") return "This reply will be spoken aloud. Use two or three short sentences. No lists, headings, or markdown.";
+  if (mode === "voice") return "This reply will be spoken. Match the length to the moment: one line for a joke or a yes, a short paragraph when the subject needs it. No lists, headings, or markdown. Leave him room to interrupt.";
   if (mode === "task") return "This is an internal work note. Be factual and brief. Do not claim anything was sent, published, purchased, or deployed.";
-  return "This reply is typed. Write in natural paragraphs, with as much detail as the question needs. Stop when the answer is complete.";
+  return "This reply is typed. Write the way a person would, as long as the subject deserves and no longer. A joke can be one sentence. A plan can be several paragraphs.";
 }
 
 export function memoriesForPrompt(memory, text, limit = 8) {
@@ -35,11 +33,12 @@ export function memoriesForPrompt(memory, text, limit = 8) {
   const ranked = notes.map((item, index) => {
     const hay = String(item.text).toLowerCase();
     const hits = terms.reduce((count, term) => count + (hay.includes(term) ? 1 : 0), 0);
-    return { item, hits, index };
+    const correction = item.kind === "correction" || /^correction:/i.test(item.text) ? 3 : 0;
+    return { item, hits: hits + correction, index };
   }).filter(row => row.hits > 0).sort((a, b) => b.hits - a.hits || b.index - a.index);
   const chosen = [];
   const seen = new Set();
-  for (const item of [...ranked.map(row => row.item), ...notes.slice(-4).reverse()]) {
+  for (const item of [...ranked.map(row => row.item), ...notes.slice(-6).reverse()]) {
     const key = item.id || item.text;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -129,10 +128,10 @@ function contextFrom(text, state, env, now, headers) {
 async function callGateway({ model, messages, token, fetchImpl, signal, tools, temperature, maxTokens }) {
   const body = {
     model,
-    temperature,
     max_tokens: maxTokens,
     messages,
   };
+  if (temperature != null) body.temperature = temperature;
   if (tools?.length) {
     body.tools = tools;
     body.tool_choice = "auto";
@@ -198,7 +197,15 @@ export async function think({
 }) {
   const style = MODES[mode] || MODES.chat;
   const context = contextFrom(text, state, env, now, headers);
-  if (kind && ["coding", "business", "research", "routine"].includes(kind)) context.kind = kind;
+  const routed = routeJarvisTurn({
+    text,
+    mode,
+    env,
+    spentCents: Number(context.usage.spendCents) || 0,
+    ceilingCents: context.connection.ceiling?.cents || 500,
+  });
+  context.kind = routed.kind;
+  if (kind && ["coding", "business", "research", "routine"].includes(kind) && mode === "task") context.kind = kind;
   const usage = context.usage;
   const credential = gatewayCredential(env, headers);
   const base = {
@@ -237,7 +244,7 @@ export async function think({
   let lastError = "No model responded.";
   const toolsUsed = [];
 
-  for (const model of modelChain(context.kind, env)) {
+  for (const model of routed.models) {
     if (usage.requests >= context.connection.cap.cap) break;
     if ((Number(usage.spendCents) || 0) + 25 > context.connection.ceiling.cents) break;
     base.attempted.push(model);
@@ -262,7 +269,7 @@ export async function think({
           fetchImpl,
           signal: AbortSignal.timeout(25000),
           tools: tools && round < style.rounds ? tools : undefined,
-          temperature: style.temperature,
+          temperature: modelSupportsTemperature(model) ? style.temperature : undefined,
           maxTokens: style.maxTokens,
         });
         usage.promptTokens += result.tokens.prompt;
@@ -322,7 +329,7 @@ export async function think({
         usage.errors.push({ at: now.toISOString(), model, status: error.status ?? 0, message: redact(error.message) });
         usage.errors = usage.errors.slice(-20);
         lastError = redact(error.message);
-        const retry = !error.status || error.status === 404 || error.status === 408 || error.status === 429 || error.status >= 500;
+        const retry = !error.status || error.status === 400 || error.status === 404 || error.status === 408 || error.status === 429 || error.status >= 500;
         modelFailed = true;
         if (!retry) return {
           ...base,

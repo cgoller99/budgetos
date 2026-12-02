@@ -13,11 +13,15 @@
 
 ## Conversation brain (this branch)
 
-- Unset chat, research, business, and coding routes now start at `openai/gpt-4o`. `openai/gpt-4o-mini` remains the fallback after a failure, and the model for background notes that already pass `model: "notes"`.
-- Typed replies allow up to 1,400 tokens. Voice turns stay at 280 tokens and two or three spoken sentences. The speech voice is still `fable`.
-- Up to eight relevant memories are placed in every model turn. Keyword match plus the latest notes. No embedding service.
-- `search_web` reads Wikipedia and DuckDuckGo instant answers. It does not contact businesses. An empty result must be said plainly.
-- The $5 daily ceiling and the request cap are unchanged. A typed conversation spends the cap faster because the model and the reply are larger.
+Checked against the AI Gateway model list on the evening of 1 Dec 2026. This is not a finished intelligence overhaul, and no live answer was compared with ChatGPT from this environment.
+
+- Conversation defaults to `openai/gpt-6.2-sol` ($2 / $10 per million tokens). A hard decision uses `openai/gpt-6.2-astra` ($8 / $40) only when at least 80 cents of the daily ceiling remain. Research and coding start on `anthropic/claude-sonnet-5.5`. Background task notes use `openai/gpt-6-luna`. `openai/gpt-4o` is the fallback, then `openai/gpt-4o-mini`.
+- GPT-6.2 and Claude Sonnet 5.5 do not accept temperature. Those requests omit it.
+- Typed replies may run to 1,400 tokens. Spoken replies follow the subject instead of a fixed sentence count, up to 700 tokens. The speech voice is still `fable`.
+- Corrections are kept ahead of ordinary notes. The last 24 typed turns stay in context. No embedding service.
+- `search_web` reads Wikipedia, DuckDuckGo, and up to two public pages through a reader proxy. `read_page` refuses private addresses. Nothing is contacted.
+- Live speech-to-speech (`openai/gpt-realtime-mini`, semantic turn detection) is on the gateway and is not opened here. Its audio price is not metered inside the $5 ceiling yet, so the microphone path is the one that runs. That path waits through an unfinished phrase and stops playback when the owner talks over it.
+- The $5 ceiling and the request cap are unchanged. Astra is skipped when the ceiling is close.
 
 ## What is actually true
 

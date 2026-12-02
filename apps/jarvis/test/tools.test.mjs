@@ -30,6 +30,7 @@ test("tool definitions cover the operational agent surface", () => {
     "get_trading_status",
     "list_records",
     "propose_task",
+    "read_page",
     "recall_memory",
     "remember_fact",
     "research_customers",
