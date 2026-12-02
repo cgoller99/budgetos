@@ -15,7 +15,7 @@ const jarvis = createApp({
 
 const SHARE_PATH = /^\/jarvis\/share\/([A-Za-z0-9_-]{43})$/;
 /** Shell assets must load even when the session cookie is delayed in iOS WebView. */
-const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|silence\.wav|trading\.js|trading\.css)$/;
+const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|hologram\.mjs|silence\.wav|trading\.js|trading\.css)$/;
 /** HTML shell must load without admin auth so boot can show diagnostics instead of a blank redirect. */
 const PUBLIC_SHELL = /^\/jarvis\/?(index\.html|trading(?:\.html)?)?$/;
 const SOFT_SESSION = /^\/jarvis\/api\/(session|health)$/;

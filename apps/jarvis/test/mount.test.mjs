@@ -52,6 +52,7 @@ test("the mount keeps Jarvis under /jarvis and leaves the Buxme root alone", asy
   const route = await readFile(new URL("../../../app/jarvis/[[...path]]/route.ts", import.meta.url), "utf8");
   assert.match(route, /verifyJarvisAdmin/);
   assert.match(route, /PUBLIC_ASSET/);
+  assert.match(route, /hologram\\.mjs/);
   assert.match(route, /PUBLIC_SHELL/);
   assert.match(route, /SOFT_SESSION/);
   assert.match(route, /publicAsset:\s*true/);

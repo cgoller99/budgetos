@@ -17,6 +17,8 @@ export function createHologram(canvas) {
   let level = 0;
   let raf = 0;
   let t0 = performance.now();
+  let drawnW = 0;
+  let drawnH = 0;
   const nodes = Array.from({ length: 144 }, (_, i) => ({
     a: (i / 144) * Math.PI * 2,
     b: (((i * 47) % 144) / 144) * Math.PI - Math.PI / 2,
@@ -37,11 +39,17 @@ export function createHologram(canvas) {
       parent?.clientHeight || canvas.clientHeight || 640,
     );
     const size = Math.max(340, Math.min(avail * 1.02, 820));
-    canvas.width = Math.floor(size * dpr);
-    canvas.height = Math.floor(size * dpr);
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    canvas.style.width = `${size}px`;
-    canvas.style.height = `${size}px`;
+    const w = Math.floor(size * dpr);
+    const h = Math.floor(size * dpr);
+    if (canvas.width !== w || canvas.height !== h || drawnW !== w || drawnH !== h) {
+      canvas.width = w;
+      canvas.height = h;
+      drawnW = w;
+      drawnH = h;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.style.width = `${size}px`;
+      canvas.style.height = `${size}px`;
+    }
     return size;
   }
 
