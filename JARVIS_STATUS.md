@@ -1,6 +1,6 @@
 # JARVIS status
 
-`main` includes #197 through #202. JARVIS is not complete. This branch changes the conversation brain and is not on production until it is merged and deployed.
+Production (`https://buxme.co/jarvis`) includes #197 through #208. JARVIS is not complete.
 
 ## Merged on main
 
@@ -11,9 +11,13 @@
 - **#201** separate $1,000 US stock and ETF paper book
 - **#202** voice playback path, Memory tab, Testing diagnostics
 
-## Conversation brain (this branch)
+## Historical simulation
 
-Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices below match that catalog. This is not a finished intelligence overhaul. A live chat call from this machine, which has no gateway key and no Vercel login, returned HTTP 401. No GPT-6.2, Opus, or Claude reply was produced here. Production's ledger for 2 Dec 2026 shows one successful `openai/gpt-4o-mini` call and 2 cents of spend, so the deployed app can reach the gateway. This branch's Sol, Astra, and Opus routing is not what that call used.
+A walk-forward on public prices, separate from the two $1,000 paper books, finished at 9:02 PM ET on December 1, 2026. Five $2,000 books ended at $9,956.26, a loss of $43.74. A separate $10,000 autonomous book ended at $9,872.34, a loss of $127.66. Details are in `JARVIS_TRADING.md`. This is not forward paper trading and not live trading. No stronger model has taken a trading decision. The free tier refused `openai/gpt-6-luna`. Purchased AI Gateway credits are still required before that test can run.
+
+## Conversation brain
+
+Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices below match that catalog. Production can reach the gateway with OIDC. The recorded successful model is `openai/gpt-4o-mini`. Sol, Astra, Opus, and Luna stay blocked on the free tier until AI Gateway credits are purchased. The $3 and $30 ceilings stay in code.
 
 - Conversation defaults to `openai/gpt-6.2-sol` ($2 / $10 per million tokens). A hard decision uses `openai/gpt-6.2-astra` ($8 / $40) while today's spend is under the $1 target and the month is on that pace. After that, the decision stays on Sol. Research and coding start on `anthropic/claude-opus-5.5` ($4 / $20), then `anthropic/claude-sonnet-5.5`, and drop to Sonnet once the $1 target is passed. Routine background notes use `openai/gpt-6-luna`. `openai/gpt-4o` is the fallback, then `openai/gpt-4o-mini`.
 - GPT-6.2, Claude Opus 5.5, and Claude Sonnet 5.5 do not accept temperature. Those requests omit it.

@@ -9,6 +9,8 @@ import { compareStrategies, passiveBuyHold, runBacktest, walkForward, shouldDisa
 import { maybeMilestone, pushActivity } from "./state.mjs";
 import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./review.mjs";
 import { snapshot } from "./indicators.mjs";
+import { simulationDashboard } from "./simulationReport.mjs";
+import { prepareForwardUpdate, commitForward } from "./forward.mjs";
 
 function bookComparison(portfolio, snap, bars, label, symbol) {
   const bench = passiveBuyHold(bars, { startingCash: snap.startingCash || 1000, costModel: portfolio?.costModel || "crypto" });
@@ -174,6 +176,12 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
   const data = await fetchUniverse(fetchImpl, SYMBOLS);
   const agents = runAgentSuite(data.candles);
   const actions = [];
+  let forwardPrepared = null;
+  try {
+    forwardPrepared = await prepareForwardUpdate({ store, fetchImpl, now });
+  } catch {
+    forwardPrepared = null;
+  }
   let equityPack = null;
   let equityError = "";
   try {
@@ -289,6 +297,13 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
       }
     } catch (error) {
       pushActivity(current, `US equity book skipped: ${String(error.message || error).slice(0, 180)}. Crypto paper book continued.`, "warn");
+    }
+
+    try {
+      const forwarded = commitForward(current, forwardPrepared, now);
+      if (forwarded.length) actions.push(...forwarded.map(item => ({ type: "forward", action: item.type, symbol: item.symbol })));
+    } catch (error) {
+      pushActivity(current, `Forward paper check skipped: ${String(error.message || error).slice(0, 160)}.`, "warn");
     }
 
     current.tradeReview = reviewUnsuccessfulTrades(current.portfolio.closed || [], 12);
@@ -408,5 +423,23 @@ export function tradingDashboardModel(state) {
     lastDataAt: state.lastDataAt,
     lastBacktestAt: state.lastBacktestAt,
     aiSpendUsed: false,
+    simulation: simulationDashboard(),
+    simulationForward: state.simulationForward
+      ? {
+        realMoney: false,
+        startedAt: state.simulationForward.startedAt,
+        scoredThrough: state.simulationForward.scoredThrough,
+        lastAttemptDay: state.simulationForward.lastAttemptDay,
+        note: state.simulationForward.note,
+        books: (state.simulationForward.books || []).map(book => ({
+          id: book.id,
+          label: book.label,
+          cash: book.portfolio?.cash,
+          startingCash: book.portfolio?.startingCash,
+          open: book.portfolio?.positions?.length || 0,
+          closed: book.portfolio?.closed?.length || 0,
+        })),
+      }
+      : null,
   };
 }

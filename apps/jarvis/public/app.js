@@ -1718,6 +1718,39 @@ function moneyUsd(value) {
   if (value == null || Number.isNaN(Number(value))) return "—";
   return `$${Number(value).toFixed(2)}`;
 }
+function simulationBlock(report) {
+  if (!report?.books?.length) return null;
+  const cards = [...report.books, report.autonomous].filter(Boolean).map(book => {
+    const row = book.windows?.walk_forward;
+    if (!row) {
+      return el("article", {}, [
+        el("strong", {}, [book.label]),
+        el("p", { class: "muted" }, [book.error || "Not executed."]),
+      ]);
+    }
+    const tone = row.net > 0 ? "ok" : row.net < 0 ? "danger" : "muted";
+    const bench = row.benchmarkPrimary?.ok
+      ? `${row.benchmarkPrimary.symbol} buy-and-hold ${((row.benchmarkPrimary.returnPct || 0) * 100).toFixed(1)}%`
+      : "Primary benchmark unavailable";
+    return el("article", {}, [
+      el("strong", {}, [`${book.label} · simulated`]),
+      el("p", { class: tone }, [
+        `Start ${moneyUsd(row.starting)} → ${moneyUsd(row.ending)} · net ${moneyUsd(row.net)} · ${row.trades} trades · win ${((row.winRate || 0) * 100).toFixed(0)}%`,
+      ]),
+      el("p", { class: "muted" }, [
+        `${bench}. Excess ${row.excessReturn == null ? "—" : `${(row.excessReturn * 100).toFixed(1)}%`}. Max drawdown ${((row.maxDrawdown || 0) * 100).toFixed(1)}%. Costs ${moneyUsd(row.costs)}.`,
+      ]),
+    ]);
+  });
+  return el("section", {}, [
+    el("h3", {}, ["Historical $10,000 simulation"]),
+    el("p", { class: "muted" }, [
+      "Five separate $2,000 books plus one independent $10,000 allocation. Walk-forward on public prices. Not the live $1,000 paper books, and not a forecast.",
+    ]),
+    ...cards,
+  ]);
+}
+
 function renderTrading() {
   const data = state.trading;
   if (!data) {
@@ -1765,6 +1798,7 @@ function renderTrading() {
         ? `Auto-disabled: ${Object.values(data.equityStrategies).filter(item => item.enabled === false).map(item => item.id).join(", ")}`
         : "No equity strategy has been auto-disabled.",
     ]),
+    simulationBlock(data.simulation),
     el("div", { class: "row" }, [
       button("Run paper tick", async () => {
         try {

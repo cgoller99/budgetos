@@ -26,7 +26,41 @@ Isolated paper-trading research module. **No real-money execution. No Buxme cust
 
 Starter rule sets have **not** demonstrated a validated edge after costs on public history in prior probes (profit factors often below 1; sample often below 500 trades). Hitting 500 trades and PF > 1.5 is a **preliminary research gate**, not proof of future profitability. Strategies can auto-disable when evidence is poor.
 
-Nasdaq's public historical route, as probed from this environment, returns roughly the last two months of daily bars. That is shorter than the 60-bar indicator minimum and the 80-bar backtest minimum, so swing and long-term research is stored as "not enough history" until the window fills. It is not treated as a failed strategy, and older prices are not filled in. Day-trading research uses regular-session 5-minute bars accumulated from the same free chart, one session at a time. A single session is not evidence of an edge.
+The live paper tick still requests about 80 calendar days of Nasdaq history so the 15-minute pass stays small. A separate pull with `fromdate=2023-01-01` and `limit=1200` returned 981 sessions (January 3, 2023 through November 30, 2026) for the historical simulation. Those bars are not written into the $1,000 books, and prices that the feed does not return are not invented. Day-trading research still uses regular-session 5-minute bars accumulated one session at a time.
+
+## $10,000 historical simulation (not the $1,000 books)
+
+Run on December 1, 2026 from public Binance Vision daily bars and the Nasdaq history above. Each figure is an out-of-sample walk-forward: a strategy is eligible only when the prior 252 closed bars had at least 8 trades, a profit factor above 1, and a positive net. The next 126 bars are then scored. Training bars begin in 2023. Scored trades begin April 29, 2024 for crypto and January 4, 2024 for stocks and ETFs, and stop at the December 1, 2026 close. Position size is 0.5% of equity at risk, so most simulated cash stays idle. Buy-and-hold benchmarks invest 100%. Real money is off. The two $1,000 paper books were not reset.
+
+| Book | Start | End | Net | Trades | Win rate | Profit factor | Max drawdown | Costs | Benchmark |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| Major crypto | $2,000 | $1,930.41 | -$69.59 | 207 | 37.2% | 0.67 | 4.2% | $17.90 | BTC -5.7% |
+| Meme and altcoins | $2,000 | $2,009.35 | +$9.35 | 246 | 43.1% | 1.04 | 2.0% | $39.30 | Equal-weight -72.3% |
+| Individual stocks | $2,000 | $2,034.20 | +$34.20 | 324 | 57.4% | 1.26 | 0.6% | $2.64 | SPY +56.4% |
+| ETFs | $2,000 | $1,985.90 | -$14.10 | 304 | 53.9% | 0.93 | 1.5% | $9.44 | SPY +56.4% |
+| Mixed markets | $2,000 | $1,996.40 | -$3.60 | 1,081 | 49.3% | 0.98 | 0.9% | $14.73 | SPY +56.4% |
+| Five books combined | $10,000 | $9,956.26 | -$43.74 | 2,162 |  |  |  | $84.01 |  |
+| Autonomous allocation | $10,000 | $9,872.34 | -$127.66 | 1,081 | 49.3% | 0.89 | 3.2% | $103.19 | SPY +56.4% |
+
+The autonomous $10,000 is a separate experiment. It is not taken from the five books. JARVIS lost simulated money on both the combined books and the autonomous book. The stock book made $34.20. The meme book made $9.35 after an extra 50 basis-point liquidity charge, while a fully invested basket of DOGE, SHIB, PEPE, and BONK fell about 72%. That gap is mostly idle cash, not a claim that the rules predicted the crash. Sharpe was negative on the major-crypto book (-0.94) and on the autonomous book (-0.47). It was 0.71 on the stock book. Shorter windows and the 4-hour holdouts are in `apps/jarvis/lib/trading/simulation-results.json`. Several of those windows also lost money. The last 30 daily bars of the major-crypto book had no accepted signal, so that slice ended where it started.
+
+Simulated shorts are included in the nets above (major crypto shorts -$7.94, autonomous shorts -$34.64). They post cash collateral and a borrow charge. They are not sent to an exchange. Foreign exchange, commodities, metals, bonds, REITs, and international stocks were not simulated: no free multi-year history came back. Forward paper trading is armed at these ending balances and does not place an order until a completed daily bar is newer than the test.
+
+## December 2 rerun and confirmation review
+
+The December 1 losses above are preserved in `simulation-results.json` under `preserved`. They were not replaced. A rerun of the same rules on December 2, 2026, with one newer completed session, lost $42.66 across the five books and $125.66 on the autonomous book. That is the same result plus the new bar, not evidence that a stronger model trades better.
+
+A second rule was fixed before that rerun. Inside each training window, the strategy is chosen on the earlier bars only. It is rejected when the last 63 training bars, after a 5-bar gap, already contain at least 3 trades and a negative net. The test window is not used for that decision. That review lost more: five books -$76.20, autonomous book -$208.24. It is a failed follow-up, and it stays in the file.
+
+No AI Gateway credential was available, so no frontier model was called. AI operating cost for this test is $0. The bulk of the scoring is deterministic. On December 2 the forward check found no daily bar newer than the December 1 test, so it recorded zero paper orders. Real money stayed off.
+
+## December 2 alternative rules
+
+A later pass scored six pre-registered reviews on the same daily bars and the same costs: the existing baseline, long-only, a training cost filter, a training regime filter, 0.25% risk, and 1% risk. Each review also has an adaptive book that weights names by that fold's training profit factor and caps each name at 25%. The untouched test window does not set the choice. All six reviews are stored in `simulation-ai-compare.json`. The earlier results file was not overwritten.
+
+The four-book baseline in that file lost $38.28. Long-only lost $29.00. The regime filter lost $37.33. The cost filter lost $58.01. Quarter size lost $19.08. Double size lost $70.96. Quarter size loses less because the edge is negative, not because a new strategy was found. Major-crypto losses remain after shorts are removed. Stocks and ETFs match the December 2 baseline trade counts. A 15-minute holdout on Bitcoin, Ether, and Solana stayed in cash. GDELT returned HTTP 429. SEC EDGAR answered and was not used to trade.
+
+This environment still has no AI Gateway credential, and the production free tier refused `openai/gpt-6-luna` on December 2. No model reply was invented. AI cost for this pass is $0. Adding AI Gateway credit is an owner action. Paper trading stayed on.
 
 ## Security / isolation
 

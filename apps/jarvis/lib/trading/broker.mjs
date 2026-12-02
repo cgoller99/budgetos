@@ -77,6 +77,7 @@ export function openLong(portfolio, {
   reason,
   at,
   barTime,
+  riskFraction,
 } = {}) {
   const halt = riskHalt(portfolio, at ? new Date(at) : new Date());
   if (halt.halt) return { ok: false, error: halt.reason };
@@ -84,7 +85,7 @@ export function openLong(portfolio, {
   if ((portfolio.positions || []).some(pos => pos.symbol === symbol)) {
     return { ok: false, error: `Already holding ${symbol}.` };
   }
-  const sized = sizeLong({ portfolio, price: mid, stopDistance });
+  const sized = sizeLong({ portfolio, price: mid, stopDistance, riskFraction });
   if (!(sized.qty > 0)) return { ok: false, error: sized.reason || "No size." };
   const model = costModel(portfolio);
   const px = buyPrice(mid, model);

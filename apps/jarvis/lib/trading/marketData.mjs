@@ -64,6 +64,8 @@ export async function fetchKlines({
       const rows = await response.json();
       const candles = normalizeKlines(rows, symbol, host.includes("vision") ? "binance_vision" : "binance_public");
       if (candles.length) return candles;
+      // A real empty page is the end of listed history. Do not fail over to a blocked host.
+      if (Array.isArray(rows) && rows.length === 0) return [];
       lastError = `Market data empty for ${symbol}.`;
     } catch (error) {
       lastError = String(error.message || error).slice(0, 200);
