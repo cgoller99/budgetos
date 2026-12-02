@@ -1,6 +1,6 @@
 # Jarvis Trading Intelligence (paper)
 
-Isolated paper-trading research module. **No real-money execution. No Buxme customer/banking access. Does not spend the AI ceiling.**
+Isolated paper-trading research module. **No real-money execution. No Buxme customer/banking access.** The paper tick does not call a model. The production study below can spend only inside the $3 daily and $30 monthly ceilings.
 
 ## What works now
 
@@ -61,6 +61,10 @@ A later pass scored six pre-registered reviews on the same daily bars and the sa
 The four-book baseline in that file lost $38.28. Long-only lost $29.00. The regime filter lost $37.33. The cost filter lost $58.01. Quarter size lost $19.08. Double size lost $70.96. Quarter size loses less because the edge is negative, not because a new strategy was found. Major-crypto losses remain after shorts are removed. Stocks and ETFs match the December 2 baseline trade counts. A 15-minute holdout on Bitcoin, Ether, and Solana stayed in cash. GDELT returned HTTP 429. SEC EDGAR answered and was not used to trade.
 
 This environment still has no AI Gateway credential, and the production free tier refused `openai/gpt-6-luna` on December 2. No model reply was invented. AI cost for this pass is $0. Adding AI Gateway credit is an owner action. Paper trading stayed on.
+
+## Production model study
+
+`apps/jarvis/scripts/run-ai-live.mjs` runs only on the production build of the `budgetos` Vercel project, where the gateway login exists. Other projects, preview builds, and local builds skip it. One build claims a lock in `jarvis_state`. It calls `openai/gpt-6-luna`, `openai/gpt-4o-mini`, and the stronger catalog models only while the next call still fits under a $2 run cap and the $3 and $30 ceilings. Choices for the 2025 test are made from bars through June 30, 2024. A separate choice for the three-year test is made only from bars before 2024. The test prices are not in the prompt. Replies, token counts, costs, and paper results are written to `settings.aiPaperStudy`. A failure exits 0 so the site build continues. No order is placed. Automatic credit reloading is not changed.
 
 ## Security / isolation
 
