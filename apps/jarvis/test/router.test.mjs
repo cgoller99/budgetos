@@ -15,6 +15,9 @@ test("model routing selects providers and rejects an unauthorized spend cap", ()
   assert.equal(classifyJarvisTask("Research and compare sources"), "research");
   assert.equal(selectJarvisModel("coding", routed).model, "anthropic/claude-sonnet-4");
   assert.equal(modelChain("research", routed)[0], "google/gemini-2.5-pro");
+  assert.equal(selectJarvisModel("routine", {}).model, "openai/gpt-4o");
+  assert.equal(modelChain("routine", {})[0], "openai/gpt-4o");
+  assert.equal(modelChain("routine", {}).includes("openai/gpt-4o-mini"), true);
   assert.equal(modelChain("routine", {}).at(-1) !== "", true);
   assert.equal(spendCap({}).authorized, false);
   assert.equal(spendCap({ JARVIS_DAILY_REQUEST_CAP: "0" }).authorized, false);

@@ -33,6 +33,7 @@ test("tool definitions cover the operational agent surface", () => {
     "recall_memory",
     "remember_fact",
     "research_customers",
+    "search_web",
     "review_inbox",
     "review_task",
     "run_work_tick",

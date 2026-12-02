@@ -363,7 +363,7 @@ export function createApp(options = {}) {
     });
   }
 
-  async function converse(state, text) {
+  async function converse(state, text, { voice = false } = {}) {
     const clean = String(text ?? "").trim();
     if (!clean || clean.length > 2000) throw Object.assign(new Error("Message must be 1 to 2000 characters."), { status: 400 });
     state.messages.push({ id: randomUUID(), role: "user", content: clean, at: new Date(nowFn()).toISOString() });
@@ -392,6 +392,7 @@ export function createApp(options = {}) {
         fetchImpl,
         now: new Date(nowFn()),
         headers: requestHeaders,
+        mode: voice ? "voice" : "chat",
         toolCtx: {
           state,
           env,
@@ -699,7 +700,7 @@ export function createApp(options = {}) {
         }
         const day = dayKey(new Date(nowFn()));
         const working = await store.read(day);
-        await converse(working, text);
+        await converse(working, text, { voice: path === "/api/voice/turn" });
         const result = await store.update(day, current => {
           for (const key of [
             "messages", "tasks", "leads", "drafts", "logs", "usage", "settings", "vault",
@@ -811,7 +812,7 @@ export function createApp(options = {}) {
               voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
               input: transcript,
               speed,
-              instructions: "A composed, confident British male AI operations assistant. Warm low baritone, refined English accent, measured pace, crisp articulation. Natural conversational delivery. Do not imitate a specific actor or character.",
+              instructions: "You are Jarvis, Christian's chief of staff. A composed British male voice: warm low baritone, refined English accent, measured pace, crisp articulation. Dry when the moment allows, never theatrical, and never an imitation of a specific actor.",
               response_format: "mp3",
             }),
             signal: AbortSignal.timeout(20000),

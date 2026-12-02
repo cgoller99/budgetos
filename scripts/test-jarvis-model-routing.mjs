@@ -17,5 +17,6 @@ for (const [prompt, kind, model] of [
   assert.deepEqual(selectJarvisModel(kind, env), { kind, model, configured: true });
 }
 assert.equal(selectJarvisModel("routine", { JARVIS_CHAT_MODEL: "openai/gpt-4o-mini" }).configured, false);
+assert.equal(selectJarvisModel("routine", {}).model, "openai/gpt-4o");
 assert.throws(() => selectJarvisModel("coding", { JARVIS_CODING_MODEL: "invalid model" }), /Invalid Jarvis model/);
 console.log("Jarvis model routing passed: Anthropic, OpenAI, Gemini selection; fallback and invalid-ID rejection.");

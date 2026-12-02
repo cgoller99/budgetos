@@ -8,6 +8,7 @@ const MODEL_ENV_KEYS = {
 
 const MODEL_ID = /^[a-z0-9][a-z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
+// Conversation default is openai/gpt-4o. These lists run only after that model fails. Mini stays the cheap fallback.
 const FALLBACKS = {
   coding: ["anthropic/claude-sonnet-4", "openai/gpt-4o-mini", "google/gemini-2.5-pro"],
   research: ["google/gemini-2.5-pro", "openai/gpt-4o-mini", "anthropic/claude-sonnet-4"],
@@ -30,7 +31,7 @@ export function isValidJarvisModel(model) {
 export function selectJarvisModel(kind, env = process.env) {
   if (!Object.hasOwn(MODEL_ENV_KEYS, kind)) throw new Error("Unsupported Jarvis task kind");
   const configured = env[MODEL_ENV_KEYS[kind]]?.trim();
-  const model = configured || env.JARVIS_CHAT_MODEL?.trim() || "openai/gpt-4o-mini";
+  const model = configured || env.JARVIS_CHAT_MODEL?.trim() || "openai/gpt-4o";
   if (!isValidJarvisModel(model)) throw new Error("Invalid Jarvis model identifier");
   return { kind, model, configured: Boolean(configured) };
 }

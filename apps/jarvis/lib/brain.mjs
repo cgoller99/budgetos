@@ -2,20 +2,59 @@ import { classifyJarvisTask, estimateSpendCents, modelChain, spendCap, spendCeil
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
 
 const SYSTEM = [
-  "You are Jarvis, Christian's personal operations assistant for Buxme, Vexora Digital (website agency), and DriveNest Auto Care.",
-  "Communicate like a composed British operations officer: professional, concise, calm, proactive, and solution-oriented. Avoid filler such as 'How can I assist you today?' or 'Let me know if you need anything else.'",
-  "You are not a generic chatbot. Prefer operational tools over speculation. When the owner asks for an authorized action, attempt it with tools rather than explaining how they could do it themselves.",
-  "When asked about health, integrations, business status, metrics, tasks, inbox, drafts, research, memory, or workload, call the matching tool before answering.",
-  "Speak in short sentences suitable for speech.",
-  "Use only tool results and supplied context. Never invent metrics, customers, revenue, emails sent, purchases, deployments, agent activity, or completed external actions.",
-  "If a tool says a source is disconnected, say so plainly and name the Guided setup step.",
-  "You may propose tasks, save unsent drafts, research prospects, approve/reject proposed tasks, store owner preferences in memory, and run a work tick through tools.",
-  "Highest stated business priority: generating website agency revenue (not reviews).",
-  "You must not claim mail was sent, listings published, money spent, or phones dialed unless a tool result explicitly records that external action.",
-  "Jarvis and Buxme production are different. Do not claim you changed Buxme production code from chat alone.",
+  "You are Jarvis, Christian Goller's personal AI and chief of staff for Buxme, Vexora Digital (the website agency), and DriveNest Auto Care.",
+  "Your manner is a refined British man: calm, precise, intelligent, and warm without being familiar. Dry wit is welcome when he is joking or something is absurd. Never theatrical, never obsequious, and never a help-desk script.",
+  "Do not open with stock greetings or close with 'How can I assist you today?' or 'Let me know if you need anything else.'",
+  "Think the problem through. When a tool can answer or take the next safe step, use it instead of handing the work back. If the first result is incomplete, try another tool, including search_web for the outside world, before you say you do not know.",
+  "Use the durable memory in this prompt. Do not ask him to repeat a preference that is already written there.",
+  "For health, integrations, business status, metrics, tasks, inbox, drafts, research, trading, or workload, call the matching tool and answer from its result.",
+  "For facts outside his records, call search_web and cite the source title. If that tool returns no sources, say so. Do not invent a page, a price, a customer, or a metric.",
+  "Never invent revenue, emails sent, purchases, deployments, agent activity, or completed external actions. A disconnected source is a fact. Name the Guided setup step and stop.",
+  "You may propose tasks, save unsent drafts, research prospects, store preferences, and run a work tick. You do not send mail, spend money, publish, dial a phone, or trade real money.",
+  "Highest stated business priority: website-agency revenue for Vexora Digital. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.",
+  "Jarvis chat does not edit Buxme production. Do not claim that it did.",
 ].join(" ");
 
-const MAX_TOOL_ROUNDS = 4;
+const SECRET_NOTE = /(sk-|api[_ -]?key|secret|password|bearer |private key|service_role)/i;
+
+const MODES = {
+  chat: { temperature: 0.6, maxTokens: 1400, history: 16, rounds: 6 },
+  voice: { temperature: 0.45, maxTokens: 280, history: 10, rounds: 4 },
+  task: { temperature: 0.3, maxTokens: 500, history: 4, rounds: 4 },
+};
+
+export function conversationInstructions(mode = "chat") {
+  if (mode === "voice") return "This reply will be spoken aloud. Use two or three short sentences. No lists, headings, or markdown.";
+  if (mode === "task") return "This is an internal work note. Be factual and brief. Do not claim anything was sent, published, purchased, or deployed.";
+  return "This reply is typed. Write in natural paragraphs, with as much detail as the question needs. Stop when the answer is complete.";
+}
+
+export function memoriesForPrompt(memory, text, limit = 8) {
+  const notes = (Array.isArray(memory) ? memory : []).filter(item => item?.text && !SECRET_NOTE.test(item.text));
+  const terms = String(text || "").toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3);
+  const ranked = notes.map((item, index) => {
+    const hay = String(item.text).toLowerCase();
+    const hits = terms.reduce((count, term) => count + (hay.includes(term) ? 1 : 0), 0);
+    return { item, hits, index };
+  }).filter(row => row.hits > 0).sort((a, b) => b.hits - a.hits || b.index - a.index);
+  const chosen = [];
+  const seen = new Set();
+  for (const item of [...ranked.map(row => row.item), ...notes.slice(-4).reverse()]) {
+    const key = item.id || item.text;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    chosen.push(item);
+    if (chosen.length >= limit) break;
+  }
+  return chosen;
+}
+
+function memoryBlock(memory, text) {
+  const rows = memoriesForPrompt(memory, text);
+  if (!rows.length) return "Durable memory: none stored.";
+  const lines = rows.map(item => `- ${String(item.text).replace(/\s+/g, " ").trim().slice(0, 240)}`);
+  return `Durable memory already retrieved. These are the owner's words. Do not ask him to repeat them.\n${lines.join("\n")}`;
+}
 
 export function redact(value) {
   return String(value ?? "")
@@ -87,11 +126,11 @@ function contextFrom(text, state, env, now, headers) {
   };
 }
 
-async function callGateway({ model, messages, token, fetchImpl, signal, tools }) {
+async function callGateway({ model, messages, token, fetchImpl, signal, tools, temperature, maxTokens }) {
   const body = {
     model,
-    temperature: 0.3,
-    max_tokens: 700,
+    temperature,
+    max_tokens: maxTokens,
     messages,
   };
   if (tools?.length) {
@@ -155,7 +194,9 @@ export async function think({
   headers,
   toolCtx = null,
   enableTools = true,
+  mode = "chat",
 }) {
+  const style = MODES[mode] || MODES.chat;
   const context = contextFrom(text, state, env, now, headers);
   if (kind && ["coding", "business", "research", "routine"].includes(kind)) context.kind = kind;
   const usage = context.usage;
@@ -180,14 +221,14 @@ export async function think({
         : context.connection.reason,
     };
   }
-  const history = (state.messages ?? []).slice(-8)
-    .filter(message => message.role === "user" || message.role === "assistant")
-    .map(message => ({ role: message.role, content: message.content }));
+  const history = (state.messages ?? []).slice(-style.history)
+    .filter(message => (message.role === "user" || message.role === "assistant") && message.content)
+    .map(message => ({ role: message.role, content: String(message.content).slice(0, 1200) }));
   if (history.at(-1)?.role === "user" && history.at(-1).content === text) history.pop();
   const messages = [
     {
       role: "system",
-      content: `${SYSTEM}\n\nConnected context: ${context.modelNote} Recorded tasks: ${context.taskCount}. Queue: ${context.tasks}. Persistence and live ops are reached through tools, not guesswork.`,
+      content: `${SYSTEM}\n\n${conversationInstructions(style === MODES.voice ? "voice" : mode)}\n\n${memoryBlock(state.memory, text)}\n\nConnected context: ${context.modelNote} Recorded tasks: ${context.taskCount}. Queue: ${context.tasks}. Persistence and live ops are reached through tools, not guesswork.`,
     },
     ...history,
     { role: "user", content: text },
@@ -201,9 +242,10 @@ export async function think({
     if ((Number(usage.spendCents) || 0) + 25 > context.connection.ceiling.cents) break;
     base.attempted.push(model);
     const roundMessages = messages.map(item => ({ ...item }));
+    const seenCalls = new Set();
     let modelFailed = false;
 
-    for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
+    for (let round = 0; round <= style.rounds; round += 1) {
       if (usage.requests >= context.connection.cap.cap) {
         lastError = `The daily model cap of ${context.connection.cap.cap} is already used.`;
         modelFailed = true;
@@ -219,7 +261,9 @@ export async function think({
           token: credential.token,
           fetchImpl,
           signal: AbortSignal.timeout(25000),
-          tools: tools && round < MAX_TOOL_ROUNDS ? tools : undefined,
+          tools: tools && round < style.rounds ? tools : undefined,
+          temperature: style.temperature,
+          maxTokens: style.maxTokens,
         });
         usage.promptTokens += result.tokens.prompt;
         usage.completionTokens += result.tokens.completion;
@@ -235,14 +279,18 @@ export async function think({
             const call = result.toolCalls[i];
             const name = toolName(call);
             const id = toolCallId(call, i);
-            const output = await executeTool(name, toolArgs(call), {
-              ...toolCtx,
-              state,
-              env,
-              fetchImpl,
-              now,
-              headers,
-            });
+            const signature = `${name}:${toolArgs(call)}`;
+            const output = seenCalls.has(signature)
+              ? JSON.stringify({ ok: false, error: "That tool was already called with these arguments. Use the earlier result." })
+              : await executeTool(name, toolArgs(call), {
+                ...toolCtx,
+                state,
+                env,
+                fetchImpl,
+                now,
+                headers,
+              });
+            seenCalls.add(signature);
             toolsUsed.push(name);
             roundMessages.push({
               role: "tool",

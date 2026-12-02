@@ -1,18 +1,23 @@
 # JARVIS status
 
-Production (`https://buxme.co/jarvis`) includes #197 through #200. As of 8:34 PM ET on Dec 1, 2026, `https://buxme.co/jarvis/hologram.mjs` returns JavaScript. JARVIS is not complete.
+`main` includes #197 through #202. JARVIS is not complete. This branch changes the conversation brain and is not on production until it is merged and deployed.
 
-## Merged
+## Merged on main
 
 - **#197** tool agent and load path
 - **#198** paper-only crypto Trading Intelligence
 - **#199** command center, hologram, British voice default, memory tools
 - **#200** public hologram module so the command center can boot
+- **#201** separate $1,000 US stock and ETF paper book
+- **#202** voice playback path, Memory tab, Testing diagnostics
 
-## Open and in progress
+## Conversation brain (this branch)
 
-- **#201** separate $1,000 US stock and ETF paper book (Nasdaq public data, session rules, dividends, splits, benchmarks). Not merged. Do not start a second copy of that work.
-- Voice playback fix, Memory tab, and Testing diagnostics are the next branch. Neural audio still requires the production AI Gateway. This environment has no gateway credential, so production speech was not played here.
+- Unset chat, research, business, and coding routes now start at `openai/gpt-4o`. `openai/gpt-4o-mini` remains the fallback after a failure, and the model for background notes that already pass `model: "notes"`.
+- Typed replies allow up to 1,400 tokens. Voice turns stay at 280 tokens and two or three spoken sentences. The speech voice is still `fable`.
+- Up to eight relevant memories are placed in every model turn. Keyword match plus the latest notes. No embedding service.
+- `search_web` reads Wikipedia and DuckDuckGo instant answers. It does not contact businesses. An empty result must be said plainly.
+- The $5 daily ceiling and the request cap are unchanged. A typed conversation spends the cap faster because the model and the reply are larger.
 
 ## What is actually true
 

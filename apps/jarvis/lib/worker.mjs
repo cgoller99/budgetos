@@ -164,6 +164,7 @@ export async function produceTaskResult(task, ctx) {
       now,
       kind: task.kind,
       headers: ctx.headers,
+      mode: "task",
     });
     if (thought.provider !== "gateway") {
       const error = new Error(thought.error || "The model did not answer.");
