@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, publicHttpUrl, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "../lib/discover.mjs";
+import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, prepareUnsentOffers, publicHttpUrl, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "../lib/discover.mjs";
+import { advanceAutonomy } from "../lib/planner.mjs";
 import { createTask, reviewTask } from "../lib/worker.mjs";
 const now = new Date("2026-11-25T15:00:00Z");
 const day = "2026-11-25";
@@ -219,4 +220,27 @@ test("a later city timeout keeps the businesses already found", async () => {
   assert.equal(held.leads[0].stage, "checked");
   assert.equal(held.drafts.length, 0);
   assert.match(held.leads[0].evidence, /not a website problem/);
+});
+
+test("saved prospects become separate unsent offers and listing search pauses at the daily target", () => {
+  const state = {
+    leads: [
+      { id: "a", business: "website-agency", source: "openstreetmap", name: "Gap Dental", stage: "discovered", industry: "dental", evidence: "No website matched Gap Dental.", sourceUrl: "https://www.openstreetmap.org/node/1", contacted: false },
+      { id: "b", business: "website-agency", source: "openstreetmap", name: "Second Dental", stage: "discovered", industry: "dental", evidence: "The page says it is unfinished or for sale.", sourceUrl: "https://www.openstreetmap.org/node/2", contacted: false },
+      { id: "c", business: "website-agency", source: "openstreetmap", name: "Atlanta Auto Diesel", stage: "discovered", industry: "automotive", evidence: "No website matched.", sourceUrl: "https://www.openstreetmap.org/node/3", contacted: false },
+      { id: "d", business: "website-agency", source: "openstreetmap", name: "Has A Site", stage: "checked", industry: "dental", evidence: "The page matches the name and address.", contacted: false },
+    ],
+    drafts: [],
+    tasks: [],
+    settings: { sources: { research: { day: "2026-12-02", examined: 1082 } } },
+  };
+  const names = prepareUnsentOffers(state, new Date("2026-12-02T21:00:00Z"), 3);
+  assert.deepEqual(names, ["Gap Dental", "Second Dental"]);
+  assert.equal(state.drafts.length, 2);
+  assert.equal(state.drafts.every(draft => draft.status === "draft" && draft.externalAction === "not_performed" && /Nothing was sent/.test(draft.body)), true);
+  assert.equal(prepareUnsentOffers(state, new Date("2026-12-02T21:00:00Z"), 3).length, 0);
+  const plan = advanceAutonomy(state, { now: new Date("2026-12-02T22:30:00Z"), ready: {} });
+  assert.equal(state.tasks.some(task => /Continue United States research/.test(task.title)), false);
+  assert.equal(state.tasks.some(task => task.title === "Qualify saved prospects into unsent offers"), true);
+  assert.equal(plan.created.length >= 1, true);
 });
