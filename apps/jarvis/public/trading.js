@@ -259,27 +259,86 @@ function render() {
   requestAnimationFrame(() => {
     drawCandles(document.getElementById("candles"), bars);
     drawEquity(document.getElementById("equity"), data?.equityCurve || []);
+    const simCurve = document.getElementById("sim-equity");
+    const refinedCurve = document.getElementById("sim-equity-refined");
+    if (simCurve) drawEquity(simCurve, data?.simulation?.autonomous?.windows?.walk_forward?.equityCurve || []);
+    if (refinedCurve) drawEquity(refinedCurve, data?.simulation?.refined?.autonomous?.windows?.walk_forward?.equityCurve || []);
   });
 }
 
+function signedMoney(value) {
+  if (!Number.isFinite(value)) return "—";
+  return value >= 0 ? `+${money(value)}` : money(value);
+}
+
+function windowLine(row) {
+  if (!row) return "not scored";
+  const sharpe = row.sharpe == null ? "Sharpe withheld" : `Sharpe ${row.sharpe.toFixed(2)}`;
+  return `${money(row.starting)} → ${money(row.ending)} (${signedMoney(row.net)}, ${pct(row.returnPct)}). ${row.trades} trades, win ${pct(row.winRate)}, profit factor ${row.profitFactor == null ? "—" : row.profitFactor.toFixed(2)}, max drawdown ${pct(row.maxDrawdown)}, ${sharpe}. Long ${signedMoney(row.longNet)}, short ${signedMoney(row.shortNet)}. Costs ${money(row.costs)}.`;
+}
+
 function simulationBlock(report) {
-  if (!report?.books?.length) return null;
-  const rows = [...report.books, report.autonomous].filter(Boolean).map(book => {
+  if (!report?.books?.length && !report?.preserved) return null;
+  const rows = [...(report.books || []), report.autonomous].filter(Boolean).map(book => {
     const row = book.windows?.walk_forward;
-    if (!row) return [book.label, "not run", book.error || "—", "—", "—"];
-    const net = row.net >= 0 ? `+${money(row.net)}` : money(row.net);
+    if (!row) return [book.label, "not run", book.error || "—", "—", "—", "—"];
     return [
       book.label,
       `${money(row.starting)} → ${money(row.ending)}`,
-      net,
+      signedMoney(row.net),
       String(row.trades),
+      row.winRate == null ? "—" : pct(row.winRate),
       row.benchmarkPrimary?.ok ? `${row.benchmarkPrimary.symbol} ${pct(row.benchmarkPrimary.returnPct)}` : "—",
     ];
   });
+  const detail = [...(report.books || []), report.autonomous].filter(book => book?.windows?.walk_forward).map(book => {
+    const row = book.windows.walk_forward;
+    const best = row.bestTrade ? `${row.bestTrade.symbol} ${row.bestTrade.side} ${signedMoney(row.bestTrade.pnl)}` : signedMoney(row.best);
+    const worst = row.worstTrade ? `${row.worstTrade.symbol} ${row.worstTrade.side} ${signedMoney(row.worstTrade.pnl)}` : signedMoney(row.worst);
+    const strategies = `Best strategy ${row.bestStrategy ? `${row.bestStrategy.id} ${signedMoney(row.bestStrategy.pnl)}` : "—"}. Worst strategy ${row.worstStrategy ? `${row.worstStrategy.id} ${signedMoney(row.worstStrategy.pnl)}` : "—"}.`;
+    return el("p", {}, [`${book.label}. ${windowLine(row)} Best trade ${best}. Worst trade ${worst}. ${strategies}`]);
+  });
+  const decisions = (report.books || []).flatMap(book => (book.symbols || []).slice(0, 4).map(symbol => {
+    const kind = symbol.lastKind || "cash";
+    const why = kind === "cash"
+      ? "the training window did not clear profit factor, net, and trade-count gates, so the test window stayed in cash"
+      : `the training window selected ${symbol.lastStrategy} (${kind}) before the test window opened`;
+    return el("li", {}, [`${book.label} / ${symbol.symbol}: ${why}.`]);
+  }));
+  const trades = (report.books || []).flatMap(book => (book.windows?.walk_forward?.recentTrades || []).slice(-3).map(trade => [
+    book.label,
+    trade.symbol,
+    trade.side || "long",
+    trade.strategyId || "—",
+    signedMoney(trade.pnl),
+    trade.reason || "—",
+  ]));
+  const comparison = report.comparison;
+  const refinedRows = [...(report.refined?.books || []), report.refined?.autonomous].filter(Boolean).map(book => {
+    const row = book.windows?.walk_forward;
+    return [book.label, row ? signedMoney(row.net) : "—", row ? String(row.trades) : "—", row ? pct(row.returnPct) : "—"];
+  });
   return el("section", { class: "panel" }, [
     el("h2", {}, ["Historical simulation"]),
-    el("p", { class: "muted" }, ["Simulated walk-forward. Separate from the two $1,000 paper books. Green and red apply in the command center; amounts here are the tested results."]),
-    table(["Book", "Start → end", "Net", "Trades", "Benchmark"], rows, "No simulation stored."),
+    el("p", { class: "muted" }, ["Paper only. Separate from the two $1,000 books. The previous losses stay in the comparison. Fees, spread, slippage, and short borrow are already inside the net."]),
+    comparison ? el("p", {}, [
+      `Previous five books ${signedMoney(comparison.preservedFiveNet)}. Previous autonomous ${signedMoney(comparison.preservedAutonomousNet)}. This rerun, same rules: five books ${signedMoney(comparison.baselineFiveNet)}, autonomous ${signedMoney(comparison.baselineAutonomousNet)}. Confirmation review: five books ${signedMoney(comparison.refinedFiveNet)}, autonomous ${signedMoney(comparison.refinedAutonomousNet)}. AI cost ${money((comparison.aiCostCents || 0) / 100)}.`,
+    ]) : null,
+    report.ai?.note ? el("p", { class: "muted" }, [report.ai.note]) : null,
+    table(["Book", "Start → end", "Net", "Trades", "Win rate", "Benchmark"], rows, "No simulation stored."),
+    ...detail,
+    el("h3", {}, ["Confirmation review"]),
+    el("p", { class: "muted" }, [report.refined?.rule || "Not run."]),
+    table(["Book", "Net", "Trades", "Return"], refinedRows, "Confirmation review was not stored."),
+    el("h3", {}, ["Autonomous equity"]),
+    el("canvas", { class: "chart", id: "sim-equity" }),
+    el("h3", {}, ["Autonomous equity after confirmation review"]),
+    el("canvas", { class: "chart", id: "sim-equity-refined" }),
+    el("h3", {}, ["Why the last window traded or stayed in cash"]),
+    decisions.length ? el("ul", {}, decisions) : el("p", { class: "muted" }, ["No symbol decisions stored."]),
+    el("h3", {}, ["Recent simulated trades"]),
+    table(["Book", "Symbol", "Side", "Strategy", "P/L", "Reason"], trades, "No closed trades in the latest window."),
+    report.forward?.daily?.[0]?.note ? el("p", { class: "muted" }, [report.forward.daily[0].note]) : null,
   ]);
 }
 

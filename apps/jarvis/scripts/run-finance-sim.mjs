@@ -1,8 +1,9 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { fetchHistory, parseNasdaqDaily, parseNasdaqDividends } from "../lib/trading/marketData.mjs";
 import { etDateKey } from "../lib/trading/session.mjs";
 import {
   walkSymbol,
+  dailyEquityPath,
   holdout,
   applyLiquidityCharge,
   scaleTrades,
@@ -43,6 +44,53 @@ async function loadEquity(symbol, assetClass) {
     dividends = [];
   }
   return { bars, dividends };
+}
+
+async function probeModel() {
+  const apiKey = process.env.AI_GATEWAY_API_KEY;
+  const oidc = process.env.VERCEL_OIDC_TOKEN;
+  if (!apiKey && !oidc) {
+    return {
+      called: false,
+      model: null,
+      costCents: 0,
+      note: "No AI Gateway credential is available in this environment. The confirmation rule was pre-registered and scored without a model. This run does not show that GPT-6.2 or Claude trade better.",
+    };
+  }
+  const model = "openai/gpt-6.2-sol";
+  const started = Date.now();
+  try {
+    const response = await fetch("https://ai-gateway.vercel.sh/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey || oidc}`,
+        "ai-gateway-auth-method": apiKey ? "api-key" : "oidc",
+        "ai-gateway-protocol-version": "0.0.1",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model,
+        max_tokens: 120,
+        messages: [{
+          role: "user",
+          content: "A prior paper walk-forward lost money and its simulated shorts lost money. Choose only one: baseline, or confirm. confirm rejects a strategy when the last 63 training bars already lost money. Do not invent prices. Reply with the word and one sentence.",
+        }],
+      }),
+      signal: AbortSignal.timeout(20000),
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      return { called: true, model, costCents: 0, status: response.status, note: "The model call failed. The scored rules were not changed." };
+    }
+    const body = JSON.parse(text);
+    const reply = String(body.choices?.[0]?.message?.content || "").slice(0, 400);
+    const prompt = body.usage?.prompt_tokens || 0;
+    const completion = body.usage?.completion_tokens || 0;
+    const costCents = prompt + completion > 0 ? Math.max(1, Math.ceil((prompt * 2 + completion * 10) / 1_000_000 * 100)) : 0;
+    return { called: true, model, costCents, ms: Date.now() - started, reply, note: "One training-rule review. It did not see test prices and did not change the scored rules." };
+  } catch (error) {
+    return { called: true, model, costCents: 0, note: `Model call did not complete: ${error.message}` };
+  }
 }
 
 async function loadCrypto(symbol, interval, bars) {
@@ -122,6 +170,12 @@ function bookReport({ id, label, cash, walks, dividends, primary, extraWindows =
     const fromTime = key === "walk_forward" ? from : Math.max(start, from);
     const metrics = windowMetrics(trades, cash, fromTime, to);
     windows[key] = attachBenchmarks(metrics, ready, cash, fromTime, dividends, primary);
+  }
+  const path = dailyEquityPath(trades, cash, from, to);
+  if (windows.walk_forward) {
+    windows.walk_forward.equityCurve = path
+      .map((equity, index) => ({ t: from + index * DAY, equity }))
+      .filter((_, index) => index % 7 === 0 || index === path.length - 1);
   }
   for (const extra of extraWindows) {
     windows[extra.id] = extra.metrics;
@@ -278,6 +332,8 @@ const limitations = [
   "Foreign exchange, commodities, precious metals, bonds, REITs, and international stocks were not simulated. No free source returned a usable multi-year history for them from this environment.",
   "No news-driven strategy was run. A timestamped free news archive was not connected, and headlines were not invented.",
   "Sharpe and Sortino are omitted unless a window has at least 30 trades and 60 daily equity points.",
+  "The confirmation review uses only the last 63 training bars, after a 5-bar gap, to reject a strategy that already lost at least 3 trades there. It does not read the test window. It was specified before this run. It is not a claim that a frontier model designed the rule.",
+  "No frontier model call is included unless this environment has an AI Gateway credential. Bulk scoring stays deterministic so the AI ceiling is not spent on every bar.",
 ];
 
 console.log("Loading market history…");
@@ -319,12 +375,17 @@ await mapPool([...STOCKS, ...ETFS], 4, async symbol => {
 console.log("Running walk-forward…");
 async function research(symbol, bars, costModel, borrowBpsPerBar, meme = false) {
   const t = Date.now();
-  if (!bars?.length) return { symbol, bars: [], trades: [], walk: { ok: false, error: "No bars." }, costModel, source: null };
-  const walk = walkSymbol(bars, { startingCash: UNIT, costModel, borrowBpsPerBar });
+  if (!bars?.length) return { symbol, bars: [], trades: [], refinedTrades: [], walk: { ok: false, error: "No bars." }, refinedWalk: { ok: false, error: "No bars." }, costModel, source: null };
+  const walk = walkSymbol(bars, { startingCash: UNIT, costModel, borrowBpsPerBar, review: "baseline" });
+  const refinedWalk = walkSymbol(bars, { startingCash: UNIT, costModel, borrowBpsPerBar, review: "confirm" });
   let trades = walk.trades || [];
-  if (meme) trades = applyLiquidityCharge(trades, 50);
-  console.log(`  ${symbol} folds ${walk.folds?.length || 0} trades ${trades.length} in ${((Date.now() - t) / 1000).toFixed(1)}s`);
-  return { symbol, bars, trades, walk, costModel, source: bars.at(-1)?.source || null };
+  let refinedTrades = refinedWalk.trades || [];
+  if (meme) {
+    trades = applyLiquidityCharge(trades, 50);
+    refinedTrades = applyLiquidityCharge(refinedTrades, 50);
+  }
+  console.log(`  ${symbol} folds ${walk.folds?.length || 0} trades ${trades.length} confirmed ${refinedTrades.length} in ${((Date.now() - t) / 1000).toFixed(1)}s`);
+  return { symbol, bars, trades, refinedTrades, walk, refinedWalk, costModel, source: bars.at(-1)?.source || null };
 }
 
 const majorWalks = await mapPool(MAJORS, 1, symbol => research(symbol, cryptoBars[symbol], "crypto", 3));
@@ -353,6 +414,14 @@ for (const symbol of [...MAJORS, ...MEMES]) {
 
 function memeLike(symbol) {
   return MEMES.includes(symbol);
+}
+
+function withReview(items) {
+  return items.map(item => ({
+    ...item,
+    walk: item.refinedWalk,
+    trades: item.refinedTrades || [],
+  }));
 }
 
 function fourHourWindow(symbols, id, field, cash) {
@@ -429,6 +498,55 @@ const books = [
 
 const autonomous = autonomousReport(
   allWalks,
+  10000,
+  dividends,
+  { bars: spy?.bars || [], symbol: "SPY", costModel: "us-equity" },
+);
+
+const refinedBooks = [
+  bookReport({
+    id: "major_crypto",
+    label: "Major cryptocurrencies",
+    cash: 2000,
+    walks: withReview(majorWalks),
+    dividends,
+    primary: { bars: btc?.bars || [], symbol: "BTCUSDT", costModel: "crypto" },
+  }),
+  bookReport({
+    id: "meme_alt",
+    label: "Meme coins and altcoins",
+    cash: 2000,
+    walks: withReview(memeWalks),
+    dividends,
+    primary: { bars: btc?.bars || [], symbol: "BTCUSDT", costModel: "crypto" },
+  }),
+  bookReport({
+    id: "stocks",
+    label: "Individual stocks",
+    cash: 2000,
+    walks: withReview(stockWalks),
+    dividends,
+    primary: { bars: spy?.bars || [], symbol: "SPY", costModel: "us-equity" },
+  }),
+  bookReport({
+    id: "etf",
+    label: "ETFs and long-term investments",
+    cash: 2000,
+    walks: withReview(etfWalks),
+    dividends,
+    primary: { bars: spy?.bars || [], symbol: "SPY", costModel: "us-equity" },
+  }),
+  bookReport({
+    id: "mixed",
+    label: "Mixed-market active trading",
+    cash: 2000,
+    walks: withReview(allWalks),
+    dividends,
+    primary: { bars: spy?.bars || btc?.bars || [], symbol: spy?.bars?.length ? "SPY" : "BTCUSDT", costModel: spy?.bars?.length ? "us-equity" : "crypto" },
+  }),
+];
+const refinedAutonomous = autonomousReport(
+  withReview(allWalks),
   10000,
   dividends,
   { bars: spy?.bars || [], symbol: "SPY", costModel: "us-equity" },
@@ -511,6 +629,60 @@ report.totals = {
 };
 
 const out = new URL("../lib/trading/simulation-results.json", import.meta.url);
+let preserved = null;
+try {
+  const prior = JSON.parse(await readFile(out, "utf8"));
+  preserved = prior.preserved || {
+    generatedAt: prior.generatedAt,
+    label: "Previous simulation, preserved with its losses",
+    fiveBooks: prior.totals?.fiveBooks || null,
+    autonomous: prior.totals?.autonomous || null,
+  };
+} catch {
+  preserved = null;
+}
+report.preserved = preserved;
+report.refined = {
+  rule: "Inside each training window, choose a strategy on the earlier bars only. Reject it when the final 63 training bars, after a 5-bar gap, contain at least 3 trades and a negative net. Otherwise use it on the untouched test window.",
+  books: refinedBooks,
+  autonomous: refinedAutonomous,
+};
+function walkNet(book) {
+  return book?.windows?.walk_forward?.net ?? null;
+}
+report.comparison = {
+  preservedFiveNet: preserved?.fiveBooks?.net ?? null,
+  preservedAutonomousNet: preserved?.autonomous?.net ?? null,
+  baselineFiveNet: report.totals.fiveBooks.net,
+  baselineAutonomousNet: report.totals.autonomous?.net ?? null,
+  refinedFiveNet: refinedBooks.reduce((sum, book) => sum + (walkNet(book) || 0), 0),
+  refinedAutonomousNet: walkNet(refinedAutonomous),
+  aiCostCents: 0,
+};
+report.ai = await probeModel();
+report.comparison.aiCostCents = report.ai.costCents;
+report.comparison.netAfterAiCents = {
+  baselineFive: Math.round(report.comparison.baselineFiveNet * 100) - report.ai.costCents,
+  refinedFive: Math.round(report.comparison.refinedFiveNet * 100) - report.ai.costCents,
+};
+try {
+  const { prepareForwardUpdate } = await import("../lib/trading/forward.mjs");
+  const prepared = await prepareForwardUpdate({ store: { read: async () => ({}) }, now: new Date() });
+  report.forward.daily = [{
+    date: prepared?.day || new Date().toISOString().slice(0, 10),
+    orders: 0,
+    realMoney: false,
+    reason: prepared?.reason || "Forward check did not return a reason.",
+    note: `${prepared?.reason || "Forward check did not run."} No paper order was sent.`,
+  }];
+} catch (error) {
+  report.forward.daily = [{
+    date: new Date().toISOString().slice(0, 10),
+    orders: 0,
+    realMoney: false,
+    note: `Forward check failed: ${error.message}. No paper order was sent.`,
+  }];
+}
 await writeFile(out, `${JSON.stringify(report, null, 2)}\n`);
 console.log(`Wrote ${out.pathname} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
 for (const book of [...books, autonomous]) {

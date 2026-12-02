@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fetchHistory } from "../lib/trading/marketData.mjs";
-import { holdout, metricsFromTrades, runShortBacktest, selectStrategy, tradesAfter, walkSymbol } from "../lib/trading/simulation.mjs";
+import { holdout, metricsFromTrades, runShortBacktest, selectConfirmedStrategy, selectStrategy, tradesAfter, walkSymbol } from "../lib/trading/simulation.mjs";
 import { newerDailyBar } from "../lib/trading/forward.mjs";
 import { cancelLiveOrder, LIVE_TRADING_ENABLED, placeLiveOrder } from "../lib/trading/venues.mjs";
 
@@ -32,6 +32,17 @@ function synth(count, { drift = 0, symbol = "TEST", flat = false } = {}) {
 test("a flat market does not invent a profitable strategy", () => {
   const chosen = selectStrategy(synth(160, { flat: true }), { startingCash: 1000, costModel: "crypto" });
   assert.equal(chosen, null);
+  assert.equal(selectConfirmedStrategy(synth(400, { flat: true }), { startingCash: 1000, costModel: "crypto" }), null);
+});
+
+test("confirmation review does not read the test window", () => {
+  const bars = synth(500);
+  const options = { startingCash: 500, costModel: "crypto", borrowBpsPerBar: 3, trainBars: 220, testBars: 40, purgeBars: 5, review: "confirm" };
+  const original = walkSymbol(bars, options);
+  const mutated = bars.map((bar, index) => index < 456 ? bar : { ...bar, open: bar.open * 5, high: bar.high * 5, low: bar.low * 5, close: bar.close * 5 });
+  const changed = walkSymbol(mutated, options);
+  assert.equal(original.ok, true);
+  assert.deepEqual(original.folds.map(fold => fold.strategyId), changed.folds.map(fold => fold.strategyId));
 });
 
 test("walk-forward selection ignores prices after the training cut", () => {
@@ -122,6 +133,12 @@ test("stored simulation balances reconcile and stay paper-only", () => {
   assert.ok(Math.abs(autonomous.ending - (10000 + autonomous.net)) < 0.02);
   assert.ok(Math.abs(report.totals.fiveBooks.net - net) < 0.02);
   assert.equal(report.sources.find(item => item.symbol === "BONKUSDT").ok, true);
+  assert.equal(report.preserved.fiveBooks.net, -43.74199164412227);
+  assert.equal(report.preserved.autonomous.net, -127.66475608321329);
+  assert.equal(report.refined.books.length, 5);
+  assert.equal(report.ai.costCents, 0);
+  assert.equal(report.forward.realMoney, false);
+  assert.equal(report.forward.daily[0].orders, 0);
 });
 
 test("forward trading waits for a newer completed daily bar", () => {

@@ -7,6 +7,9 @@ export const TRAIN_BARS = 252;
 export const TEST_BARS = 126;
 export const PURGE_BARS = 5;
 export const MIN_SELECT_TRADES = 8;
+export const CONFIRM_BARS = 63;
+export const CONFIRM_PURGE = 5;
+export const CONFIRM_MIN_TRADES = 3;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const COSTS = {
@@ -170,6 +173,33 @@ export function selectStrategy(bars, {
   return best;
 }
 
+/**
+ * Same gates as selectStrategy, then a confirmation slice taken from the end of the
+ * training window only. A strategy that already lost on that slice stays in cash.
+ * The untouched test window is not read.
+ */
+export function selectConfirmedStrategy(bars, options = {}) {
+  const history = closedBars(bars);
+  const confirmStart = history.length - CONFIRM_BARS;
+  const fitEnd = confirmStart - CONFIRM_PURGE;
+  if (confirmStart < 80 || fitEnd < 80) return null;
+  const selection = selectStrategy(history.slice(0, fitEnd), options);
+  if (!selection) return null;
+  const fromTime = history[confirmStart].openTime;
+  const scored = scoreSelection(history.slice(Math.max(0, confirmStart - 70)), selection, {
+    ...options,
+    fromTime,
+  });
+  const net = scored.reduce((sum, trade) => sum + trade.pnl, 0);
+  if (scored.length >= CONFIRM_MIN_TRADES && net < 0) return null;
+  return {
+    ...selection,
+    confirmed: true,
+    confirmationTrades: scored.length,
+    confirmationNet: net,
+  };
+}
+
 export function scoreSelection(bars, selection, {
   startingCash = 1000,
   costModel = "crypto",
@@ -207,6 +237,7 @@ export function walkSymbol(bars, {
   trainBars = TRAIN_BARS,
   testBars = TEST_BARS,
   purgeBars = PURGE_BARS,
+  review = "baseline",
 } = {}) {
   const history = closedBars(bars);
   if (history.length < trainBars + 20) {
@@ -226,7 +257,8 @@ export function walkSymbol(bars, {
     const trainStart = Math.max(0, trainEnd - trainBars);
     const train = history.slice(trainStart, trainEnd);
     const fromTime = history[cursor].openTime;
-    const selection = selectStrategy(train, { startingCash, costModel, borrowBpsPerBar });
+    const choose = review === "confirm" ? selectConfirmedStrategy : selectStrategy;
+    const selection = choose(train, { startingCash, costModel, borrowBpsPerBar });
     const testSlice = history.slice(Math.max(0, cursor - 70), testEnd);
     const scored = scoreSelection(testSlice, selection, {
       startingCash,
@@ -264,6 +296,7 @@ export function holdout(bars, {
   startingCash = 1000,
   costModel = "crypto",
   borrowBpsPerBar = 3,
+  review = "baseline",
 } = {}) {
   const history = closedBars(bars);
   if (!Number.isFinite(trainBars) || history.length < trainBars + 20) {
@@ -271,7 +304,8 @@ export function holdout(bars, {
   }
   const train = history.slice(0, trainBars);
   const fromTime = history[trainBars].openTime;
-  const selection = selectStrategy(train, { startingCash, costModel, borrowBpsPerBar });
+  const choose = review === "confirm" ? selectConfirmedStrategy : selectStrategy;
+  const selection = choose(train, { startingCash, costModel, borrowBpsPerBar });
   const testSlice = history.slice(Math.max(0, trainBars - 70));
   const trades = scoreSelection(testSlice, selection, {
     startingCash,
@@ -321,6 +355,18 @@ export function tradesAfter(trades, fromTime) {
     const opened = Number.isFinite(trade.barTime) ? trade.barTime : Date.parse(trade.openedAt);
     return opened >= fromTime;
   });
+}
+
+function tradeBrief(trade) {
+  return {
+    symbol: trade.symbol,
+    side: trade.side || "long",
+    strategyId: trade.strategyId,
+    pnl: trade.pnl,
+    openedAt: trade.openedAt,
+    closedAt: trade.closedAt,
+    reason: String(trade.reason || trade.strategyId || "").slice(0, 160),
+  };
 }
 
 export function metricsFromTrades(trades, startingCash, {
@@ -402,6 +448,9 @@ export function metricsFromTrades(trades, startingCash, {
     avgLoss: losses.length ? -(grossLoss / losses.length) : 0,
     best: rows.length ? Math.max(...rows.map(trade => trade.pnl)) : null,
     worst: rows.length ? Math.min(...rows.map(trade => trade.pnl)) : null,
+    bestTrade: rows.length ? tradeBrief(rows.reduce((best, trade) => trade.pnl > best.pnl ? trade : best)) : null,
+    worstTrade: rows.length ? tradeBrief(rows.reduce((worst, trade) => trade.pnl < worst.pnl ? trade : worst)) : null,
+    recentTrades: [...rows].sort((a, b) => (a.barTime || 0) - (b.barTime || 0)).slice(-12).map(tradeBrief),
     bestStrategy,
     worstStrategy,
     longNet: longRows.reduce((sum, trade) => sum + trade.pnl, 0),
