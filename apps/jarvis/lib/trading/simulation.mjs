@@ -60,6 +60,7 @@ export function runShortBacktest({
   startingCash = 1000,
   costModel = "crypto",
   borrowBpsPerBar = 3,
+  riskFraction = 0.005,
 } = {}) {
   if (!Array.isArray(bars) || bars.length < 80) {
     return { ok: false, error: "Need at least 80 bars.", trades: 0, closed: [], netPnl: 0, profitFactor: 0 };
@@ -112,7 +113,7 @@ export function runShortBacktest({
       const entry = mid * (1 - (model.spread / 2 + model.slip) / 10_000);
       const stopDistance = atr14 * 2;
       if (!(entry > 0) || !(stopDistance > 0) || !(cash > 0)) continue;
-      let notional = ((cash * 0.005) / stopDistance) * entry;
+      let notional = ((cash * riskFraction) / stopDistance) * entry;
       const cap = cash * 0.98;
       if (notional > cap) notional = cap;
       if (!(notional >= 10)) continue;
@@ -137,40 +138,69 @@ export function runShortBacktest({
   return { ...summary, endingCash: cash };
 }
 
+const REGIME_ALLOWED = {
+  bull: new Set(["trend_following", "momentum", "breakout", "trend_pullback", "volume_impulse", "volatility_breakout"]),
+  bear: new Set(["mean_reversion", "simulated_short"]),
+  sideways: new Set(["mean_reversion"]),
+};
+
+export function trainRegime(bars) {
+  const slice = Array.isArray(bars) ? bars.slice(-60) : [];
+  if (slice.length < 60 || !(slice[0].close > 0)) return "unknown";
+  const change = slice.at(-1).close / slice[0].close - 1;
+  if (change >= 0.1) return "bull";
+  if (change <= -0.1) return "bear";
+  return "sideways";
+}
+
 export function selectStrategy(bars, {
   startingCash = 1000,
   costModel = "crypto",
   borrowBpsPerBar = 3,
+  allowShort = true,
+  riskFraction = 0.005,
+  costMultiple = 0,
+  regimeGate = false,
 } = {}) {
   if (!Array.isArray(bars) || bars.length < 80) return null;
-  let best = null;
+  const candidates = [];
   for (const strategyId of STRATEGY_IDS) {
-    const result = runBacktest({ bars, strategyFilter: strategyId, startingCash, costModel });
+    const result = runBacktest({ bars, strategyFilter: strategyId, startingCash, costModel, riskFraction });
     if (!result.ok) continue;
+    const fees = (result.closed || []).reduce((sum, trade) => sum + (trade.feesPaid || 0), 0);
     if (result.trades < MIN_SELECT_TRADES || !(result.netPnl > 0) || !(result.profitFactor > 1)) continue;
-    if (!best || result.profitFactor > best.profitFactor) {
-      best = {
-        strategyId,
-        kind: "long",
-        trades: result.trades,
-        profitFactor: result.profitFactor,
-        netPnl: result.netPnl,
-      };
-    }
+    if (costMultiple > 0 && !(result.netPnl > costMultiple * fees)) continue;
+    candidates.push({
+      strategyId,
+      kind: "long",
+      trades: result.trades,
+      profitFactor: result.profitFactor,
+      netPnl: result.netPnl,
+      fees,
+    });
   }
-  const short = runShortBacktest({ bars, startingCash, costModel, borrowBpsPerBar });
-  if (short.ok && short.trades >= MIN_SELECT_TRADES && short.netPnl > 0 && short.profitFactor > 1) {
-    if (!best || short.profitFactor > best.profitFactor) {
-      best = {
+  if (allowShort) {
+    const short = runShortBacktest({ bars, startingCash, costModel, borrowBpsPerBar, riskFraction });
+    const fees = (short.closed || []).reduce((sum, trade) => sum + (trade.feesPaid || 0), 0);
+    if (short.ok && short.trades >= MIN_SELECT_TRADES && short.netPnl > 0 && short.profitFactor > 1 && !(costMultiple > 0 && !(short.netPnl > costMultiple * fees))) {
+      candidates.push({
         strategyId: "simulated_short",
         kind: "short",
         trades: short.trades,
         profitFactor: short.profitFactor,
         netPnl: short.netPnl,
-      };
+        fees,
+      });
     }
   }
-  return best;
+  const regime = regimeGate ? trainRegime(bars) : null;
+  const allowed = regime ? REGIME_ALLOWED[regime] : null;
+  const pool = allowed ? candidates.filter(item => allowed.has(item.strategyId)) : candidates;
+  let best = null;
+  for (const item of pool) {
+    if (!best || item.profitFactor > best.profitFactor) best = item;
+  }
+  return best ? { ...best, regime } : null;
 }
 
 /**
@@ -204,16 +234,18 @@ export function scoreSelection(bars, selection, {
   startingCash = 1000,
   costModel = "crypto",
   borrowBpsPerBar = 3,
+  riskFraction = 0.005,
   fromTime,
 } = {}) {
   if (!selection || !Array.isArray(bars) || bars.length < 80) return [];
   const result = selection.kind === "short"
-    ? runShortBacktest({ bars, startingCash, costModel, borrowBpsPerBar })
+    ? runShortBacktest({ bars, startingCash, costModel, borrowBpsPerBar, riskFraction })
     : runBacktest({
       bars,
       strategyFilter: selection.strategyId,
       startingCash,
       costModel,
+      riskFraction,
     });
   const closed = result.closed || [];
   return closed.filter(trade => {
@@ -224,6 +256,15 @@ export function scoreSelection(bars, selection, {
     side: trade.side || "long",
     strategyId: trade.strategyId || selection.strategyId,
   }));
+}
+
+export function reviewChoices(review) {
+  if (review === "long_only") return { allowShort: false };
+  if (review === "cost_filter") return { costMultiple: 2 };
+  if (review === "regime") return { regimeGate: true };
+  if (review === "size_quarter") return { riskFraction: 0.0025 };
+  if (review === "size_double") return { riskFraction: 0.01 };
+  return {};
 }
 
 /**
@@ -257,13 +298,19 @@ export function walkSymbol(bars, {
     const trainStart = Math.max(0, trainEnd - trainBars);
     const train = history.slice(trainStart, trainEnd);
     const fromTime = history[cursor].openTime;
-    const choose = review === "confirm" ? selectConfirmedStrategy : selectStrategy;
-    const selection = choose(train, { startingCash, costModel, borrowBpsPerBar });
+    const choice = reviewChoices(review);
+    const selection = (review === "confirm" ? selectConfirmedStrategy : selectStrategy)(train, {
+      startingCash,
+      costModel,
+      borrowBpsPerBar,
+      ...choice,
+    });
     const testSlice = history.slice(Math.max(0, cursor - 70), testEnd);
     const scored = scoreSelection(testSlice, selection, {
       startingCash,
       costModel,
       borrowBpsPerBar,
+      riskFraction: choice.riskFraction,
       fromTime,
     });
     const net = scored.reduce((sum, trade) => sum + trade.pnl, 0);

@@ -14,6 +14,7 @@ export function runBacktest({
   now = new Date(),
   costModel = "crypto",
   book = "crypto",
+  riskFraction,
 } = {}) {
   if (!Array.isArray(bars) || bars.length < 80) {
     return { ok: false, error: "Need at least 80 bars.", trades: [], equityCurve: [] };
@@ -41,6 +42,7 @@ export function runBacktest({
         reason: signal.reason,
         at: new Date(bar.openTime),
         barTime: bar.openTime,
+        riskFraction,
       });
     }
 

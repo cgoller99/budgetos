@@ -277,6 +277,39 @@ function windowLine(row) {
   return `${money(row.starting)} → ${money(row.ending)} (${signedMoney(row.net)}, ${pct(row.returnPct)}). ${row.trades} trades, win ${pct(row.winRate)}, profit factor ${row.profitFactor == null ? "—" : row.profitFactor.toFixed(2)}, max drawdown ${pct(row.maxDrawdown)}, ${sharpe}. Long ${signedMoney(row.longNet)}, short ${signedMoney(row.shortNet)}. Costs ${money(row.costs)}.`;
 }
 
+function compareBlock(compare) {
+  if (!compare?.books?.length) return null;
+  const reviews = Object.keys(compare.reviews || {});
+  const rows = compare.books.map(book => [
+    book.name,
+    ...reviews.map(review => signedMoney(book.reviews?.[review]?.equal?.net)),
+  ]);
+  const adaptive = compare.books.map(book => [
+    book.name,
+    ...reviews.map(review => signedMoney(book.reviews?.[review]?.adaptive?.net)),
+  ]);
+  const intraday = (compare.intraday || []).map(row => [
+    row.symbol,
+    row.interval,
+    row.strategy || "cash",
+    String(row.trades ?? 0),
+    signedMoney(row.net),
+  ]);
+  return el("section", { class: "panel" }, [
+    el("h2", {}, ["Alternative rules on the same bars"]),
+    el("p", { class: "muted" }, [compare.protocol || "Paper only."]),
+    compare.ai?.note ? el("p", {}, [compare.ai.note]) : null,
+    ...(compare.findings || []).map(line => el("p", {}, [line])),
+    el("p", { class: "muted" }, [`Model called: ${compare.ai?.called ? "yes" : "no"}. AI cost ${money((compare.ai?.costCents || 0) / 100)}.`]),
+    table(["Book", ...reviews], rows, "No alternative-rule results stored."),
+    el("h3", {}, ["Adaptive weights from the training profit factor"]),
+    table(["Book", ...reviews], adaptive, "No adaptive results stored."),
+    el("h3", {}, ["15-minute holdout"]),
+    table(["Symbol", "Interval", "Strategy", "Trades", "Net"], intraday, "No intraday holdout stored."),
+    ...(compare.sources || []).map(source => el("p", { class: "muted" }, [`${source.name}: ${source.note}`])),
+  ]);
+}
+
 function simulationBlock(report) {
   if (!report?.books?.length && !report?.preserved) return null;
   const rows = [...(report.books || []), report.autonomous].filter(Boolean).map(book => {
@@ -339,6 +372,7 @@ function simulationBlock(report) {
     el("h3", {}, ["Recent simulated trades"]),
     table(["Book", "Symbol", "Side", "Strategy", "P/L", "Reason"], trades, "No closed trades in the latest window."),
     report.forward?.daily?.[0]?.note ? el("p", { class: "muted" }, [report.forward.daily[0].note]) : null,
+    compareBlock(report.aiCompare),
   ]);
 }
 

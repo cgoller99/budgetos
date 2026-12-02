@@ -54,6 +54,14 @@ A second rule was fixed before that rerun. Inside each training window, the stra
 
 No AI Gateway credential was available, so no frontier model was called. AI operating cost for this test is $0. The bulk of the scoring is deterministic. On December 2 the forward check found no daily bar newer than the December 1 test, so it recorded zero paper orders. Real money stayed off.
 
+## December 2 alternative rules
+
+A later pass scored six pre-registered reviews on the same daily bars and the same costs: the existing baseline, long-only, a training cost filter, a training regime filter, 0.25% risk, and 1% risk. Each review also has an adaptive book that weights names by that fold's training profit factor and caps each name at 25%. The untouched test window does not set the choice. All six reviews are stored in `simulation-ai-compare.json`. The earlier results file was not overwritten.
+
+The four-book baseline in that file lost $38.28. Long-only lost $29.00. The regime filter lost $37.33. The cost filter lost $58.01. Quarter size lost $19.08. Double size lost $70.96. Quarter size loses less because the edge is negative, not because a new strategy was found. Major-crypto losses remain after shorts are removed. Stocks and ETFs match the December 2 baseline trade counts. A 15-minute holdout on Bitcoin, Ether, and Solana stayed in cash. GDELT returned HTTP 429. SEC EDGAR answered and was not used to trade.
+
+This environment still has no AI Gateway credential, and the production free tier refused `openai/gpt-6-luna` on December 2. No model reply was invented. AI cost for this pass is $0. Adding AI Gateway credit is an owner action. Paper trading stayed on.
+
 ## Security / isolation
 
 - `realMoneyEnabled` forced false; emergency stop / pause controls

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { fetchHistory } from "../lib/trading/marketData.mjs";
-import { holdout, metricsFromTrades, runShortBacktest, selectConfirmedStrategy, selectStrategy, tradesAfter, walkSymbol } from "../lib/trading/simulation.mjs";
+import { holdout, metricsFromTrades, reviewChoices, runShortBacktest, selectConfirmedStrategy, selectStrategy, tradesAfter, walkSymbol } from "../lib/trading/simulation.mjs";
 import { newerDailyBar } from "../lib/trading/forward.mjs";
 import { cancelLiveOrder, LIVE_TRADING_ENABLED, placeLiveOrder } from "../lib/trading/venues.mjs";
 
@@ -28,6 +28,19 @@ function synth(count, { drift = 0, symbol = "TEST", flat = false } = {}) {
   }
   return bars;
 }
+
+test("review choices stay inside the training decision", () => {
+  assert.equal(reviewChoices("long_only").allowShort, false);
+  assert.equal(reviewChoices("cost_filter").costMultiple, 2);
+  assert.equal(reviewChoices("regime").regimeGate, true);
+  assert.equal(reviewChoices("size_quarter").riskFraction, 0.0025);
+  assert.equal(reviewChoices("baseline").riskFraction, undefined);
+});
+
+test("long-only selection never returns a short", () => {
+  const chosen = selectStrategy(synth(220, { drift: -0.004 }), { startingCash: 1000, costModel: "crypto", allowShort: false });
+  assert.notEqual(chosen?.kind, "short");
+});
 
 test("a flat market does not invent a profitable strategy", () => {
   const chosen = selectStrategy(synth(160, { flat: true }), { startingCash: 1000, costModel: "crypto" });
@@ -139,6 +152,25 @@ test("stored simulation balances reconcile and stay paper-only", () => {
   assert.equal(report.ai.costCents, 0);
   assert.equal(report.forward.realMoney, false);
   assert.equal(report.forward.daily[0].orders, 0);
+});
+
+test("alternative rules stay paper-only and keep the earlier losses", () => {
+  const report = JSON.parse(readFileSync(new URL("../lib/trading/simulation-ai-compare.json", import.meta.url), "utf8"));
+  assert.equal(report.realMoney, false);
+  assert.equal(report.ordersPlaced, 0);
+  assert.equal(report.ai.called, false);
+  assert.equal(report.ai.costCents, 0);
+  assert.equal(report.books.length, 4);
+  assert.equal(report.preserved.december1FiveNet, -43.74199164412227);
+  assert.equal(report.preserved.december1AutonomousNet, -127.66475608321329);
+  const stocks = report.books.find(book => book.name === "Stocks");
+  const etfs = report.books.find(book => book.name === "ETFs and long-term");
+  const majors = report.books.find(book => book.name === "Major crypto");
+  assert.equal(stocks.reviews.baseline.equal.trades, 325);
+  assert.equal(etfs.reviews.baseline.equal.trades, 304);
+  assert.equal(majors.reviews.baseline.equal.trades, 207);
+  assert.ok(report.intraday.every(row => row.trades === 0 && row.net === 0));
+  assert.ok(report.findings.length >= 5);
 });
 
 test("forward trading waits for a newer completed daily bar", () => {

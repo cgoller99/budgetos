@@ -15,6 +15,17 @@ export function loadSimulationReport() {
   }
 }
 
+export function loadAiCompare() {
+  try {
+    const raw = readFileSync(new URL("./simulation-ai-compare.json", import.meta.url), "utf8");
+    const parsed = JSON.parse(raw);
+    if (parsed.partial) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 function slimBook(book) {
   if (!book) return null;
   const windows = {};
@@ -66,6 +77,7 @@ export function simulationDashboard() {
     preserved: report.preserved || null,
     comparison: report.comparison || null,
     ai: report.ai || null,
+    aiCompare: loadAiCompare(),
     refined: report.refined
       ? {
         rule: report.refined.rule,
