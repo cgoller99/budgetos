@@ -2,12 +2,12 @@
 
 ## Now
 
-1. Review and merge command-center redesign PR (`cursor/jarvis-command-center-f8a2`).
-2. Owner after deploy: visual check desktop vs original reference; iPhone Command dock.
-3. Owner: chat acceptance — systems/integrations, three businesses, find three prospects (no contact), remember agency revenue priority, growth plan without spend. Confirm tool calls + DB rows.
-4. Owner: set Actions `CRON_SECRET`, enable `JARVIS_ENABLE_NEURAL_SPEECH=1` if neural British voice is desired, Run `jarvis-autonomy-tick` once.
-5. Continue Guided setup; Track D business workflows without purchases. Do not count drafts as published/sales.
-6. Keep trading PR #198 unmerged until explicit approval.
+1. Merge paper Trading Intelligence **#198** (owner-approved prepare-for-merge) and/or command-center **#199** (includes Trading nav).
+2. Owner after deploy: visual check desktop vs reference; iPhone Command dock; Trading sidebar paper-only.
+3. Owner: signed-in production chat acceptance (verify #197 tools live) — systems/integrations, three businesses, prospects (no contact), remember agency revenue priority, growth plan without spend.
+4. Owner: Actions `CRON_SECRET`, optional `JARVIS_ENABLE_NEURAL_SPEECH=1`, Run `jarvis-autonomy-tick` once.
+5. Continue Guided setup; Track D agency acquisition / Buxme marketing / DriveNest without purchases or fabricated results.
+6. Paper trading R&D continues; no real-money / leverage / paid data without a new explicit request.
 
 ## Blocked (isolated)
 
