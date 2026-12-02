@@ -679,7 +679,7 @@ function deskWait() {
 function connectionText() {
   const ai = state.services?.aiGateway;
   const link = state.status?.connection;
-  const ceiling = state.services?.spendCeiling?.note || "Model spend stops at $10 per day. Alerts at $5, $8, and $9.";
+  const ceiling = state.services?.spendCeiling?.note || "AI spend stops at $3 per day and $30 per month. Target $1 per day. Monthly alerts at $15, $25, and $28.";
   const persist = state.services?.persistence?.note || "";
   const statusText = link?.connected || ai?.connected
     ? `AI connected via ${link?.auth || ai?.auth || "gateway"}. ${ai?.spendNote || "The model router can answer."}`
@@ -688,14 +688,18 @@ function connectionText() {
 }
 function spendAlertText() {
   const ceiling = state.services?.spendCeiling;
-  const spent = Number(state.status?.usage?.spendCents);
-  if (!ceiling?.ok || !Number.isFinite(spent)) return "";
-  const cutoff = Number(ceiling.cents) || 1000;
-  if (spent + 25 > cutoff) return `AI spend is at the $${cutoff % 100 === 0 ? cutoff / 100 : (cutoff / 100).toFixed(2)} hard cutoff. Model calls are paused until tomorrow.`;
-  const level = [...(ceiling.alerts || [500, 800, 900])].reverse().find(item => spent >= item);
+  const usage = state.status?.usage || {};
+  const spent = Number(usage.spendCents);
+  const monthSpent = Number(usage.monthSpendCents ?? spent);
+  if (!ceiling?.ok) return "";
+  const dollars = (cents) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
+  const dailyCap = Number(ceiling.cents) || 300;
+  const monthCap = Number(ceiling.monthlyCents) || 3000;
+  if (Number.isFinite(monthSpent) && monthSpent + 25 > monthCap) return `AI spend is at the $${dollars(monthCap)} monthly hard cutoff. Model calls are paused until next month.`;
+  if (Number.isFinite(spent) && spent + 25 > dailyCap) return `AI spend is at the $${dollars(dailyCap)} daily hard cutoff. Model calls are paused until tomorrow.`;
+  const level = [...(ceiling.alerts || [1500, 2500, 2800])].reverse().find(item => monthSpent >= item);
   if (!level) return "";
-  const cap = cutoff % 100 === 0 ? cutoff / 100 : (cutoff / 100).toFixed(2);
-  return `AI spend reached $${level / 100} of the $${cap} daily ceiling.`;
+  return `AI spend reached $${dollars(level)} of the $${dollars(monthCap)} monthly ceiling.`;
 }
 function routeText() {
   const routes = state.services?.aiGateway?.routes || {};
@@ -994,7 +998,7 @@ function modelRouterPanel() {
         el("p", { class: "muted" }, [model || "Route unset"]),
       ]);
     })),
-    el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $${((state.services?.spendCeiling?.cents || 1000) / 100).toFixed(0)}`]),
+    el("p", { class: "muted" }, [`Usage today $${((Number(usage.spendCents) || 0) / 100).toFixed(2)} of $${((state.services?.spendCeiling?.cents || 300) / 100).toFixed(0)} · month $${((Number(usage.monthSpendCents) || 0) / 100).toFixed(2)} of $${((state.services?.spendCeiling?.monthlyCents || 3000) / 100).toFixed(0)} · target $1/day`]),
     spendAlertText() ? el("p", { class: "danger" }, [spendAlertText()]) : null,
     el("p", { class: "muted" }, [`Speech: ${state.services?.speech?.neural ? "neural British (fable)" : "device British fallback"}`]),
     state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
@@ -1622,7 +1626,7 @@ function renderPanel() {
       el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
       el("p", { class: "muted" }, [`Memory store: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
-      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. ${state.services?.spendCeiling?.note || "The AI ceiling is $10 per day."}`]),
+      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. ${state.services?.spendCeiling?.note || "The AI ceilings are $3 per day and $30 per month."}`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       el("h2", {}, ["Voice"]),
@@ -1634,7 +1638,7 @@ function renderPanel() {
       (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
       el("h3", {}, ["Owner authorization still required"]),
       el("ol", { class: "setup-list" }, [
-        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat and neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). The AI ceiling is $10, with alerts at $5, $8, and $9. Leave JARVIS_DAILY_SPEND_CENTS unset unless a lower cap is intentional, and never set it above 1000. Leave JARVIS_ENABLE_NEURAL_SPEECH unset."]),
+        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat and neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). The approved ceilings are $3 per day and $30 per month, with a $1 per day target and monthly alerts at $15, $25, and $28. Leave JARVIS_DAILY_SPEND_CENTS and JARVIS_MONTHLY_SPEND_CENTS unset. A higher value is ignored. Leave JARVIS_ENABLE_NEURAL_SPEECH unset."]),
         el("li", {}, [link("GitHub Actions secrets", "https://github.com/cgoller99/budgetos/settings/secrets/actions"), " — set CRON_SECRET to the Production value, then ", link("Run jarvis-autonomy-tick", "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml"), " once."]),
         el("li", {}, ["Guided setup for postal, Composio/inbox, Shopify+cost, Twilio — paste one field at a time on iPhone."]),
       ]),

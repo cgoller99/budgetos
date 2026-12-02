@@ -16,11 +16,13 @@ test("semantic turn detection waits on meaning and has no silence timer", () => 
   assert.equal(config.turnDetection.eagerness, "low");
   assert.equal(config.turnDetection.interruptResponse, true);
   assert.equal(config.turnDetection.silenceDurationMs, undefined);
-  assert.equal(sessionAllowance(0, 1000).reserveCents, 60);
-  assert.equal(sessionAllowance(0, 1000).maxMs, 120000);
-  assert.equal(sessionAllowance(0, 1000).renew, true);
-  assert.equal(sessionAllowance(985, 1000).ok, false);
-  assert.match(sessionAllowance(985, 1000).reason, /\$10/);
+  assert.equal(sessionAllowance(0, 300).reserveCents, 60);
+  assert.equal(sessionAllowance(0, 300).maxMs, 120000);
+  assert.equal(sessionAllowance(0, 300).renew, true);
+  assert.equal(sessionAllowance(285, 300).ok, false);
+  assert.match(sessionAllowance(285, 300).reason, /\$3 daily/);
+  assert.equal(sessionAllowance(0, 300, 2990, 3000).ok, false);
+  assert.match(sessionAllowance(0, 300, 2990, 3000).reason, /\$30 monthly/);
   const usage = usageFromRealtimeEvent({
     usage: { input_token_details: { audio_tokens: 1000, text_tokens: 10 }, output_token_details: { audio_tokens: 500, text_tokens: 20 } },
   });
@@ -68,6 +70,8 @@ test("a live voice session reserves the ceiling, hides the gateway key, and refu
   assert.doesNotMatch(JSON.stringify(body), /test-gateway-key/);
   const day = await app.store.read("2026-12-02");
   assert.equal(day.usage.spendCents, 60);
+  assert.equal(day.usage.monthSpendCents, 60);
+  assert.equal(day.usage.bySource.voice, 60);
   const settled = await app.handle(new Request("http://local/api/voice/realtime/settle", {
     method: "POST",
     headers,
@@ -79,6 +83,7 @@ test("a live voice session reserves the ceiling, hides the gateway key, and refu
   assert.equal(after.refundedCents, 60);
   const saved = await app.store.read("2026-12-02");
   assert.equal(saved.usage.spendCents, 0);
+  assert.equal(saved.usage.monthSpendCents, 0);
   assert.match(saved.messages.map(item => item.content).join(" "), /Are you there/);
 });
 
@@ -94,6 +99,7 @@ test("a failed realtime mint refunds the reservation", async () => {
   assert.equal(opened.status, 503);
   const saved = await app.store.read("2026-12-02");
   assert.equal(saved.usage.spendCents, 0);
+  assert.equal(saved.usage.monthSpendCents, 0);
   assert.equal(saved.usage.requests, 0);
 });
 
@@ -184,12 +190,14 @@ test("voice renewal carries the transcript behind the standing rules and a secon
   const settled = await app.handle(new Request("http://local/api/voice/realtime/settle", {
     method: "POST",
     headers,
-    body: JSON.stringify({ id: body.id, durationMs: 1_000_000, userText: "Still here", assistantText: "Go on." }),
+    body: JSON.stringify({ id: body.id, durationMs: 9000, userText: "Still here", assistantText: "Go on." }),
   }), access);
   const settlement = await settled.json();
   assert.equal(settlement.settled, true);
-  assert.ok(settlement.spendCents >= 500);
-  assert.ok(settlement.alerts.some(item => item.cents === 500));
+  assert.equal(settlement.cents, 5);
+  assert.equal(settlement.spendCents, 5);
+  assert.equal(settlement.monthSpendCents, 5);
+  assert.deepEqual(settlement.alerts, []);
   const next = await app.handle(new Request("http://local/api/voice/realtime", {
     method: "POST",
     headers,
@@ -202,4 +210,29 @@ test("voice renewal carries the transcript behind the standing rules and a secon
   await app.handle(new Request("http://local/api/voice/realtime", { method: "POST", headers, body: "{}" }), access);
   const saved = await app.store.read("2026-12-02");
   assert.equal(saved.voiceSessions.filter(item => item.stale).length, 1);
+});
+
+test("a voice segment cannot settle above the daily ceiling", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-realtime-cap-"));
+  const app = createApp({
+    dataDir: dir,
+    env: { AI_GATEWAY_API_KEY: "test-gateway-key", JARVIS_DAILY_REQUEST_CAP: "8" },
+    now: () => Date.parse("2026-12-02T15:00:00Z"),
+    fetchImpl: async () => new Response(JSON.stringify({ token: "vcst_example_token", expiresAt: 1 }), { status: 200, headers: { "content-type": "application/json" } }),
+  });
+  const opened = await app.handle(new Request("http://local/api/voice/realtime", { method: "POST", headers, body: "{}" }), access);
+  const body = await opened.json();
+  const settled = await app.handle(new Request("http://local/api/voice/realtime/settle", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ id: body.id, durationMs: 1_000_000 }),
+  }), access);
+  const settlement = await settled.json();
+  assert.equal(settlement.cents, 300);
+  assert.equal(settlement.spendCents, 300);
+  assert.equal(settlement.monthSpendCents, 300);
+  const next = await app.handle(new Request("http://local/api/voice/realtime", { method: "POST", headers, body: "{}" }), access);
+  assert.equal(next.status, 503);
+  const denied = await next.json();
+  assert.match(denied.error, /\$3 daily spending ceiling/);
 });

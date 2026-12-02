@@ -49,13 +49,15 @@ export function semanticSessionConfig(instructions) {
   };
 }
 
-export function sessionAllowance(spentCents, ceilingCents = 1000) {
-  const spent = Math.max(0, Number(spentCents) || 0);
-  const ceiling = Number(ceilingCents) || 0;
-  const room = ceiling - spent;
-  if (!Number.isFinite(ceiling) || room < SESSION_RESERVE_CENTS) {
-    const dollars = Number.isInteger(ceiling / 100) ? ceiling / 100 : (ceiling / 100).toFixed(2);
-    return { ok: false, reserveCents: 0, maxMs: 0, renew: false, reason: `The $${dollars} daily ceiling does not have room for a live voice session.` };
+export function sessionAllowance(spentCents, ceilingCents = 300, monthSpentCents = 0, monthCeilingCents = 3000) {
+  const dailyRoom = (Number(ceilingCents) || 0) - Math.max(0, Number(spentCents) || 0);
+  const monthRoom = (Number(monthCeilingCents) || 0) - Math.max(0, Number(monthSpentCents) || 0);
+  const room = Math.min(dailyRoom, monthRoom);
+  const monthly = monthRoom < dailyRoom;
+  const binding = monthly ? monthCeilingCents : ceilingCents;
+  const dollars = Number.isInteger(binding / 100) ? binding / 100 : (binding / 100).toFixed(2);
+  if (!Number.isFinite(room) || room < SESSION_RESERVE_CENTS) {
+    return { ok: false, reserveCents: 0, maxMs: 0, renew: false, reason: `The $${dollars} ${monthly ? "monthly" : "daily"} ceiling does not have room for a live voice session.` };
   }
   const reserveCents = Math.min(SESSION_SEGMENT_CAP_CENTS, room);
   return { ok: true, reserveCents, maxMs: reserveCents * 2_000, renew: true, reason: "" };
