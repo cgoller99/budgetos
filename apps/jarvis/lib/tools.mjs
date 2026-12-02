@@ -390,12 +390,16 @@ export async function executeTool(name, rawArgs, ctx) {
         if (typeof ctx.ops?.runDayTick !== "function") {
           return clipJson({ ok: false, error: "Work tick runner is unavailable in this session." });
         }
-        const result = await ctx.ops.runDayTick();
+        // Chat "work now" always forces a pass so the owner is not blocked by the 15-minute schedule.
+        const result = await ctx.ops.runDayTick({ force: true });
         return clipJson({
           ok: true,
           skipped: Boolean(result.skipped),
+          forced: result.forced === true,
           note: result.note || null,
           research: result.research || null,
+          metrics: result.metrics || null,
+          trading: result.trading ? { paperOnly: true, error: result.trading.error || null } : null,
           worker: result.worker ? {
             completed: result.worker.completed?.length || 0,
             failed: result.worker.failed?.length || 0,

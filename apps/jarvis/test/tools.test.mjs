@@ -55,6 +55,23 @@ test("memory tools store and recall durable owner instructions", async () => {
   assert.match(recalled.rows[0].text, /agency revenue/i);
 });
 
+test("memory survives a fresh app open against the same store", async () => {
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createApp } = await import("../lib/app.mjs");
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-memory-persist-"));
+  const access = { buxme: "required", userId: "demo-admin" };
+  const first = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T18:00:00Z") });
+  await first.store.update("2026-12-01", state => {
+    state.memory = [{ id: "m1", at: "2026-12-01T18:00:00.000Z", text: "Owner prefers Decatur agency leads first.", source: "owner" }];
+  });
+  const second = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T19:00:00Z") });
+  const desk = await (await second.handle(new Request("http://127.0.0.1/api/desk"), access)).json();
+  assert.ok((desk.memory || []).some(item => /Decatur agency leads/i.test(item.text)));
+  assert.equal(desk.persistence, "file");
+});
+
 test("read tools return live desk and integration facts without secrets", async () => {
   const state = baseState();
   const desk = JSON.parse(await executeTool("get_business_desk", "{}", {

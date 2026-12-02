@@ -61,6 +61,51 @@ test("a high-risk approval is blocked once and does not purchase anything", asyn
   assert.deepEqual(purchase.externalSideEffects, []);
 });
 
+test("neural British speech defaults on when the AI Gateway is connected", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-neural-"));
+  const access = { buxme: "required", userId: "demo-admin" };
+  const withGateway = createApp({
+    dataDir: dir,
+    env: { AI_GATEWAY_API_KEY: "test-key", JARVIS_DAILY_REQUEST_CAP: "20" },
+    now: () => Date.parse("2026-12-01T16:00:00Z"),
+  });
+  const on = await (await withGateway.handle(new Request("http://127.0.0.1/api/services"), access)).json();
+  assert.equal(on.services.speech.neural, true);
+  assert.match(on.services.speech.note, /fable|Neural British/i);
+  const forcedOff = createApp({
+    dataDir: dir,
+    env: { AI_GATEWAY_API_KEY: "test-key", JARVIS_DAILY_REQUEST_CAP: "20", JARVIS_ENABLE_NEURAL_SPEECH: "0" },
+    now: () => Date.parse("2026-12-01T16:00:00Z"),
+  });
+  const off = await (await forcedOff.handle(new Request("http://127.0.0.1/api/services"), access)).json();
+  assert.equal(off.services.speech.neural, false);
+});
+
+test("forced Work now bypasses nextTickAt and records lastForcedTickAt", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-force-tick-"));
+  let now = Date.parse("2026-12-01T16:00:00Z");
+  const app = createApp({
+    dataDir: dir,
+    env: {},
+    now: () => now,
+    fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }),
+  });
+  await app.store.update("2026-12-01", state => {
+    state.settings.nextTickAt = new Date(now + 60 * 60 * 1000).toISOString();
+  });
+  const skipped = await app.runDayTick();
+  assert.equal(skipped.skipped, true);
+  assert.match(skipped.note, /not due/i);
+  const forced = await app.runDayTick({ force: true });
+  assert.equal(forced.skipped, false);
+  assert.equal(forced.forced, true);
+  assert.ok(forced.research);
+  assert.ok(forced.metrics);
+  const saved = await app.store.read("2026-12-01");
+  assert.ok(saved.settings.lastForcedTickAt);
+  assert.ok(Date.parse(saved.settings.nextTickAt) > now);
+});
+
 test("overlapping autonomy ticks honor the durable tick lock", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-tick-"));
   let now = Date.parse("2026-12-01T17:00:00Z");

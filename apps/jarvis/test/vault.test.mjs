@@ -38,6 +38,8 @@ test("saved account values fill missing production settings and stay off the pag
 
 test("guided setup lists authorize links and missing reasons without secrets", () => {
   const guide = connectionGuide({}, {});
+  assert.match(guide.activation.steps.join(" "), /AI Gateway/);
+  assert.match(guide.activation.steps.join(" "), /JARVIS_ENABLE_NEURAL_SPEECH/);
   assert.equal(guide.steps.length, 4);
   assert.match(guide.steps.find(step => step.id === "gmail").authUrl, /composio/);
   assert.match(guide.steps.find(step => step.id === "shopify").authUrl, /unungx-1m/);

@@ -468,19 +468,28 @@ async function maybeTick(force = false) {
   const previous = state.orb;
   setOrb("working");
   try {
-    const result = await api("/api/work/tick", { method: "POST", body: {}, timeoutMs: 45000 });
+    const result = await api("/api/work/tick", { method: "POST", body: { force: Boolean(force) }, timeoutMs: 60000 });
     if (!result.skipped) {
       const done = result.worker?.completed?.length || 0;
       const drafts = result.worker?.drafts?.length || 0;
       const researched = result.research?.examined;
+      const prospects = result.research?.prospects;
       const parts = [];
       if (done) parts.push(`completed ${done} task${done === 1 ? "" : "s"}`);
       if (drafts) parts.push(`saved ${drafts} unsent draft${drafts === 1 ? "" : "s"}`);
       if (researched != null) parts.push(`research examined ${researched}`);
+      if (prospects) parts.push(`${prospects} prospect${prospects === 1 ? "" : "s"} recorded`);
+      if (result.metrics?.buxme?.connected) parts.push("Buxme metrics refreshed");
+      if (result.metrics?.drivenest?.connected) parts.push("DriveNest metrics refreshed");
+      if (result.trading && !result.trading.error) parts.push("paper trading tick");
       state.notice = parts.length
-        ? `Autonomy tick ${parts.join("; ")}. Drafts and research are not sales.`
+        ? `Work now: ${parts.join("; ")}. Drafts and research are not sales.`
         : (result.note || "Autonomy tick ran. No task finished this pass.");
+      setOrb("executing");
       await refresh({ allowTick: false });
+      if (state.authenticated) render();
+    } else {
+      state.notice = result.note || "Tick skipped.";
       if (state.authenticated) render();
     }
     return result;
@@ -538,11 +547,15 @@ function serviceLabel(name, service) {
   return "Not configured";
 }
 function opsStatus() {
-  const ai = state.status?.connection?.connected === true || state.services?.aiGateway?.connected === true;
-  const persist = state.services?.persistence?.mode;
-  if (!state.desk) return { on: false, text: "Starting" };
-  if (!ai) return { on: false, text: "AI engine off" };
-  if (persist === "supabase" || persist === "redis") return { on: true, text: "AI online" };
+  const link = state.desk?.connection || state.status?.connection || state.services?.aiGateway;
+  const ai = link?.connected === true;
+  const persist = state.desk?.persistence || state.services?.persistence?.mode;
+  if (!state.desk && !state.services) return { on: false, text: "Starting" };
+  if (!ai) {
+    const reason = link?.reason || state.services?.aiGateway?.spendNote || "AI Gateway not connected";
+    return { on: false, text: reason.length > 72 ? "AI engine off · see Settings" : `AI off · ${reason}` };
+  }
+  if (persist === "supabase" || persist === "redis") return { on: true, text: "AI online · durable memory" };
   return { on: true, text: "AI online · local memory" };
 }
 function field(label, control) { return el("label", {}, [label, control]); }
@@ -720,24 +733,37 @@ function metricCard(label, value) {
   ]);
 }
 function liveMetric(key) {
-  const sources = state.desk?.sources || state.status?.sources || state.services?.sources || {};
-  const buxme = sources.buxme || state.status?.autonomy?.sources?.buxme;
-  const drivenest = sources.drivenest || state.status?.autonomy?.sources?.drivenest;
+  const sources = state.desk?.sources || {};
+  const buxme = sources.buxme || {};
+  const drivenest = sources.drivenest || {};
+  const research = sources.research || {};
+  const outreach = sources.outreach || {};
   const pipe = state.desk?.report?.pipeline;
   const counts = state.status?.counts || {};
   const usage = state.status?.usage || {};
-  if (key === "buxmeUsers") return buxme?.connected ? (buxme.users ?? buxme.activeSubscriptions ?? "connected") : "unavailable";
-  if (key === "mrr") return buxme?.connected && Number.isFinite(buxme.mrrCents) ? `$${(buxme.mrrCents / 100).toFixed(0)}` : "unavailable";
-  if (key === "prospects") return pipe?.discovered ?? counts.leads ?? "unavailable";
-  if (key === "emails") return pipe?.contacted ?? "unavailable";
-  if (key === "replies") return pipe?.replies ?? "unavailable";
+  if (key === "buxmeUsers") {
+    if (buxme.connected && Number.isInteger(buxme.subscriptions)) return buxme.subscriptions;
+    return buxme.connected ? "connected" : "unavailable";
+  }
+  if (key === "mrr") return "unavailable";
+  if (key === "prospects") {
+    if (Number.isInteger(research.discovered)) return research.discovered;
+    if (Number.isInteger(pipe?.discovered)) return pipe.discovered;
+    if (Number.isInteger(counts.leads)) return counts.leads;
+    return "unavailable";
+  }
+  if (key === "emails") {
+    if (outreach.ready === true) return pipe?.contacted ?? "ready";
+    return pipe?.contacted ?? "unavailable";
+  }
+  if (key === "replies") return pipe?.replies ?? (state.desk?.waiting || []).length ?? "unavailable";
   if (key === "approvals") return counts.proposed ?? (state.desk?.waiting || []).length ?? 0;
   if (key === "tasksActive") return (counts.running ?? 0) + (counts.approved ?? 0);
   if (key === "aiSpend") {
     if (usage.spendCents != null) return `$${(Number(usage.spendCents) / 100).toFixed(2)}`;
     return usage.requests != null ? `${usage.requests} req` : "unavailable";
   }
-  if (key === "orders") return drivenest?.connected ? (drivenest.orders ?? drivenest.products ?? "connected") : "unavailable";
+  if (key === "orders") return drivenest.connected ? (drivenest.products ?? "connected") : "unavailable";
   return "unavailable";
 }
 function agentRows() {
@@ -750,8 +776,11 @@ function agentRows() {
     ["Financial analytics", t => /revenue|mrr|stripe|finance/i.test(`${t.title}`)],
     ["System monitoring", t => /health|monitor|integrat|system/i.test(`${t.title}`)],
     ["Task scheduling", t => /schedul|tick|autonomy|plan/i.test(`${t.title}`)],
+    ["Paper trading", t => /trad(e|ing)|paper|btc|eth|sol/i.test(`${t.title} ${t.detail || ""}`)],
   ];
   const tasks = state.tasks || [];
+  const research = state.desk?.sources?.research;
+  const autonomy = state.status?.autonomy || state.desk?.autonomy;
   return labels.map(([name, match]) => {
     const hit = tasks.find(match);
     let status = "Idle";
@@ -760,13 +789,17 @@ function agentRows() {
     else if (hit?.status === "proposed") status = "Awaiting approval";
     else if (hit?.status === "blocked") status = "Blocked";
     else if (hit?.status === "failed") status = "Failed";
-    else if (hit?.status === "completed") status = "Idle";
-    return { name, status, task: hit?.title || "No assigned task" };
+    else if (hit?.status === "completed") status = "Completed";
+    else if (name === "Customer acquisition" && research?.examined) status = `Examined ${research.examined}`;
+    else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Scheduled";
+    else if (name === "Paper trading" && state.trading?.paperOnly !== false) status = state.trading?.emergencyStop ? "Paused" : "Paper only";
+    return { name, status, task: hit?.title || (name === "Customer acquisition" && research?.note) || "No assigned task" };
   });
 }
 function modelRouterPanel() {
   const routes = state.services?.aiGateway?.routes || {};
-  const connected = state.services?.aiGateway?.connected === true || state.status?.connection?.connected === true;
+  const link = state.desk?.connection || state.status?.connection || state.services?.aiGateway || {};
+  const connected = link.connected === true;
   const usage = state.status?.usage || {};
   const kinds = [
     ["Routine", "routine"],
@@ -776,15 +809,17 @@ function modelRouterPanel() {
   ];
   return el("aside", { class: "router panel" }, [
     el("p", { class: "kicker" }, ["AI Model Router"]),
-    el("p", { class: connected ? "ok" : "danger" }, [connected ? "Provider linked" : "Provider offline"]),
+    el("p", { class: connected ? "ok" : "danger" }, [connected ? `Provider linked · ${link.auth || state.services?.aiGateway?.auth || "gateway"}` : "Provider offline"]),
+    !connected ? el("p", { class: "muted" }, [link.reason || state.services?.aiGateway?.spendNote || "Waiting for AI Gateway OIDC or API key."]) : null,
     el("div", { class: "list-rows" }, kinds.map(([label, key]) => {
       const model = routes[key]?.[0];
       return el("article", {}, [
         el("strong", {}, [label]),
-        el("p", { class: "muted" }, [model || (connected ? "Route unset" : "Unavailable")]),
+        el("p", { class: "muted" }, [model || "Route unset"]),
       ]);
     })),
     el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $5`]),
+    el("p", { class: "muted" }, [`Speech: ${state.services?.speech?.neural ? "neural British (fable)" : "device British fallback"}`]),
     state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
   ]);
 }
@@ -1314,17 +1349,26 @@ function renderPanel() {
       input.dataset.gate = key;
       return el("label", {}, [input, ` Require approval for ${key}`]);
     });
-    return el("section", { class: "panel" }, [
+    return el("section", { class: "section-body" }, [
       el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
-      el("p", { class: "muted" }, [`Memory: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
+      el("p", { class: "muted" }, [`Memory store: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
       el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
+      el("h2", {}, ["Voice"]),
+      el("p", { class: "muted" }, [`Neural British voice: ${state.services?.speech?.neural ? "on (fable via AI Gateway)" : "waiting on AI Gateway · device British fallback"}. ${state.services?.speech?.note || ""}`]),
+      el("h2", {}, ["Persistent memory"]),
+      el("p", { class: "muted" }, [`Mode: ${state.desk?.persistence || state.services?.persistence?.mode || "unknown"} · ${(state.desk?.memory || []).length} recent notes.`]),
+      (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
+      el("h3", {}, ["Owner authorization still required"]),
+      el("ol", { class: "setup-list" }, [
+        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat + neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). Never raise spend above $5. Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is default-on)."]),
+        el("li", {}, [link("GitHub Actions secrets", "https://github.com/cgoller99/budgetos/settings/secrets/actions"), " — set CRON_SECRET to the Production value, then ", link("Run jarvis-autonomy-tick", "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml"), " once."]),
+        el("li", {}, ["Guided setup for postal, Composio/inbox, Shopify+cost, Twilio — paste one field at a time on iPhone."]),
+      ]),
       renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
-      el("h2", {}, ["Voice"]),
-      el("p", { class: "muted" }, [`Neural British voice: ${state.services?.speech?.neural ? "authorized (fable)" : "off · device British voice fallback"}.`]),
       field("Speech rate", el("input", {
         type: "range", min: "0.75", max: "1.25", step: "0.05", value: String(state.voiceRate || 1),
         oninput: event => {

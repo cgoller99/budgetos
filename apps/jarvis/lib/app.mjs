@@ -57,10 +57,16 @@ export function redisCredentials(env = {}) {
   return url && token ? { url, token } : null;
 }
 
+function neuralSpeechAllowed(env, cred, link) {
+  // Default ON when AI Gateway is connected. Set JARVIS_ENABLE_NEURAL_SPEECH=0 to force browser speech.
+  if (String(env.JARVIS_ENABLE_NEURAL_SPEECH ?? "").trim() === "0") return false;
+  return Boolean(cred?.token && link?.connected);
+}
+
 function speechEngine(env, headers) {
   const cred = gatewayCredential(env, headers);
-  const connected = connectionFor(env, {}, new Date(), headers).connected;
-  return env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && cred.token && connected ? "neural" : "browser";
+  const link = connectionFor(env, {}, new Date(), headers);
+  return neuralSpeechAllowed(env, cred, link) ? "neural" : "browser";
 }
 
 function json(body, status = 200, extra = {}) {
@@ -101,8 +107,10 @@ function services(env, headers, storeMode = "file") {
     },
     speech: {
       browser: true,
-      neural: Boolean(cred.token && link.connected && env.JARVIS_ENABLE_NEURAL_SPEECH === "1"),
-      note: "Device speech works without a provider. Neural speech uses the same AI Gateway credential and JARVIS_ENABLE_NEURAL_SPEECH=1.",
+      neural: neuralSpeechAllowed(env, cred, link),
+      note: neuralSpeechAllowed(env, cred, link)
+        ? "Neural British voice (fable) uses the existing AI Gateway under the $5 daily ceiling."
+        : "Neural voice needs AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY). Device British speech is the fallback. Set JARVIS_ENABLE_NEURAL_SPEECH=0 only to force browser speech.",
     },
     repository: {
       configured: Boolean(env.JARVIS_REPO_ROOT?.trim()),
@@ -418,9 +426,9 @@ export function createApp(options = {}) {
                 })),
               };
             },
-            runDayTick: async () => {
+            runDayTick: async (opts = {}) => {
               await persistWorking(state, day);
-              const result = await runDayTick();
+              const result = await runDayTick({ force: opts?.force === true });
               adoptState(state, await store.read(day));
               return result;
             },
@@ -678,9 +686,9 @@ export function createApp(options = {}) {
       if (request.method === "POST" && path === "/api/speech") {
         const cred = gatewayCredential(env, request.headers);
         const link = connectionFor(env, {}, new Date(nowFn()), request.headers);
-        const enabled = env.JARVIS_ENABLE_NEURAL_SPEECH === "1" && Boolean(cred.token) && link.connected;
+        const enabled = neuralSpeechAllowed(env, cred, link);
         if (!enabled) {
-          return json({ error: "Neural voice is off. AI Gateway OIDC or AI_GATEWAY_API_KEY, plus JARVIS_ENABLE_NEURAL_SPEECH=1, are required. This device can still speak the reply.", fallback: "browser" }, 503);
+          return json({ error: "Neural voice unavailable. Connect AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY) under the $5 cap. Device speech still works.", fallback: "browser" }, 503);
         }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
@@ -850,7 +858,8 @@ export function createApp(options = {}) {
         });
       }
       if (request.method === "POST" && path === "/api/work/tick") {
-        return json(await runDayTick());
+        const body = await readJson(request).catch(() => ({}));
+        return json(await runDayTick({ force: body?.force === true }));
       }
       if (request.method === "POST" && path === "/api/operator/run") {
         const result = await collectInbox("dashboard");
@@ -861,6 +870,7 @@ export function createApp(options = {}) {
         return json({
           ...briefing(current, new Date(nowFn())),
           businesses: businessDesk(current),
+          sources: current.settings?.sources ?? null,
           discoveryArea: current.settings?.discoveryArea ?? "",
           report: current.reports?.at(-1) ?? null,
           retries: (current.settings?.researchRetries ?? []).map(item => ({ area: item.area, attempts: item.attempts, nextAt: item.nextAt })),
@@ -1197,7 +1207,7 @@ export function createApp(options = {}) {
     };
   }
 
-  async function runDayTick() {
+  async function runDayTick({ force = false } = {}) {
     const now = new Date(nowFn());
     const today = dayKey(now);
     let gate = { action: "run" };
@@ -1209,64 +1219,78 @@ export function createApp(options = {}) {
         return;
       }
       const due = !state.settings.nextTickAt || Date.parse(state.settings.nextTickAt) <= now.getTime();
-      if (!due) {
+      if (!due && !force) {
         gate = { action: "skip", note: "Next tick is not due yet.", nextTickAt: state.settings.nextTickAt };
         return;
       }
       const live = applyVault(env, state.vault);
       advanceAutonomy(state, { now, ready: publicIntegrations(live, state.vault).ready });
+      prepareAgencyDemos(state, now, 3);
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
       state.settings.tickStartedAt = now.toISOString();
+      if (force) state.settings.lastForcedTickAt = now.toISOString();
     });
     if (gate.action === "skip") {
       const current = await store.read(today);
       return { skipped: true, nextTickAt: gate.nextTickAt, note: gate.note, persistence: store.mode, locked: /already running/i.test(gate.note || ""), ...publicNotices(current), sent: false };
     }
     let research = null;
+    let metrics = null;
     let worker = { completed: [], failed: [], blocked: [], recovered: [], skipped: [], drafts: [] };
     try {
       const current = await store.read(today);
+      const live = applyVault(env, current.vault);
+      const [shop, growth] = await Promise.all([
+        readShopify(live, fetchImpl),
+        readBuxme(live, fetchImpl),
+      ]);
+      metrics = { buxme: growth, drivenest: shop };
       const prior = current.settings?.sources?.research;
       const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
+      let found = null;
+      let areas = [];
+      let examined = priorExamined;
       if (priorExamined < DAILY_RESEARCH_TARGET) {
-        const live = applyVault(env, current.vault);
         const plan = nextResearch(current, 2);
         const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
         const retries = dueRetries(current, now, 1);
-        const areas = retries.length ? retries : plan.places.slice(0, 1);
-        const found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 10000, prefer });
-        const examined = priorExamined + (Number(found?.scanned) || 0);
-        await store.update(today, state => {
-          if (found?.areas?.length || found?.prospects?.length || found?.checked?.length || found?.error) {
-            applyDiscovery(state, found, { area: found.areas?.join(", ") || areas[0], now });
-          }
-          for (const area of found?.retry ?? []) rememberRetry(state, area, now);
-          for (const area of found?.areas ?? []) clearRetry(state, area);
-          if (found?.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
-          const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
-          const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
-          rememberSources(state, {
-            buxme: state.settings?.sources?.buxme || { connected: false, reason: "Buxme was not probed in this tick." },
-            drivenest: state.settings?.sources?.drivenest || { connected: false, reason: "DriveNest was not probed in this tick." },
-            outreach: state.settings?.sources?.outreach || outreachStatus(live),
-            research: {
-              day: today,
-              examined,
-              prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
-              discovered,
-              note: researchNote(examined, found?.areas || areas, nextPlace),
-            },
-            gmail: state.settings?.connections?.gmail,
-            redis: state.settings?.connections?.redis,
-            resend: state.settings?.connections?.resend,
-            twilio: state.settings?.connections?.twilio,
-            shopify: state.settings?.connections?.shopify,
-            stripe: state.settings?.connections?.stripe,
-          }, now);
-        });
-        research = { examined, areas, prospects: found?.prospects?.length || 0 };
+        areas = retries.length ? retries : plan.places.slice(0, 1);
+        found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 10000, prefer });
+        examined = priorExamined + (Number(found?.scanned) || 0);
       }
+      await store.update(today, state => {
+        if (found?.areas?.length || found?.prospects?.length || found?.checked?.length || found?.error) {
+          applyDiscovery(state, found, { area: found.areas?.join(", ") || areas[0], now });
+        }
+        for (const area of found?.retry ?? []) rememberRetry(state, area, now);
+        for (const area of found?.areas ?? []) clearRetry(state, area);
+        if (found?.advanced) {
+          const plan = nextResearch(current, 2);
+          state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
+        }
+        const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
+        const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
+        rememberSources(state, {
+          buxme: growth,
+          drivenest: shop,
+          outreach: outreachStatus(live),
+          research: {
+            day: today,
+            examined,
+            prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
+            discovered,
+            note: researchNote(examined, found?.areas || areas, nextPlace),
+          },
+          gmail: state.settings?.connections?.gmail,
+          redis: state.settings?.connections?.redis,
+          resend: state.settings?.connections?.resend,
+          twilio: state.settings?.connections?.twilio,
+          shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
+          stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
+        }, now);
+      });
+      research = { examined, areas, prospects: found?.prospects?.length || 0 };
       worker = await executeWorker();
     } finally {
       await store.update(today, state => {
@@ -1283,8 +1307,10 @@ export function createApp(options = {}) {
     const saved = await store.read(today);
     return {
       skipped: false,
+      forced: force === true,
       worker,
       research,
+      metrics,
       trading,
       nextTickAt: saved.settings?.nextTickAt,
       persistence: store.mode,
