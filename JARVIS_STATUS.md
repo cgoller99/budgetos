@@ -28,7 +28,7 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 
 - Work Now runs a business pass when the owner is signed in. Drafts are not sent mail.
 - Memory survives a new process when the store directory or Supabase `jarvis_state` is the same. A local disk store does not survive a production restart.
-- The 15-minute GitHub Actions worker ran once from the schedule on 2 Dec 2026 at 12:02 PM ET. The run succeeded in 30 seconds: `status=200 via=github-oidc`. GitHub Actions has no `CRON_SECRET` set, so the workflow used this repository's OIDC token. Production recorded `lastHostedTick` at 12:03 PM ET with `via` `github-oidc`. This environment still cannot dispatch the workflow (HTTP 403) or read Actions secrets. A second scheduled run is the proof that it recurs. A fork or pull-request token is rejected.
+- The 15-minute GitHub Actions worker ran once from the schedule on 2 Dec 2026 at 12:02 PM ET. The run succeeded in 30 seconds: `status=200 via=github-oidc`. GitHub Actions has no `CRON_SECRET` set, so the workflow used this repository's OIDC token. Production recorded `lastHostedTick` at 12:03 PM ET with `via` `github-oidc`. The 12:20 PM and 12:35 PM ET slots had not created a run by 12:41 PM ET, so one success is not yet a recurring schedule. This environment still cannot dispatch the workflow (HTTP 403) or read Actions secrets. A fork or pull-request token is rejected.
 - Outreach, Buxme publishing, DriveNest publishing, and phone calls stay blocked until the owner completes Guided setup.
 - Trading remains paper-only. Real money is forced off.
 
