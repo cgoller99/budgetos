@@ -1,13 +1,34 @@
-import { SYMBOLS, RESEARCH_INTERVALS, RESEARCH_TRADE_TARGET, RESEARCH_PF_TARGET } from "./constants.mjs";
-import { fetchUniverse, fetchHistory } from "./marketData.mjs";
+import { CRYPTO_BENCHMARK, EQUITY_BENCHMARK, EQUITY_SYMBOLS, SYMBOLS, RESEARCH_INTERVALS, RESEARCH_TRADE_TARGET, RESEARCH_PF_TARGET } from "./constants.mjs";
+import { fetchUniverse, fetchHistory, fetchEquityPack } from "./marketData.mjs";
+import { applyEquityBook, equityMarks } from "./equityBook.mjs";
 import { runAgentSuite } from "./agents.mjs";
 import { evaluateStrategies, exitSignal } from "./strategies.mjs";
 import { closePosition, markPositions, openLong, portfolioSnapshot } from "./broker.mjs";
 import { riskHalt } from "./risk.mjs";
-import { compareStrategies, runBacktest, walkForward, shouldDisable } from "./backtest.mjs";
+import { compareStrategies, passiveBuyHold, runBacktest, walkForward, shouldDisable } from "./backtest.mjs";
 import { maybeMilestone, pushActivity } from "./state.mjs";
 import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./review.mjs";
 import { snapshot } from "./indicators.mjs";
+
+function bookComparison(portfolio, snap, bars, label, symbol) {
+  const bench = passiveBuyHold(bars, { startingCash: snap.startingCash || 1000, costModel: portfolio?.costModel || "crypto" });
+  const strategyReturn = snap.startingCash ? (snap.equity - snap.startingCash) / snap.startingCash : 0;
+  return {
+    id: portfolio?.book || label,
+    label,
+    portfolio: snap,
+    strategyReturn,
+    benchmark: bench.ok ? {
+      symbol: bench.symbol || symbol,
+      return: bench.return,
+      endEquity: bench.endEquity,
+      bars: bench.bars,
+      from: bench.from,
+      to: bench.to,
+    } : { symbol, return: null, error: bench.error || "Benchmark prices are not stored yet." },
+    excessReturn: bench.ok ? strategyReturn - bench.return : null,
+  };
+}
 
 function marksFrom(candles) {
   const marks = {};
@@ -153,6 +174,20 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
   const data = await fetchUniverse(fetchImpl, SYMBOLS);
   const agents = runAgentSuite(data.candles);
   const actions = [];
+  let equityPack = null;
+  let equityError = "";
+  try {
+    const preview = await store.read();
+    const index = Number(preview.equityFocusIndex) || 0;
+    equityPack = await fetchEquityPack({
+      fetchImpl,
+      now,
+      focus: EQUITY_SYMBOLS[index % EQUITY_SYMBOLS.length],
+    });
+    equityPack.focusIndex = index;
+  } catch (error) {
+    equityError = String(error.message || error).slice(0, 180);
+  }
 
   const state = await store.update(current => {
     current.candlesCache = data.candles;
@@ -165,10 +200,9 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
       pushActivity(current, halt.reason, "warn");
       actions.push({ type: "halt", reason: halt.reason });
       maybeMilestone(current, portfolioSnapshot(current.portfolio));
-      return;
     }
 
-    for (const symbol of SYMBOLS) {
+    if (!halt.halt) for (const symbol of SYMBOLS) {
       const bars = data.candles[symbol] || [];
       if (bars.length < 80) {
         actions.push({ type: "skip", symbol, reason: "Insufficient bars" });
@@ -245,6 +279,18 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
       }
     }
 
+    try {
+      if (equityPack) {
+        current.equityFocusIndex = ((equityPack.focusIndex || 0) + 1) % EQUITY_SYMBOLS.length;
+        const equity = applyEquityBook(current, equityPack, now);
+        actions.push(...(equity.actions || []));
+      } else if (equityError) {
+        pushActivity(current, `US equity data skipped: ${equityError}. Crypto paper book continued.`, "warn");
+      }
+    } catch (error) {
+      pushActivity(current, `US equity book skipped: ${String(error.message || error).slice(0, 180)}. Crypto paper book continued.`, "warn");
+    }
+
     current.tradeReview = reviewUnsuccessfulTrades(current.portfolio.closed || [], 12);
     current.observations.push({
       at: now.toISOString(),
@@ -262,6 +308,8 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
   return {
     actions,
     portfolio: portfolioSnapshot(state.portfolio, marksFrom(data.candles)),
+    equity: portfolioSnapshot(state.equityPortfolio || {}, equityMarks(state, now)),
+    equityError: equityError || null,
     errors: data.errors,
     agents: { whale: agents.whale, sentiment: agents.sentiment },
     tradeReview: state.tradeReview || null,
@@ -303,10 +351,17 @@ export function tradingDashboardModel(state) {
     eq += trade.pnl;
     curve.push({ t: trade.closedAt, equity: eq });
   }
+  const equitySnap = portfolioSnapshot(state.equityPortfolio || {}, equityMarks(state));
+  const books = [
+    bookComparison(state.portfolio, snap, state.candlesCache?.[CRYPTO_BENCHMARK], "Cryptocurrency", CRYPTO_BENCHMARK),
+    bookComparison(state.equityPortfolio, equitySnap, state.equityCache?.daily?.[EQUITY_BENCHMARK], "US stocks and ETFs", EQUITY_BENCHMARK),
+  ];
   return {
     isolation: state.isolation,
     realMoneyEnabled: false,
     portfolio: snap,
+    equityPortfolio: equitySnap,
+    books,
     positions: state.portfolio?.positions || [],
     closed: closed.slice(-50).reverse(),
     winRate: closed.length ? wins.length / closed.length : 0,
@@ -319,7 +374,12 @@ export function tradingDashboardModel(state) {
       whale: "not_connected_free_tier",
       sentiment: "not_connected_no_paid_apis",
       market: "binance_public",
+      equity: "nasdaq_public",
     },
+    equityStrategies: state.equityStrategies || {},
+    equityResearch: state.equityResearch || [],
+    equityHistoryNote: state.equityHistoryNote || "US stock and ETF history comes from Nasdaq's public quote API. Only sessions that endpoint returns are stored.",
+    equityLastDataAt: state.equityLastDataAt || null,
     candles: Object.fromEntries(
       Object.entries(state.candlesCache || {}).map(([symbol, bars]) => [
         symbol,

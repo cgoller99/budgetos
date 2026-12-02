@@ -32,7 +32,9 @@ import { commitApprovedSandbox } from "./gitGate.mjs";
 import { beginWorker, createTask, finishWorker, produceTaskResult, reviewTask, suggestTasks } from "./worker.mjs";
 import { createTradingStore, pushActivity } from "./trading/state.mjs";
 import { demoPaperCycle, ingestMarkets, runPaperTick, runResearchPass, tradingDashboardModel } from "./trading/engine.mjs";
-import { ISOLATION_NOTE } from "./trading/constants.mjs";
+import { EQUITY_SYMBOLS, ISOLATION_NOTE } from "./trading/constants.mjs";
+import { fetchEquityPack } from "./trading/marketData.mjs";
+import { applyEquityBook } from "./trading/equityBook.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = join(root, "public");
@@ -576,11 +578,25 @@ export function createApp(options = {}) {
         }
         if (request.method === "POST" && path === "/api/trading/research") {
           const result = await runResearchPass({ store: tradingStore, fetchImpl });
+          let equityResearch = null;
+          try {
+            const preview = await tradingStore.read();
+            const focus = EQUITY_SYMBOLS[(Number(preview.equityFocusIndex) || 0) % EQUITY_SYMBOLS.length];
+            const pack = await fetchEquityPack({ fetchImpl, now: new Date(nowFn()), focus });
+            const updated = await tradingStore.update(current => {
+              current.equityResearchDay = "";
+              applyEquityBook(current, pack, new Date(nowFn()), { trade: false });
+            });
+            equityResearch = updated.equityResearch;
+          } catch (error) {
+            equityResearch = { ok: false, error: String(error.message || error).slice(0, 180) };
+          }
           return json({
             ok: true,
             bars: result.bars,
             rankings: result.rankings,
             walkForward: result.walkForward,
+            equityResearch,
             paperOnly: true,
             realMoney: false,
           });
@@ -597,15 +613,17 @@ export function createApp(options = {}) {
         if (request.method === "POST" && path === "/api/trading/control") {
           const body = await readJson(request);
           const trading = await tradingStore.update(current => {
-            if (body.paused === true || body.paused === false) current.portfolio.paused = body.paused;
-            if (body.emergencyStop === true) current.portfolio.emergencyStop = true;
-            if (body.emergencyStop === false && body.resume === true) {
-              current.portfolio.emergencyStop = false;
-              current.portfolio.paused = false;
+            for (const book of [current.portfolio, current.equityPortfolio].filter(Boolean)) {
+              if (body.paused === true || body.paused === false) book.paused = body.paused;
+              if (body.emergencyStop === true) book.emergencyStop = true;
+              if (body.emergencyStop === false && body.resume === true) {
+                book.emergencyStop = false;
+                book.paused = false;
+              }
             }
             pushActivity(current, current.portfolio.emergencyStop
-              ? "Emergency stop engaged by owner."
-              : current.portfolio.paused ? "Paper trading paused." : "Paper trading controls updated.");
+              ? "Emergency stop engaged on the crypto and US equity paper books."
+              : current.portfolio.paused ? "Both paper books paused." : "Paper trading controls updated.");
           });
           return json({ ok: true, dashboard: tradingDashboardModel(trading), realMoneyEnabled: false });
         }
