@@ -114,7 +114,7 @@ export function summarize(portfolio, equityCurve = [], strategyId = null) {
     finalEquity,
     maxDrawdown: maxDd,
     equityCurve,
-    closed: trades.slice(-200),
+    closed: trades.slice(-2000),
     uncertainty: trades.length < 30
       ? "Too few trades for stable inference."
       : trades.length < 500

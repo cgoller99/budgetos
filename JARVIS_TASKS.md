@@ -3,7 +3,7 @@
 ## Now
 
 1. Voice: play neural audio on the element unlocked by the tap, fall back to device British speech, and show microphone, recognition, TTS, and playback on Testing. Production proof still needs the owner session.
-2. Keep #201 as the only stock/ETF paper book. Do not duplicate it.
+2. The $10,000 walk-forward is recorded. Do not rerun it against the same test window to make the loss disappear. Forward paper starts at the recorded ending cash.
 3. Owner: Actions `CRON_SECRET`, then one successful `jarvis-autonomy-tick` run. Do not call the worker operational before `status=200`.
 4. Guided setup for postal, inbox, Shopify plus supplier cost, and Twilio. No purchases.
 5. Glass, depth, and section completeness continue after voice. Do not mark a tab done when it only restates another page.

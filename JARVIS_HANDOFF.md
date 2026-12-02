@@ -10,7 +10,7 @@ ChatGPT coordinates direction. Cursor implements in this repository. Claude may 
 - Phone calls go only to `JARVIS_VERIFIED_PHONE_NUMBER`, from 8 AM to 9 PM ET, after an approved deal is accepted.
 - Keep the $5 daily model ceiling.
 - Do not put secret values in git, chat, or these files.
-- #198, #199, and #200 are merged. #201 is the open stock/ETF paper book. Do not open a second trading implementation.
+- #198 through #202 are merged. The $10,000 historical simulation lives on the simulation branch and does not reset the $1,000 paper books. Do not open a second trading implementation.
 
 ## Where to edit
 
@@ -27,4 +27,4 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Current gap
 
-#198–#200 are on main. Voice playback, the Memory tab, and Testing diagnostics are the current branch. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. Track D revenue workflows continue without fabricated results.
+#198–#202 are on main. The historical simulation result is a loss on both the five-book $10,000 and the separate autonomous $10,000. Owner must still copy Production `CRON_SECRET` into GitHub Actions and Run `jarvis-autonomy-tick` once. Guided setup supplies postal/inbox/Shopify/Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. Track D revenue workflows continue without fabricated results.

@@ -170,6 +170,7 @@ function render() {
             ? `Auto-disabled: ${Object.values(data.equityStrategies).filter(item => item.enabled === false).map(item => item.id).join(", ")}`
             : "No equity strategy has been auto-disabled.",
         ]),
+        simulationBlock(data?.simulation),
       ]),
       state.error ? el("p", { class: "danger" }, [state.error]) : null,
       state.notice ? el("p", { class: "ok" }, [state.notice]) : null,
@@ -259,6 +260,27 @@ function render() {
     drawCandles(document.getElementById("candles"), bars);
     drawEquity(document.getElementById("equity"), data?.equityCurve || []);
   });
+}
+
+function simulationBlock(report) {
+  if (!report?.books?.length) return null;
+  const rows = [...report.books, report.autonomous].filter(Boolean).map(book => {
+    const row = book.windows?.walk_forward;
+    if (!row) return [book.label, "not run", book.error || "—", "—", "—"];
+    const net = row.net >= 0 ? `+${money(row.net)}` : money(row.net);
+    return [
+      book.label,
+      `${money(row.starting)} → ${money(row.ending)}`,
+      net,
+      String(row.trades),
+      row.benchmarkPrimary?.ok ? `${row.benchmarkPrimary.symbol} ${pct(row.benchmarkPrimary.returnPct)}` : "—",
+    ];
+  });
+  return el("section", { class: "panel" }, [
+    el("h2", {}, ["Historical simulation"]),
+    el("p", { class: "muted" }, ["Simulated walk-forward. Separate from the two $1,000 paper books. Green and red apply in the command center; amounts here are the tested results."]),
+    table(["Book", "Start → end", "Net", "Trades", "Benchmark"], rows, "No simulation stored."),
+  ]);
 }
 
 function stat(label, value) {

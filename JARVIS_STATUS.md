@@ -1,6 +1,6 @@
 # JARVIS status
 
-Production (`https://buxme.co/jarvis`) includes #197 through #200. As of 8:34 PM ET on Dec 1, 2026, `https://buxme.co/jarvis/hologram.mjs` returns JavaScript. JARVIS is not complete.
+Production (`https://buxme.co/jarvis`) includes #197 through #202. JARVIS is not complete.
 
 ## Merged
 
@@ -8,11 +8,12 @@ Production (`https://buxme.co/jarvis`) includes #197 through #200. As of 8:34 PM
 - **#198** paper-only crypto Trading Intelligence
 - **#199** command center, hologram, British voice default, memory tools
 - **#200** public hologram module so the command center can boot
+- **#201** separate $1,000 US stock and ETF paper book
+- **#202** voice playback path, Memory tab, Testing diagnostics
 
-## Open and in progress
+## Historical simulation
 
-- **#201** separate $1,000 US stock and ETF paper book (Nasdaq public data, session rules, dividends, splits, benchmarks). Not merged. Do not start a second copy of that work.
-- Voice playback fix, Memory tab, and Testing diagnostics are the next branch. Neural audio still requires the production AI Gateway. This environment has no gateway credential, so production speech was not played here.
+A walk-forward on public prices, separate from the two $1,000 paper books, finished at 9:02 PM ET on December 1, 2026. Five $2,000 books ended at $9,956.26, a loss of $43.74. A separate $10,000 autonomous book ended at $9,872.34, a loss of $127.66. Details are in `JARVIS_TRADING.md`. This is not forward paper trading and not live trading. Neural speech on production is still unproven from this environment.
 
 ## What is actually true
 

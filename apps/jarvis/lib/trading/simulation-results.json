@@ -1,0 +1,5609 @@
+{
+  "generatedAt": "2026-12-02T02:02:36.605Z",
+  "kind": "historical_simulation",
+  "realMoney": false,
+  "startingCash": 10000,
+  "autonomousStartingCash": 10000,
+  "scoredThrough": "2026-12-01T14:30:00.000Z",
+  "limitations": [
+    "These figures are historical simulations on public prices. They are not forward paper-trading results and not live-trading results.",
+    "The existing $1,000 cryptocurrency book and $1,000 stock book were not reset and were not used as inputs.",
+    "A strategy can be chosen only from the previous 252 closed bars, with a 5-bar gap before the test window. The reported walk-forward numbers exclude that training window.",
+    "No strategy was accepted unless its training window had at least 8 trades, a profit factor above 1, and a positive net. Otherwise the symbol stayed in cash.",
+    "Position size is 0.5% of equity at risk, with no leverage. Buy-and-hold benchmarks invest the whole cash balance. A smaller strategy return can sit next to a larger benchmark move because most simulated cash is idle.",
+    "Meme-coin trades carry an extra 50 basis-point round-trip liquidity charge. That charge is an assumption. Quote-level spreads and ownership concentration were not available from the free feed.",
+    "Partial fills are not modeled. A signal fills at the next bar's open plus the fee, spread, and slippage, or it does not fill.",
+    "Simulated shorts post cash collateral equal to the notional and pay a borrow charge (3 basis points per daily crypto bar, about 0.3 basis points per daily stock bar). They are not sent to the paper broker.",
+    "Nasdaq daily prices from 2023 show no 10-for-1 gap in NVDA around June 2024, so that split was not applied a second time. Listed cash dividends are added to the passive benchmark only. Nasdaq does not publish dividend history for non-Nasdaq listings, so SPY and other NYSE-listed funds are price-only in that benchmark.",
+    "Beating a fully invested buy-and-hold benchmark while most cash sits idle is not treated as proof of skill. The dollar net is the result that matters.",
+    "Foreign exchange, commodities, precious metals, bonds, REITs, and international stocks were not simulated. No free source returned a usable multi-year history for them from this environment.",
+    "No news-driven strategy was run. A timestamped free news archive was not connected, and headlines were not invented.",
+    "Sharpe and Sortino are omitted unless a window has at least 30 trades and 60 daily equity points."
+  ],
+  "sources": [
+    {
+      "symbol": "BTCUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "ETHUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "SOLUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "XRPUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "DOGEUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "SHIBUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "PEPEUSDT",
+      "bars": 1199,
+      "from": "2023-08-21T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "BONKUSDT",
+      "bars": 1083,
+      "from": "2023-12-15T00:00:00.000Z",
+      "to": "2026-12-01T00:00:00.000Z",
+      "source": "binance_vision",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "AAPL",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "MSFT",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "NVDA",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "TSLA",
+      "bars": 982,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-12-01T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "AMZN",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "GOOGL",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "META",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "SPY",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "QQQ",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "VOO",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "VTI",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    },
+    {
+      "symbol": "SCHD",
+      "bars": 981,
+      "from": "2023-01-03T14:30:00.000Z",
+      "to": "2026-11-30T14:30:00.000Z",
+      "source": "nasdaq_public",
+      "ok": true,
+      "error": null
+    }
+  ],
+  "books": [
+    {
+      "id": "major_crypto",
+      "label": "Major cryptocurrencies",
+      "kind": "historical_simulation",
+      "startingCash": 2000,
+      "executed": true,
+      "scaleNote": "Each symbol was researched at $1,000 and scaled linearly to its share of this book. Position size stays at 0.5% of that symbol's cash.",
+      "missing": [],
+      "windows": {
+        "walk_forward": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1930.413468005909,
+          "grossProfit": 139.63071175352087,
+          "grossLoss": 209.21724374761175,
+          "net": -69.58653199409098,
+          "returnPct": -0.034793265997045485,
+          "trades": 207,
+          "wins": 77,
+          "losses": 130,
+          "winRate": 0.3719806763285024,
+          "profitFactor": 0.6673958095058538,
+          "maxDrawdown": 0.0417605624093844,
+          "sharpe": -0.9355261935995818,
+          "sortino": -1.2418079429752948,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 17.90037767974503,
+          "avgWin": 1.8133858669288425,
+          "avgLoss": -1.6093634134431674,
+          "best": 8.738398873840282,
+          "worst": -6.280009747704774,
+          "bestStrategy": {
+            "id": "breakout",
+            "pnl": -0.27566821235917516
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -43.37029743340804
+          },
+          "longNet": -61.651036332986465,
+          "shortNet": -7.935495661104497,
+          "longTrades": 198,
+          "shortTrades": 9,
+          "from": 1714348800000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1912.0097617269676,
+            "returnPct": -0.043995119136516214,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1885.1393446545262,
+            "returnPct": -0.057430327672736925,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.02263706167569144
+        },
+        "one_year": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1942.2353300845584,
+          "grossProfit": 29.573011938250854,
+          "grossLoss": 87.3376818536924,
+          "net": -57.764669915441566,
+          "returnPct": -0.028882334957720784,
+          "trades": 84,
+          "wins": 26,
+          "losses": 58,
+          "winRate": 0.30952380952380953,
+          "profitFactor": 0.33860541418755996,
+          "maxDrawdown": 0.029940936317783932,
+          "sharpe": -2.1688638856319864,
+          "sortino": -2.381929702437332,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 7.926209955578923,
+          "avgWin": 1.1374235360865712,
+          "avgLoss": -1.505822100925731,
+          "best": 3.319883738960236,
+          "worst": -4.113941376026112,
+          "bestStrategy": {
+            "id": "mean_reversion",
+            "pnl": -7.307398632457261
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -29.307865360686563
+          },
+          "longNet": -49.829174254337076,
+          "shortNet": -7.935495661104497,
+          "longTrades": 75,
+          "shortTrades": 9,
+          "from": 1764547200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1096.019820310616,
+            "returnPct": -0.4519900898446919,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1316.81474960326,
+            "returnPct": -0.34159262519836997,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.31271029024064917
+        },
+        "ninety_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1985.2385407495126,
+          "grossProfit": 4.624671155158794,
+          "grossLoss": 19.386130405646306,
+          "net": -14.761459250487512,
+          "returnPct": -0.007380729625243756,
+          "trades": 14,
+          "wins": 5,
+          "losses": 9,
+          "winRate": 0.35714285714285715,
+          "profitFactor": 0.2385556611035607,
+          "maxDrawdown": 0.008289347682411099,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 1.415608852938173,
+          "avgWin": 0.9249342310317588,
+          "avgLoss": -2.154014489516256,
+          "best": 1.8324257282990004,
+          "worst": -4.113941376026112,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": -14.761459250487512
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -14.761459250487512
+          },
+          "longNet": -14.761459250487512,
+          "shortNet": 0,
+          "longTrades": 14,
+          "shortTrades": 0,
+          "from": 1788307200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1437.2596459837057,
+            "returnPct": -0.28137017700814715,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1536.5304120274534,
+            "returnPct": -0.23173479398627328,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.22435406436102953
+        },
+        "thirty_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2000,
+          "grossProfit": 0,
+          "grossLoss": 0,
+          "net": 0,
+          "returnPct": 0,
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "winRate": 0,
+          "profitFactor": 0,
+          "maxDrawdown": 0,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0,
+          "avgWin": 0,
+          "avgLoss": 0,
+          "best": null,
+          "worst": null,
+          "bestStrategy": null,
+          "worstStrategy": null,
+          "longNet": 0,
+          "shortNet": 0,
+          "longTrades": 0,
+          "shortTrades": 0,
+          "from": 1793491200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1506.1008201741245,
+            "returnPct": -0.2469495899129378,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1533.6980648647468,
+            "returnPct": -0.23315096756762654,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.23315096756762654
+        },
+        "thirty_days_4h": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2000,
+          "grossProfit": 0,
+          "grossLoss": 0,
+          "net": 0,
+          "returnPct": 0,
+          "trades": 0,
+          "wins": 0,
+          "losses": 0,
+          "winRate": 0,
+          "profitFactor": 0,
+          "maxDrawdown": 0,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0,
+          "avgWin": 0,
+          "avgLoss": 0,
+          "best": null,
+          "worst": null,
+          "bestStrategy": null,
+          "worstStrategy": null,
+          "longNet": 0,
+          "shortNet": 0,
+          "longTrades": 0,
+          "shortTrades": 0,
+          "from": 1793577600000,
+          "to": 1796155200000,
+          "interval": "4h",
+          "note": "Strategy chosen on the prior 30 days of 4-hour bars. Scored only on the following 30 days.",
+          "selection": {
+            "BTCUSDT": null,
+            "ETHUSDT": null,
+            "SOLUSDT": null,
+            "XRPUSDT": null
+          }
+        },
+        "ninety_days_4h": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1901.2312236312669,
+          "grossProfit": 22.612726652302833,
+          "grossLoss": 121.38150302103608,
+          "net": -98.76877636873324,
+          "returnPct": -0.04938438818436662,
+          "trades": 51,
+          "wins": 12,
+          "losses": 39,
+          "winRate": 0.23529411764705882,
+          "profitFactor": 0.18629466672845468,
+          "maxDrawdown": 0.04938438818436634,
+          "sharpe": -13.31300888342873,
+          "sortino": -12.96791812547009,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 10.46122034657648,
+          "avgWin": 1.8843938876919026,
+          "avgLoss": -3.1123462313086177,
+          "best": 8.551450255848707,
+          "worst": -9.6169990449294,
+          "bestStrategy": {
+            "id": "volume_impulse",
+            "pnl": -20.646312149733298
+          },
+          "worstStrategy": {
+            "id": "breakout",
+            "pnl": -42.12633148369032
+          },
+          "longNet": -98.76877636873324,
+          "shortNet": 0,
+          "longTrades": 51,
+          "shortTrades": 0,
+          "from": 1788393600000,
+          "to": 1796155200000,
+          "interval": "4h",
+          "note": "Strategy chosen on the prior 90 days of 4-hour bars. Scored only on the following 90 days.",
+          "selection": {
+            "BTCUSDT": "breakout",
+            "ETHUSDT": "volume_impulse",
+            "SOLUSDT": "breakout",
+            "XRPUSDT": "trend_following"
+          }
+        }
+      },
+      "symbols": [
+        {
+          "symbol": "BTCUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 41,
+              "trainProfitFactor": 2.666157850725074,
+              "testTrades": 13,
+              "testNet": -8.13275363249128
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 27,
+              "trainProfitFactor": 1.0212981765023967,
+              "testTrades": 25,
+              "testNet": 18.368035883568986
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.246865634559303,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 2.440281231209712,
+              "testTrades": 8,
+              "testNet": -1.202770632984702
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7078410081888384,
+              "testTrades": 8,
+              "testNet": -0.05745100276172366
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.4341661783120965,
+              "testTrades": 13,
+              "testNet": -3.585677910604705
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 29,
+              "trainProfitFactor": 1.2537455993349056,
+              "testTrades": 6,
+              "testNet": -4.0414526428234225
+            }
+          ]
+        },
+        {
+          "symbol": "ETHUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.600515558867782,
+              "testTrades": 1,
+              "testNet": 0.5888027252664116
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.6747143977321852,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.6491775307268652,
+              "testTrades": 11,
+              "testNet": 6.133604746918323
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 32,
+              "trainProfitFactor": 2.5330485669286147,
+              "testTrades": 8,
+              "testNet": -9.100852598923694
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 1.5021583944850017,
+              "testTrades": 13,
+              "testNet": -8.839546777016547
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.357635984007786,
+              "testTrades": 2,
+              "testNet": -2.2924078765670775
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 32,
+              "trainProfitFactor": 1.7338713949594553,
+              "testTrades": 3,
+              "testNet": -3.7190797511842035
+            }
+          ]
+        },
+        {
+          "symbol": "SOLUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 6.616694670253967,
+              "testTrades": 2,
+              "testNet": -2.367843380426983
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.3732149262673217,
+              "testTrades": 2,
+              "testNet": 1.5033724428013961
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.7865820601355147,
+              "testTrades": 14,
+              "testNet": 0.5304849950487807
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 28,
+              "trainProfitFactor": 1.7939807218620931,
+              "testTrades": 9,
+              "testNet": -15.641189605523842
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.4490575501977407,
+              "testTrades": 9,
+              "testNet": -7.307398632457261
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.151494476751437,
+              "testTrades": 2,
+              "testNet": -1.4455171850914912
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 1.369352870563499,
+              "testTrades": 3,
+              "testNet": -4.679091039801783
+            }
+          ]
+        },
+        {
+          "symbol": "XRPUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.9455297462285954,
+              "testTrades": 7,
+              "testNet": -1.9998711606588842
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.3755885028527515,
+              "testTrades": 6,
+              "testNet": 0.24013021436916837
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 4.987168005776862,
+              "testTrades": 2,
+              "testNet": -0.49464853551128307
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 25,
+              "trainProfitFactor": 3.9933066540704667,
+              "testTrades": 18,
+              "testNet": 4.347724959818173
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 20,
+              "trainProfitFactor": 1.5334445851053065,
+              "testTrades": 6,
+              "testNet": -9.610256412352324
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.4532889931335076,
+              "testTrades": 9,
+              "testNet": -10.261472768576962
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.1005635905705455,
+              "testTrades": 5,
+              "testNet": -4.197570599445928
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.0171068518720892,
+              "testTrades": 2,
+              "testNet": -2.321835816678103
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "meme_alt",
+      "label": "Meme coins and altcoins",
+      "kind": "historical_simulation",
+      "startingCash": 2000,
+      "executed": true,
+      "scaleNote": "Each symbol was researched at $1,000 and scaled linearly to its share of this book. Position size stays at 0.5% of that symbol's cash.",
+      "missing": [],
+      "windows": {
+        "walk_forward": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2009.349237898144,
+          "grossProfit": 233.85787192183528,
+          "grossLoss": 224.50863402369106,
+          "net": 9.349237898144134,
+          "returnPct": 0.004674618949072067,
+          "trades": 246,
+          "wins": 106,
+          "losses": 140,
+          "winRate": 0.43089430894308944,
+          "profitFactor": 1.0416431106928281,
+          "maxDrawdown": 0.02015923126121339,
+          "sharpe": 0.10776378253968923,
+          "sortino": 0.18783132073676082,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 39.30101242633545,
+          "avgWin": 2.2062063388852384,
+          "avgLoss": -1.603633100169222,
+          "best": 16.347540352444778,
+          "worst": -5.229873347921115,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": 36.06859160415833
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -27.39267147426701
+          },
+          "longNet": 10.688212180320939,
+          "shortNet": -1.3389742821768076,
+          "longTrades": 239,
+          "shortTrades": 7,
+          "from": 1714348800000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 554.8318977375187,
+            "returnPct": -0.7225840511312407,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1885.1393446545262,
+            "returnPct": -0.057430327672736925,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.062104946621808994
+        },
+        "one_year": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1961.8423896777304,
+          "grossProfit": 44.680525406840225,
+          "grossLoss": 82.83813572910992,
+          "net": -38.157610322269704,
+          "returnPct": -0.019078805161134853,
+          "trades": 79,
+          "wins": 30,
+          "losses": 49,
+          "winRate": 0.379746835443038,
+          "profitFactor": 0.5393714502816747,
+          "maxDrawdown": 0.02139327926061728,
+          "sharpe": -1.4373611619447964,
+          "sortino": -1.8208644797791722,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 14.409226919600556,
+          "avgWin": 1.4893508468946741,
+          "avgLoss": -1.6905741985532636,
+          "best": 8.72639173967583,
+          "worst": -5.229873347921115,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": -0.6147914804329004
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -28.64019535310924
+          },
+          "longNet": -36.81863604009292,
+          "shortNet": -1.3389742821768076,
+          "longTrades": 72,
+          "shortTrades": 7,
+          "from": 1764547200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 909.7307603242949,
+            "returnPct": -0.5451346198378526,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1316.81474960326,
+            "returnPct": -0.34159262519836997,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.3225138200372351
+        },
+        "ninety_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1979.7018189625194,
+          "grossProfit": 8.244404804159736,
+          "grossLoss": 28.54258584164036,
+          "net": -20.298181037480624,
+          "returnPct": -0.010149090518740312,
+          "trades": 30,
+          "wins": 10,
+          "losses": 20,
+          "winRate": 0.3333333333333333,
+          "profitFactor": 0.28884575664942364,
+          "maxDrawdown": 0.010149090518739967,
+          "sharpe": -3.8667848652962977,
+          "sortino": -3.970387532211173,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 4.821747740682707,
+          "avgWin": 0.8244404804159735,
+          "avgLoss": -1.427129292082018,
+          "best": 2.1210526966128476,
+          "worst": -4.035681164228994,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": -3.8243391454569826
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -11.531644138881806
+          },
+          "longNet": -20.298181037480624,
+          "shortNet": 0,
+          "longTrades": 30,
+          "shortTrades": 0,
+          "from": 1788307200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1562.3312405784245,
+            "returnPct": -0.21883437971078779,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1536.5304120274534,
+            "returnPct": -0.23173479398627328,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.22158570346753298
+        },
+        "thirty_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1989.6105438590416,
+          "grossProfit": 2.1564386488261422,
+          "grossLoss": 12.545894789784558,
+          "net": -10.389456140958414,
+          "returnPct": -0.005194728070479207,
+          "trades": 12,
+          "wins": 4,
+          "losses": 8,
+          "winRate": 0.3333333333333333,
+          "profitFactor": 0.17188400548217678,
+          "maxDrawdown": 0.0051947280704789595,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 1.7940545541950725,
+          "avgWin": 0.5391096622065356,
+          "avgLoss": -1.5682368487230698,
+          "best": 0.8858679628003305,
+          "worst": -4.035681164228994,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": -1.9436511643337073
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -8.445804976624709
+          },
+          "longNet": -10.389456140958414,
+          "shortNet": 0,
+          "longTrades": 12,
+          "shortTrades": 0,
+          "from": 1793491200000,
+          "to": 1796083200000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1481.8229575621579,
+            "returnPct": -0.2590885212189211,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "BTCUSDT",
+            "ending": 1533.6980648647468,
+            "returnPct": -0.23315096756762654,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.22795623949714733
+        },
+        "thirty_days_4h": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1989.6823196464584,
+          "grossProfit": 2.8988834283627876,
+          "grossLoss": 13.216563781904515,
+          "net": -10.317680353541727,
+          "returnPct": -0.005158840176770863,
+          "trades": 6,
+          "wins": 1,
+          "losses": 5,
+          "winRate": 0.16666666666666666,
+          "profitFactor": 0.21933714967061255,
+          "maxDrawdown": 0.005158840176770809,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 2.068121160120938,
+          "avgWin": 2.8988834283627876,
+          "avgLoss": -2.643312756380903,
+          "best": 2.8988834283627876,
+          "worst": -3.7260068058207443,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": -10.317680353541727
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -10.317680353541727
+          },
+          "longNet": -10.317680353541727,
+          "shortNet": 0,
+          "longTrades": 6,
+          "shortTrades": 0,
+          "from": 1793577600000,
+          "to": 1796155200000,
+          "interval": "4h",
+          "note": "Strategy chosen on the prior 30 days of 4-hour bars. Scored only on the following 30 days.",
+          "selection": {
+            "DOGEUSDT": null,
+            "SHIBUSDT": null,
+            "PEPEUSDT": "trend_following",
+            "BONKUSDT": null
+          }
+        },
+        "ninety_days_4h": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1917.3838275131488,
+          "grossProfit": 32.76065249386404,
+          "grossLoss": 115.37682498071514,
+          "net": -82.61617248685107,
+          "returnPct": -0.04130808624342554,
+          "trades": 52,
+          "wins": 10,
+          "losses": 42,
+          "winRate": 0.19230769230769232,
+          "profitFactor": 0.28394482600244786,
+          "maxDrawdown": 0.04255417184329542,
+          "sharpe": -10.920143780443878,
+          "sortino": -11.266121693009143,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 23.119767241854372,
+          "avgWin": 3.2760652493864044,
+          "avgLoss": -2.7470672614455984,
+          "best": 7.11019134234738,
+          "worst": -7.027657678984677,
+          "bestStrategy": {
+            "id": "simulated_short",
+            "pnl": -4.241626156214716
+          },
+          "worstStrategy": {
+            "id": "breakout",
+            "pnl": -78.37454633063635
+          },
+          "longNet": -78.37454633063635,
+          "shortNet": -4.241626156214716,
+          "longTrades": 27,
+          "shortTrades": 25,
+          "from": 1788393600000,
+          "to": 1796155200000,
+          "interval": "4h",
+          "note": "Strategy chosen on the prior 90 days of 4-hour bars. Scored only on the following 90 days.",
+          "selection": {
+            "DOGEUSDT": "breakout",
+            "SHIBUSDT": "breakout",
+            "PEPEUSDT": "breakout",
+            "BONKUSDT": "simulated_short"
+          }
+        }
+      },
+      "symbols": [
+        {
+          "symbol": "DOGEUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 3.8805704628749558,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 22,
+              "trainProfitFactor": 1.8154192586557516,
+              "testTrades": 23,
+              "testNet": 32.5096291018303
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 7.528664216002891,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 20,
+              "trainProfitFactor": 1.7914064826691607,
+              "testTrades": 20,
+              "testNet": 1.9243431847836483
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.3596946978789952,
+              "testTrades": 5,
+              "testNet": -3.698276394337995
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.069993218864005,
+              "testTrades": 4,
+              "testNet": 4.285090382846766
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.8222018183361224,
+              "testTrades": 2,
+              "testNet": -1.4534774302864193
+            }
+          ]
+        },
+        {
+          "symbol": "SHIBUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 10.143854128526073,
+              "testTrades": 3,
+              "testNet": -8.33486779076183
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 3.8288075233467396,
+              "testTrades": 24,
+              "testNet": 15.628862143733912
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 22,
+              "trainProfitFactor": 1.9839983334682205,
+              "testTrades": 6,
+              "testNet": 2.051885909737795
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.653394601241048,
+              "testTrades": 8,
+              "testNet": 1.652807396285521
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.313282505115382,
+              "testTrades": 4,
+              "testNet": -5.013631121363659
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.825983766127491,
+              "testTrades": 9,
+              "testNet": -8.028227487739255
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 9,
+              "trainProfitFactor": 2.1466818999237343,
+              "testTrades": 3,
+              "testNet": -4.522451754682924
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.2799960526594607,
+              "testTrades": 9,
+              "testNet": -6.8406373635281135
+            }
+          ]
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 5.493328569100699,
+              "testTrades": 8,
+              "testNet": 4.659566948870962
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 30,
+              "trainProfitFactor": 3.423508524054097,
+              "testTrades": 21,
+              "testNet": 17.24742739180232
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.7028449410548037,
+              "testTrades": 1,
+              "testNet": 1.5914152235741454
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 2.283901864398946,
+              "testTrades": 15,
+              "testNet": -12.784629025353995
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 9.762853539174461,
+              "testTrades": 9,
+              "testNet": 3.785504031949017
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 2.2277160995452414,
+              "testTrades": 11,
+              "testNet": -8.513122584337577
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 24,
+              "trainProfitFactor": 1.954592794189293,
+              "testTrades": 11,
+              "testNet": -3.8538206680803118
+            }
+          ]
+        },
+        {
+          "symbol": "BONKUSDT",
+          "bars": 1083,
+          "from": "2023-12-15T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-08-23T00:00:00.000Z",
+              "to": "2024-12-26T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.6940906713544466,
+              "testTrades": 9,
+              "testNet": 11.263539069671921
+            },
+            {
+              "from": "2024-12-27T00:00:00.000Z",
+              "to": "2025-05-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 2.470320142701233,
+              "testTrades": 6,
+              "testNet": 2.0192519475535704
+            },
+            {
+              "from": "2025-05-02T00:00:00.000Z",
+              "to": "2025-09-04T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.2949151419061184,
+              "testTrades": 9,
+              "testNet": 4.172699591837867
+            },
+            {
+              "from": "2025-09-05T00:00:00.000Z",
+              "to": "2026-01-08T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 2.1760190975000526,
+              "testTrades": 5,
+              "testNet": 6.1668424096161445
+            },
+            {
+              "from": "2026-01-09T00:00:00.000Z",
+              "to": "2026-05-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.5490182879806944,
+              "testTrades": 11,
+              "testNet": -1.199553349446532
+            },
+            {
+              "from": "2026-05-15T00:00:00.000Z",
+              "to": "2026-09-17T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.9348970522390432,
+              "testTrades": 4,
+              "testNet": -5.279528351877783
+            },
+            {
+              "from": "2026-09-18T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.0531243986269048,
+              "testTrades": 6,
+              "testNet": -2.744081530161438
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stocks",
+      "label": "Individual stocks",
+      "kind": "historical_simulation",
+      "startingCash": 2000,
+      "executed": true,
+      "scaleNote": "Each symbol was researched at $1,000 and scaled linearly to its share of this book. Position size stays at 0.5% of that symbol's cash.",
+      "missing": [],
+      "windows": {
+        "walk_forward": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2034.1951113266637,
+          "grossProfit": 165.76733469106327,
+          "grossLoss": 131.57222336439958,
+          "net": 34.195111326663685,
+          "returnPct": 0.01709755566333184,
+          "trades": 324,
+          "wins": 186,
+          "losses": 138,
+          "winRate": 0.5740740740740741,
+          "profitFactor": 1.2598961274064484,
+          "maxDrawdown": 0.005557965957549052,
+          "sharpe": 0.7066721779341391,
+          "sortino": 1.1764483605689808,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 2.643576921146485,
+          "avgWin": 0.8912222295218455,
+          "avgLoss": -0.953421908437678,
+          "best": 6.2067597784134705,
+          "worst": -4.886263093066012,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": 21.17096902105298
+          },
+          "worstStrategy": {
+            "id": "momentum",
+            "pnl": -2.6199340929359245
+          },
+          "longNet": 35.68564736234214,
+          "shortNet": -1.4905360356784605,
+          "longTrades": 320,
+          "shortTrades": 4,
+          "from": 1704378600000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 4014.662108396618,
+            "returnPct": 1.0073310541983092,
+            "dividendCash": 25.40992094949067
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 3127.5401725878087,
+            "returnPct": 0.5637700862939043,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.5466725306305725
+        },
+        "one_year": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1996.8284467402846,
+          "grossProfit": 27.519347815996685,
+          "grossLoss": 30.690901075712226,
+          "net": -3.171553259715536,
+          "returnPct": -0.001585776629857768,
+          "trades": 71,
+          "wins": 34,
+          "losses": 37,
+          "winRate": 0.4788732394366197,
+          "profitFactor": 0.8966614485546857,
+          "maxDrawdown": 0.00548557674594024,
+          "sharpe": -0.29025578388881323,
+          "sortino": -0.4167093307669169,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 0.47594752851703453,
+          "avgWin": 0.809392582823432,
+          "avgLoss": -0.8294838128570872,
+          "best": 2.745227976805255,
+          "worst": -2.1742009429929396,
+          "bestStrategy": {
+            "id": "mean_reversion",
+            "pnl": 2.9390812206297636
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -5.809070662955859
+          },
+          "longNet": -1.681017224037077,
+          "shortNet": -1.4905360356784605,
+          "longTrades": 67,
+          "shortTrades": 4,
+          "from": 1764599400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 2052.8982488599877,
+            "returnPct": 0.02644912442999381,
+            "dividendCash": 5.831569987917855
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 2157.6391962741727,
+            "returnPct": 0.07881959813708628,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.08040537476694405
+        },
+        "ninety_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1997.4412257379054,
+          "grossProfit": 4.182253249450307,
+          "grossLoss": 6.741027511544937,
+          "net": -2.5587742620946305,
+          "returnPct": -0.0012793871310473152,
+          "trades": 15,
+          "wins": 6,
+          "losses": 9,
+          "winRate": 0.4,
+          "profitFactor": 0.620417768995546,
+          "maxDrawdown": 0.0019915106367209457,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0.10216469272133928,
+          "avgWin": 0.6970422082417178,
+          "avgLoss": -0.7490030568383264,
+          "best": 1.3679737298968502,
+          "worst": -1.9578475366036925,
+          "bestStrategy": {
+            "id": "mean_reversion",
+            "pnl": 0.2177269711661154
+          },
+          "worstStrategy": {
+            "id": "simulated_short",
+            "pnl": -1.2764204781420048
+          },
+          "longNet": -1.2823537839526256,
+          "shortNet": -1.2764204781420048,
+          "longTrades": 12,
+          "shortTrades": 3,
+          "from": 1788359400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1948.6819703281278,
+            "returnPct": -0.025659014835936134,
+            "dividendCash": 1.5443452460293812
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1907.3148363365947,
+            "returnPct": -0.0463425818317027,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.04506319470065538
+        },
+        "thirty_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1999.1502364726375,
+          "grossProfit": 2.400012228399212,
+          "grossLoss": 3.2497757557616875,
+          "net": -0.8497635273624757,
+          "returnPct": -0.0004248817636812379,
+          "trades": 8,
+          "wins": 4,
+          "losses": 4,
+          "winRate": 0.5,
+          "profitFactor": 0.7385162573584075,
+          "maxDrawdown": 0.0012889414134505334,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0.05058977034439332,
+          "avgWin": 0.600003057099803,
+          "avgLoss": -0.8124439389404219,
+          "best": 1.3679737298968502,
+          "worst": -1.9578475366036925,
+          "bestStrategy": {
+            "id": "mean_reversion",
+            "pnl": 0.990379344857603
+          },
+          "worstStrategy": {
+            "id": "simulated_short",
+            "pnl": -1.2764204781420048
+          },
+          "longNet": 0.42665695077952903,
+          "shortNet": -1.2764204781420048,
+          "longTrades": 5,
+          "shortTrades": 3,
+          "from": 1793543400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1966.981388522975,
+            "returnPct": -0.016509305738512503,
+            "dividendCash": 0.7594587287363894
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1928.5365235668853,
+            "returnPct": -0.035731738216557396,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.03530685645287616
+        }
+      },
+      "symbols": [
+        {
+          "symbol": "AAPL",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "volatility_breakout",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 2.265950334416161,
+              "testTrades": 10,
+              "testNet": 8.58020007266854
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 3.599367605107672,
+              "testTrades": 9,
+              "testNet": -5.95041988353481
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.6262671274485798,
+              "testTrades": 6,
+              "testNet": 2.016964277033752
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.8195635634405591,
+              "testTrades": 5,
+              "testNet": 1.7197771205034613
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.6002323421154163,
+              "testTrades": 3,
+              "testNet": -0.563722394078074
+            }
+          ]
+        },
+        {
+          "symbol": "MSFT",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "simulated_short",
+          "lastKind": "short",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 43,
+              "trainProfitFactor": 1.9867854072555409,
+              "testTrades": 29,
+              "testNet": 10.038117769061841
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.1342337440934402,
+              "testTrades": 1,
+              "testNet": 0.042003680673129144
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 8.06041315091677,
+              "testTrades": 4,
+              "testNet": 0.5044848125276076
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 2.0812172255266215,
+              "testTrades": 4,
+              "testNet": -1.9867245286783657
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 10,
+              "trainProfitFactor": 4.377683183544828,
+              "testTrades": 4,
+              "testNet": -1.4905360356784607
+            }
+          ]
+        },
+        {
+          "symbol": "NVDA",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "trend_pullback",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 45,
+              "trainProfitFactor": 1.536507070801121,
+              "testTrades": 35,
+              "testNet": 18.154366949156103
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 46,
+              "trainProfitFactor": 2.4305341984300104,
+              "testTrades": 24,
+              "testNet": -2.658132318598977
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.180356375549755,
+              "testTrades": 3,
+              "testNet": -0.22994833613229862
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 33,
+              "trainProfitFactor": 1.0497494374444523,
+              "testTrades": 29,
+              "testNet": 3.269880124743683
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 41,
+              "trainProfitFactor": 2.116153296858829,
+              "testTrades": 20,
+              "testNet": -3.6536916904720522
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.366662483428453,
+              "testTrades": 5,
+              "testNet": 1.0167446729394627
+            }
+          ]
+        },
+        {
+          "symbol": "TSLA",
+          "bars": 982,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-12-01T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 5.305615162486793,
+              "testTrades": 10,
+              "testNet": -0.13983208199502226
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7717911523320635,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 37,
+              "trainProfitFactor": 1.216912896674556,
+              "testTrades": 29,
+              "testNet": -3.979571812837629
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-12-01T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "AMZN",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 2.0037697895299686,
+              "testTrades": 7,
+              "testNet": 7.578791761016207
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 10.770241693431654,
+              "testTrades": 6,
+              "testNet": -0.11813669590560494
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 23,
+              "trainProfitFactor": 1.0448798752848951,
+              "testTrades": 17,
+              "testNet": 2.9372185739919656
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 2.123486635970714,
+              "testTrades": 13,
+              "testNet": -8.001501250785342
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "GOOGL",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 2.1174302640021936,
+              "testTrades": 8,
+              "testNet": 2.994275903176807
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 4.144701067561557,
+              "testTrades": 3,
+              "testNet": -1.2115012676581458
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.6088511855678855,
+              "testTrades": 5,
+              "testNet": -1.0187323776756003
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.8400597906210372,
+              "testTrades": 4,
+              "testNet": -1.330874377105707
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 4.230376863993782,
+              "testTrades": 8,
+              "testNet": 0.4243210445256815
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 2.963106720567287,
+              "testTrades": 1,
+              "testNet": -0.07583927163664482
+            }
+          ]
+        },
+        {
+          "symbol": "META",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.8683957551470534,
+              "testTrades": 5,
+              "testNet": 4.449882562099264
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 6.417863348797503,
+              "testTrades": 4,
+              "testNet": -0.9888622199059012
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.2190458198999043,
+              "testTrades": 3,
+              "testNet": 1.563723102822215
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.3885363804106778,
+              "testTrades": 3,
+              "testNet": -0.63669577822716
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.3253902854942416,
+              "testTrades": 7,
+              "testNet": 2.9390812206297636
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "etf",
+      "label": "ETFs and long-term investments",
+      "kind": "historical_simulation",
+      "startingCash": 2000,
+      "executed": true,
+      "scaleNote": "Each symbol was researched at $1,000 and scaled linearly to its share of this book. Position size stays at 0.5% of that symbol's cash.",
+      "missing": [],
+      "windows": {
+        "walk_forward": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1985.9034887840144,
+          "grossProfit": 196.67233363091896,
+          "grossLoss": 210.76884484690453,
+          "net": -14.096511215985625,
+          "returnPct": -0.007048255607992813,
+          "trades": 304,
+          "wins": 164,
+          "losses": 140,
+          "winRate": 0.5394736842105263,
+          "profitFactor": 0.9331186199448747,
+          "maxDrawdown": 0.015355479320461786,
+          "sharpe": -0.1482795335898996,
+          "sortino": -0.18186704258895592,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 9.437972979586592,
+          "avgWin": 1.1992215465299936,
+          "avgLoss": -1.505491748906461,
+          "best": 7.335317396604501,
+          "worst": -7.352198266703567,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": 2.5669378979863398
+          },
+          "worstStrategy": {
+            "id": "trend_pullback",
+            "pnl": -9.971581234776686
+          },
+          "longNet": -14.096511215985625,
+          "shortNet": 0,
+          "longTrades": 304,
+          "shortTrades": 0,
+          "from": 1704378600000,
+          "to": 1796049000000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 3097.30514815533,
+            "returnPct": 0.5486525740776649,
+            "dividendCash": 8.010352133992532
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 3127.5401725878087,
+            "returnPct": 0.5637700862939043,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.5708183419018972
+        },
+        "one_year": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1971.1221626830436,
+          "grossProfit": 33.05746028158641,
+          "grossLoss": 61.935297598542725,
+          "net": -28.87783731695632,
+          "returnPct": -0.01443891865847816,
+          "trades": 77,
+          "wins": 35,
+          "losses": 42,
+          "winRate": 0.45454545454545453,
+          "profitFactor": 0.5337418493709509,
+          "maxDrawdown": 0.0182417651619652,
+          "sharpe": -1.0418539367617663,
+          "sortino": -1.119712696547593,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 2.1181728325600115,
+          "avgWin": 0.944498865188183,
+          "avgLoss": -1.4746499428224458,
+          "best": 2.5947217767232815,
+          "worst": -4.896369017874349,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": 5.996760873262882
+          },
+          "worstStrategy": {
+            "id": "trend_pullback",
+            "pnl": -31.907074589538155
+          },
+          "longNet": -28.87783731695632,
+          "shortNet": 0,
+          "longTrades": 77,
+          "shortTrades": 0,
+          "from": 1764513000000,
+          "to": 1796049000000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 2239.110528804663,
+            "returnPct": 0.11955526440233144,
+            "dividendCash": 2.0154294933428942
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 2157.6391962741727,
+            "returnPct": 0.07881959813708628,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.09325851679556443
+        },
+        "ninety_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2001.6751483981577,
+          "grossProfit": 4.248380896228082,
+          "grossLoss": 2.573232498070422,
+          "net": 1.6751483981576598,
+          "returnPct": 0.0008375741990788299,
+          "trades": 3,
+          "wins": 2,
+          "losses": 1,
+          "winRate": 0.6666666666666666,
+          "profitFactor": 1.6509899122655243,
+          "maxDrawdown": 0.0012838890242334903,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0.07103333650727844,
+          "avgWin": 2.124190448114041,
+          "avgLoss": -2.573232498070422,
+          "best": 2.357653434307963,
+          "worst": -2.573232498070422,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": 1.6751483981576598
+          },
+          "worstStrategy": {
+            "id": "momentum",
+            "pnl": 1.6751483981576598
+          },
+          "longNet": 1.6751483981576598,
+          "shortNet": 0,
+          "longTrades": 3,
+          "shortTrades": 0,
+          "from": 1788273000000,
+          "to": 1796049000000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1931.0969941904063,
+            "returnPct": -0.034451502904796816,
+            "dividendCash": 0.42507707537830575
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1920.9483412982763,
+            "returnPct": -0.039525829350861796,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.04036340354994063
+        },
+        "thirty_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 2001.6751483981577,
+          "grossProfit": 4.248380896228082,
+          "grossLoss": 2.573232498070422,
+          "net": 1.6751483981576598,
+          "returnPct": 0.0008375741990788299,
+          "trades": 3,
+          "wins": 2,
+          "losses": 1,
+          "winRate": 0.6666666666666666,
+          "profitFactor": 1.6509899122655243,
+          "maxDrawdown": 0.0012838890242334903,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0.07103333650727844,
+          "avgWin": 2.124190448114041,
+          "avgLoss": -2.573232498070422,
+          "best": 2.357653434307963,
+          "worst": -2.573232498070422,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": 1.6751483981576598
+          },
+          "worstStrategy": {
+            "id": "momentum",
+            "pnl": 1.6751483981576598
+          },
+          "longNet": 1.6751483981576598,
+          "shortNet": 0,
+          "longTrades": 3,
+          "shortTrades": 0,
+          "from": 1793457000000,
+          "to": 1796049000000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1931.4504654146422,
+            "returnPct": -0.034274767292678865,
+            "dividendCash": 0
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1928.5365235668853,
+            "returnPct": -0.035731738216557396,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.036569312415636226
+        }
+      },
+      "symbols": [
+        {
+          "symbol": "SPY",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.217543730152694,
+              "testTrades": 5,
+              "testNet": 2.5794740673439267
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 2.876187776822546,
+              "testTrades": 11,
+              "testNet": -2.995251108137427
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.4490901774953298,
+              "testTrades": 11,
+              "testNet": 1.7985709743262532
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 39,
+              "trainProfitFactor": 1.070761580703169,
+              "testTrades": 36,
+              "testNet": 1.6203720573422402
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 29.486861652079487,
+              "testTrades": 7,
+              "testNet": -9.522179205853263
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "QQQ",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "volatility_breakout",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 35.60249130480469,
+              "testTrades": 9,
+              "testNet": 4.9998366778308885
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.616239133984548,
+              "testTrades": 8,
+              "testNet": 5.374471412105606
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7590501732932615,
+              "testTrades": 4,
+              "testNet": -4.213269810274892
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.0288876205966044,
+              "testTrades": 11,
+              "testNet": 4.896144029784352
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.844279514051774,
+              "testTrades": 7,
+              "testNet": -5.101237279957985
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.425349480157502,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "VOO",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.1412643899979322,
+              "testTrades": 5,
+              "testNet": 3.993058115146187
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 18,
+              "trainProfitFactor": 4.3409170288476115,
+              "testTrades": 10,
+              "testNet": -3.460291554193407
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.0234048325495637,
+              "testTrades": 3,
+              "testNet": 1.3251654466660967
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 40,
+              "trainProfitFactor": 1.1573225071538975,
+              "testTrades": 36,
+              "testNet": 0.6269672511144905
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 27.104936765443743,
+              "testTrades": 7,
+              "testNet": -10.413182209341608
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "VTI",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 3.047852340265011,
+              "testTrades": 7,
+              "testNet": 6.245593056859821
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 42,
+              "trainProfitFactor": 2.3670868392539535,
+              "testTrades": 33,
+              "testNet": -8.33495080020757
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.086105343014568,
+              "testTrades": 10,
+              "testNet": 4.435109854035011
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 38,
+              "trainProfitFactor": 1.408632849738565,
+              "testTrades": 36,
+              "testNet": -0.6042563874444341
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 4.18612618469191,
+              "testTrades": 8,
+              "testNet": -5.577305375738615
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "SCHD",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 3.201525833218119,
+              "testTrades": 5,
+              "testNet": -0.9198207846001879
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.6949698979285075,
+              "testTrades": 7,
+              "testNet": -2.288140356706788
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 3.2983655833647,
+              "testTrades": 12,
+              "testNet": -2.33804441606585
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.2742860938413947,
+              "testTrades": 5,
+              "testNet": -2.2201057432813514
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.931206605886828,
+              "testTrades": 11,
+              "testNet": 5.996760873262883
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mixed",
+      "label": "Mixed-market active trading",
+      "kind": "historical_simulation",
+      "startingCash": 2000,
+      "executed": true,
+      "scaleNote": "Each symbol was researched at $1,000 and scaled linearly to its share of this book. Position size stays at 0.5% of that symbol's cash.",
+      "missing": [],
+      "windows": {
+        "walk_forward": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1996.3967023411465,
+          "grossProfit": 181.88436728467306,
+          "grossLoss": 185.48766494352637,
+          "net": -3.603297658853487,
+          "returnPct": -0.0018016488294267435,
+          "trades": 1081,
+          "wins": 533,
+          "losses": 548,
+          "winRate": 0.49306197964847365,
+          "profitFactor": 0.9805739230155797,
+          "maxDrawdown": 0.008680469222685361,
+          "sharpe": -0.0795768656813251,
+          "sortino": -0.1121680633447473,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 14.72502318851399,
+          "avgWin": 0.34124646770107514,
+          "avgLoss": -0.33848114040789484,
+          "best": 3.2695080704889556,
+          "worst": -1.8380495666758918,
+          "bestStrategy": {
+            "id": "trend_following",
+            "pnl": 4.27653102171978
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -5.734765909739776
+          },
+          "longNet": -1.226716057709755,
+          "shortNet": -2.3765816011437217,
+          "longTrades": 1061,
+          "shortTrades": 20,
+          "from": 1704378600000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 3014.4146413140706,
+            "returnPct": 0.5072073206570353,
+            "dividendCash": 10.896060365819865
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 3127.5401725878087,
+            "returnPct": 0.5637700862939043,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.5655717351233311
+        },
+        "one_year": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1972.4860409823182,
+          "grossProfit": 32.74684427501366,
+          "grossLoss": 60.26080329269544,
+          "net": -27.513959017681763,
+          "returnPct": -0.013756979508840882,
+          "trades": 311,
+          "wins": 125,
+          "losses": 186,
+          "winRate": 0.40192926045016075,
+          "profitFactor": 0.5434186483701104,
+          "maxDrawdown": 0.014842953357974847,
+          "sharpe": -2.468513590634296,
+          "sortino": -2.753817155514914,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 5.163212218156862,
+          "avgWin": 0.26197475420010924,
+          "avgLoss": -0.3239828134015884,
+          "best": 1.745278347935166,
+          "worst": -1.2240922544685873,
+          "bestStrategy": {
+            "id": "volatility_breakout",
+            "pnl": 0.5164087597262038
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -10.149358545652273
+          },
+          "longNet": -25.137377416538047,
+          "shortNet": -2.3765816011437217,
+          "longTrades": 291,
+          "shortTrades": 20,
+          "from": 1764599400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1707.8915231738188,
+            "returnPct": -0.14605423841309062,
+            "dividendCash": 2.544906869106973
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 2157.6391962741727,
+            "returnPct": 0.07881959813708628,
+            "dividendCash": 0
+          },
+          "excessReturn": -0.09257657764592717
+        },
+        "ninety_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1992.2890693927818,
+          "grossProfit": 4.877480395797432,
+          "grossLoss": 12.588411003015668,
+          "net": -7.710930607218232,
+          "returnPct": -0.0038554653036091163,
+          "trades": 61,
+          "wins": 22,
+          "losses": 39,
+          "winRate": 0.36065573770491804,
+          "profitFactor": 0.3874579877181471,
+          "maxDrawdown": 0.004486674679128839,
+          "sharpe": -3.3338271990425334,
+          "sortino": -3.6115705990332576,
+          "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+          "costs": 1.2801618181195022,
+          "avgWin": 0.22170365435442874,
+          "avgLoss": -0.32277976930809404,
+          "best": 0.5894133585769907,
+          "worst": -0.8227882752052225,
+          "bestStrategy": {
+            "id": "volatility_breakout",
+            "pnl": -0.19730283792732592
+          },
+          "worstStrategy": {
+            "id": "trend_following",
+            "pnl": -3.94073140072587
+          },
+          "longNet": -7.264183439868533,
+          "shortNet": -0.44674716734970177,
+          "longTrades": 58,
+          "shortTrades": 3,
+          "from": 1788359400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1764.2578261335516,
+            "returnPct": -0.11787108693322423,
+            "dividendCash": 0.6462294947583808
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1907.3148363365947,
+            "returnPct": -0.0463425818317027,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.04248711652809358
+        },
+        "thirty_days": {
+          "kind": "historical_simulation",
+          "starting": 2000,
+          "ending": 1998.043478636771,
+          "grossProfit": 2.3333872337619734,
+          "grossLoss": 4.289908596991108,
+          "net": -1.9565213632291343,
+          "returnPct": -0.0009782606816145672,
+          "trades": 23,
+          "wins": 10,
+          "losses": 13,
+          "winRate": 0.43478260869565216,
+          "profitFactor": 0.5439246969967109,
+          "maxDrawdown": 0.0014802203519653858,
+          "sharpe": null,
+          "sortino": null,
+          "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+          "costs": 0.3942756645863718,
+          "avgWin": 0.23333872337619735,
+          "avgLoss": -0.32999296899931596,
+          "best": 0.5894133585769907,
+          "worst": -0.8071362328457989,
+          "bestStrategy": {
+            "id": "momentum",
+            "pnl": 0.41878709953941495
+          },
+          "worstStrategy": {
+            "id": "mean_reversion",
+            "pnl": -1.3425282246247805
+          },
+          "longNet": -1.509774195879433,
+          "shortNet": -0.44674716734970177,
+          "longTrades": 20,
+          "shortTrades": 3,
+          "from": 1793543400000,
+          "to": 1796135400000,
+          "benchmarkEqual": {
+            "ok": true,
+            "ending": 1769.4332619773634,
+            "returnPct": -0.1152833690113183,
+            "dividendCash": 0.2658105550577363
+          },
+          "benchmarkPrimary": {
+            "ok": true,
+            "symbol": "SPY",
+            "ending": 1928.5365235668853,
+            "returnPct": -0.035731738216557396,
+            "dividendCash": 0
+          },
+          "excessReturn": 0.03475347753494283
+        }
+      },
+      "symbols": [
+        {
+          "symbol": "BTCUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 41,
+              "trainProfitFactor": 2.666157850725074,
+              "testTrades": 13,
+              "testNet": -1.6265507264982562
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 27,
+              "trainProfitFactor": 1.0212981765023967,
+              "testTrades": 25,
+              "testNet": 3.6736071767137974
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.246865634559303,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 2.440281231209712,
+              "testTrades": 8,
+              "testNet": -0.24055412659694042
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7078410081888384,
+              "testTrades": 8,
+              "testNet": -0.011490200552344731
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.4341661783120965,
+              "testTrades": 13,
+              "testNet": -0.7171355821209411
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 29,
+              "trainProfitFactor": 1.2537455993349056,
+              "testTrades": 6,
+              "testNet": -0.8082905285646845
+            }
+          ]
+        },
+        {
+          "symbol": "ETHUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.600515558867782,
+              "testTrades": 1,
+              "testNet": 0.11776054505328233
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.6747143977321852,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.6491775307268652,
+              "testTrades": 11,
+              "testNet": 1.2267209493836646
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 32,
+              "trainProfitFactor": 2.5330485669286147,
+              "testTrades": 8,
+              "testNet": -1.8201705197847389
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 1.5021583944850017,
+              "testTrades": 13,
+              "testNet": -1.7679093554033096
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.357635984007786,
+              "testTrades": 2,
+              "testNet": -0.4584815753134155
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 32,
+              "trainProfitFactor": 1.7338713949594553,
+              "testTrades": 3,
+              "testNet": -0.7438159502368408
+            }
+          ]
+        },
+        {
+          "symbol": "SOLUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 6.616694670253967,
+              "testTrades": 2,
+              "testNet": -0.4735686760853966
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.3732149262673217,
+              "testTrades": 2,
+              "testNet": 0.30067448856027923
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.7865820601355147,
+              "testTrades": 14,
+              "testNet": 0.10609699900975614
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 28,
+              "trainProfitFactor": 1.7939807218620931,
+              "testTrades": 9,
+              "testNet": -3.1282379211047684
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.4490575501977407,
+              "testTrades": 9,
+              "testNet": -1.4614797264914523
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.151494476751437,
+              "testTrades": 2,
+              "testNet": -0.28910343701829827
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 1.369352870563499,
+              "testTrades": 3,
+              "testNet": -0.9358182079603566
+            }
+          ]
+        },
+        {
+          "symbol": "XRPUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.9455297462285954,
+              "testTrades": 7,
+              "testNet": -0.39997423213177685
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.3755885028527515,
+              "testTrades": 6,
+              "testNet": 0.04802604287383368
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 4.987168005776862,
+              "testTrades": 2,
+              "testNet": -0.09892970710225663
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 25,
+              "trainProfitFactor": 3.9933066540704667,
+              "testTrades": 18,
+              "testNet": 0.8695449919636347
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 20,
+              "trainProfitFactor": 1.5334445851053065,
+              "testTrades": 6,
+              "testNet": -1.922051282470465
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.4532889931335076,
+              "testTrades": 9,
+              "testNet": -2.0522945537153925
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.1005635905705455,
+              "testTrades": 5,
+              "testNet": -0.8395141198891857
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.0171068518720892,
+              "testTrades": 2,
+              "testNet": -0.4643671633356206
+            }
+          ]
+        },
+        {
+          "symbol": "DOGEUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 3.8805704628749558,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 22,
+              "trainProfitFactor": 1.8154192586557516,
+              "testTrades": 23,
+              "testNet": 6.50192582036606
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 7.528664216002891,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 20,
+              "trainProfitFactor": 1.7914064826691607,
+              "testTrades": 20,
+              "testNet": 0.3848686369567297
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.3596946978789952,
+              "testTrades": 5,
+              "testNet": -0.7396552788675991
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.069993218864005,
+              "testTrades": 4,
+              "testNet": 0.8570180765693532
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.8222018183361224,
+              "testTrades": 2,
+              "testNet": -0.29069548605728385
+            }
+          ]
+        },
+        {
+          "symbol": "SHIBUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 10.143854128526073,
+              "testTrades": 3,
+              "testNet": -1.6669735581523661
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 3.8288075233467396,
+              "testTrades": 24,
+              "testNet": 3.1257724287467825
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 22,
+              "trainProfitFactor": 1.9839983334682205,
+              "testTrades": 6,
+              "testNet": 0.410377181947559
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 1.653394601241048,
+              "testTrades": 8,
+              "testNet": 0.3305614792571042
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 13,
+              "trainProfitFactor": 1.313282505115382,
+              "testTrades": 4,
+              "testNet": -1.0027262242727317
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.825983766127491,
+              "testTrades": 9,
+              "testNet": -1.605645497547851
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 9,
+              "trainProfitFactor": 2.1466818999237343,
+              "testTrades": 3,
+              "testNet": -0.9044903509365849
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.2799960526594607,
+              "testTrades": 9,
+              "testNet": -1.3681274727056227
+            }
+          ]
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "bars": 1199,
+          "from": "2023-08-21T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "trend_following",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-04-29T00:00:00.000Z",
+              "to": "2024-09-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 5.493328569100699,
+              "testTrades": 8,
+              "testNet": 0.9319133897741925
+            },
+            {
+              "from": "2024-09-02T00:00:00.000Z",
+              "to": "2025-01-05T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 30,
+              "trainProfitFactor": 3.423508524054097,
+              "testTrades": 21,
+              "testNet": 3.449485478360464
+            },
+            {
+              "from": "2025-01-06T00:00:00.000Z",
+              "to": "2025-05-11T00:00:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.7028449410548037,
+              "testTrades": 1,
+              "testNet": 0.3182830447148291
+            },
+            {
+              "from": "2025-05-12T00:00:00.000Z",
+              "to": "2025-09-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 2.283901864398946,
+              "testTrades": 15,
+              "testNet": -2.556925805070799
+            },
+            {
+              "from": "2025-09-15T00:00:00.000Z",
+              "to": "2026-01-18T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 9.762853539174461,
+              "testTrades": 9,
+              "testNet": 0.7571008063898035
+            },
+            {
+              "from": "2026-01-19T00:00:00.000Z",
+              "to": "2026-05-24T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 2.2277160995452414,
+              "testTrades": 11,
+              "testNet": -1.7026245168675154
+            },
+            {
+              "from": "2026-05-25T00:00:00.000Z",
+              "to": "2026-09-27T00:00:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-09-28T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 24,
+              "trainProfitFactor": 1.954592794189293,
+              "testTrades": 11,
+              "testNet": -0.7707641336160624
+            }
+          ]
+        },
+        {
+          "symbol": "BONKUSDT",
+          "bars": 1083,
+          "from": "2023-12-15T00:00:00.000Z",
+          "to": "2026-12-01T00:00:00.000Z",
+          "source": "binance_vision",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-08-23T00:00:00.000Z",
+              "to": "2024-12-26T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.6940906713544466,
+              "testTrades": 9,
+              "testNet": 2.2527078139343844
+            },
+            {
+              "from": "2024-12-27T00:00:00.000Z",
+              "to": "2025-05-01T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 2.470320142701233,
+              "testTrades": 6,
+              "testNet": 0.4038503895107141
+            },
+            {
+              "from": "2025-05-02T00:00:00.000Z",
+              "to": "2025-09-04T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.2949151419061184,
+              "testTrades": 9,
+              "testNet": 0.8345399183675735
+            },
+            {
+              "from": "2025-09-05T00:00:00.000Z",
+              "to": "2026-01-08T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 2.1760190975000526,
+              "testTrades": 5,
+              "testNet": 1.233368481923229
+            },
+            {
+              "from": "2026-01-09T00:00:00.000Z",
+              "to": "2026-05-14T00:00:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.5490182879806944,
+              "testTrades": 11,
+              "testNet": -0.23991066988930643
+            },
+            {
+              "from": "2026-05-15T00:00:00.000Z",
+              "to": "2026-09-17T00:00:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.9348970522390432,
+              "testTrades": 4,
+              "testNet": -1.0559056703755567
+            },
+            {
+              "from": "2026-09-18T00:00:00.000Z",
+              "to": "2026-12-01T00:00:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.0531243986269048,
+              "testTrades": 6,
+              "testNet": -0.5488163060322876
+            }
+          ]
+        },
+        {
+          "symbol": "AAPL",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "volatility_breakout",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 2.265950334416161,
+              "testTrades": 10,
+              "testNet": 3.0030700254339893
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 3.599367605107672,
+              "testTrades": 9,
+              "testNet": -2.082646959237184
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.6262671274485798,
+              "testTrades": 6,
+              "testNet": 0.7059374969618134
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.8195635634405591,
+              "testTrades": 5,
+              "testNet": 0.6019219921762116
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.6002323421154163,
+              "testTrades": 3,
+              "testNet": -0.19730283792732595
+            }
+          ]
+        },
+        {
+          "symbol": "MSFT",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "simulated_short",
+          "lastKind": "short",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 43,
+              "trainProfitFactor": 1.9867854072555409,
+              "testTrades": 29,
+              "testNet": 3.513341219171645
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.1342337440934402,
+              "testTrades": 1,
+              "testNet": 0.014701288235595201
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 8.06041315091677,
+              "testTrades": 4,
+              "testNet": 0.17656968438466267
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 2.0812172255266215,
+              "testTrades": 4,
+              "testNet": -0.6953535850374281
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "simulated_short",
+              "kind": "short",
+              "trainTrades": 10,
+              "trainProfitFactor": 4.377683183544828,
+              "testTrades": 4,
+              "testNet": -0.5216876124874613
+            }
+          ]
+        },
+        {
+          "symbol": "NVDA",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "trend_pullback",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 45,
+              "trainProfitFactor": 1.536507070801121,
+              "testTrades": 35,
+              "testNet": 6.354028432204636
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 46,
+              "trainProfitFactor": 2.4305341984300104,
+              "testTrades": 24,
+              "testNet": -0.9303463115096421
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.180356375549755,
+              "testTrades": 3,
+              "testNet": -0.08048191764630452
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 33,
+              "trainProfitFactor": 1.0497494374444523,
+              "testTrades": 29,
+              "testNet": 1.1444580436602891
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 41,
+              "trainProfitFactor": 2.116153296858829,
+              "testTrades": 20,
+              "testNet": -1.2787920916652185
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.366662483428453,
+              "testTrades": 5,
+              "testNet": 0.35586063552881203
+            }
+          ]
+        },
+        {
+          "symbol": "TSLA",
+          "bars": 982,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-12-01T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 5.305615162486793,
+              "testTrades": 10,
+              "testNet": -0.04894122869825779
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7717911523320635,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 37,
+              "trainProfitFactor": 1.216912896674556,
+              "testTrades": 29,
+              "testNet": -1.3928501344931705
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-12-01T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "AMZN",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 2.0037697895299686,
+              "testTrades": 7,
+              "testNet": 2.6525771163556726
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 10.770241693431654,
+              "testTrades": 6,
+              "testNet": -0.04134784356696173
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 23,
+              "trainProfitFactor": 1.0448798752848951,
+              "testTrades": 17,
+              "testNet": 1.028026500897188
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 26,
+              "trainProfitFactor": 2.123486635970714,
+              "testTrades": 13,
+              "testNet": -2.80052543777487
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "GOOGL",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 2.1174302640021936,
+              "testTrades": 8,
+              "testNet": 1.0479965661118826
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 4.144701067561557,
+              "testTrades": 3,
+              "testNet": -0.4240254436803511
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.6088511855678855,
+              "testTrades": 5,
+              "testNet": -0.3565563321864602
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.8400597906210372,
+              "testTrades": 4,
+              "testNet": -0.4658060319869975
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 15,
+              "trainProfitFactor": 4.230376863993782,
+              "testTrades": 8,
+              "testNet": 0.14851236558398853
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 2.963106720567287,
+              "testTrades": 1,
+              "testNet": -0.026543745072825687
+            }
+          ]
+        },
+        {
+          "symbol": "META",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "mean_reversion",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.8683957551470534,
+              "testTrades": 5,
+              "testNet": 1.5574588967347425
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 6.417863348797503,
+              "testTrades": 4,
+              "testNet": -0.34610177696706546
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 1.2190458198999043,
+              "testTrades": 3,
+              "testNet": 0.5473030859877753
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 1.3885363804106778,
+              "testTrades": 3,
+              "testNet": -0.222843522379506
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "mean_reversion",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.3253902854942416,
+              "testTrades": 7,
+              "testNet": 1.0286784272204172
+            }
+          ]
+        },
+        {
+          "symbol": "SPY",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.217543730152694,
+              "testTrades": 5,
+              "testNet": 0.6448685168359817
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 19,
+              "trainProfitFactor": 2.876187776822546,
+              "testTrades": 11,
+              "testNet": -0.7488127770343568
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 17,
+              "trainProfitFactor": 1.4490901774953298,
+              "testTrades": 11,
+              "testNet": 0.4496427435815633
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 39,
+              "trainProfitFactor": 1.070761580703169,
+              "testTrades": 36,
+              "testNet": 0.40509301433556005
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 29.486861652079487,
+              "testTrades": 7,
+              "testNet": -2.3805448014633157
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "QQQ",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "volatility_breakout",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 35.60249130480469,
+              "testTrades": 9,
+              "testNet": 1.2499591694577221
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.616239133984548,
+              "testTrades": 8,
+              "testNet": 1.3436178530264016
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 1.7590501732932615,
+              "testTrades": 4,
+              "testNet": -1.053317452568723
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 11,
+              "trainProfitFactor": 1.0288876205966044,
+              "testTrades": 11,
+              "testNet": 1.224036007446088
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.844279514051774,
+              "testTrades": 7,
+              "testNet": -1.2753093199894963
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "volatility_breakout",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.425349480157502,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "VOO",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 3.1412643899979322,
+              "testTrades": 5,
+              "testNet": 0.9982645287865467
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 18,
+              "trainProfitFactor": 4.3409170288476115,
+              "testTrades": 10,
+              "testNet": -0.8650728885483517
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 2.0234048325495637,
+              "testTrades": 3,
+              "testNet": 0.3312913616665242
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 40,
+              "trainProfitFactor": 1.1573225071538975,
+              "testTrades": 36,
+              "testNet": 0.15674181277862262
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 8,
+              "trainProfitFactor": 27.104936765443743,
+              "testTrades": 7,
+              "testNet": -2.603295552335402
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "VTI",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": null,
+          "lastKind": "cash",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 3.047852340265011,
+              "testTrades": 7,
+              "testNet": 1.5613982642149553
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 42,
+              "trainProfitFactor": 2.3670868392539535,
+              "testTrades": 33,
+              "testNet": -2.0837377000518926
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 16,
+              "trainProfitFactor": 1.086105343014568,
+              "testTrades": 10,
+              "testNet": 1.1087774635087528
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_following",
+              "kind": "long",
+              "trainTrades": 38,
+              "trainProfitFactor": 1.408632849738565,
+              "testTrades": 36,
+              "testNet": -0.15106409686110853
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 4.18612618469191,
+              "testTrades": 8,
+              "testNet": -1.3943263439346538
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            }
+          ]
+        },
+        {
+          "symbol": "SCHD",
+          "bars": 981,
+          "from": "2023-01-03T14:30:00.000Z",
+          "to": "2026-11-30T14:30:00.000Z",
+          "source": "nasdaq_public",
+          "lastStrategy": "momentum",
+          "lastKind": "long",
+          "folds": [
+            {
+              "from": "2024-01-04T14:30:00.000Z",
+              "to": "2024-07-05T13:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 12,
+              "trainProfitFactor": 3.201525833218119,
+              "testTrades": 5,
+              "testNet": -0.22995519615004698
+            },
+            {
+              "from": "2024-07-08T13:30:00.000Z",
+              "to": "2025-01-03T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 10,
+              "trainProfitFactor": 2.6949698979285075,
+              "testTrades": 7,
+              "testNet": -0.572035089176697
+            },
+            {
+              "from": "2025-01-06T14:30:00.000Z",
+              "to": "2025-07-09T13:30:00.000Z",
+              "strategyId": null,
+              "kind": "cash",
+              "trainTrades": 0,
+              "trainProfitFactor": null,
+              "testTrades": 0,
+              "testNet": 0
+            },
+            {
+              "from": "2025-07-10T13:30:00.000Z",
+              "to": "2026-01-07T14:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 3.2983655833647,
+              "testTrades": 12,
+              "testNet": -0.5845111040164624
+            },
+            {
+              "from": "2026-01-08T14:30:00.000Z",
+              "to": "2026-07-10T13:30:00.000Z",
+              "strategyId": "trend_pullback",
+              "kind": "long",
+              "trainTrades": 14,
+              "trainProfitFactor": 1.2742860938413947,
+              "testTrades": 5,
+              "testNet": -0.5550264358203378
+            },
+            {
+              "from": "2026-07-13T13:30:00.000Z",
+              "to": "2026-11-30T14:30:00.000Z",
+              "strategyId": "momentum",
+              "kind": "long",
+              "trainTrades": 9,
+              "trainProfitFactor": 1.931206605886828,
+              "testTrades": 11,
+              "testNet": 1.4991902183157209
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "autonomous": {
+    "id": "autonomous",
+    "label": "Autonomous allocation",
+    "kind": "historical_simulation",
+    "startingCash": 10000,
+    "independent": true,
+    "note": "This $10,000 is not taken from the five $2,000 books. A symbol is funded on a fold only when the prior 252 bars picked a strategy with profit factor above 1, positive net, and at least 8 trades. Weight is capped at 25%. The rest stays in simulated cash.",
+    "executed": true,
+    "allocations": [
+      {
+        "fold": 0,
+        "from": "2024-04-29T00:00:00.000Z",
+        "to": "2024-09-01T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "AAPL",
+          "MSFT",
+          "NVDA",
+          "TSLA",
+          "AMZN",
+          "GOOGL",
+          "META",
+          "SPY",
+          "QQQ",
+          "VOO",
+          "VTI",
+          "SCHD"
+        ],
+        "weightPerSymbol": 0.05,
+        "cashWeight": 0
+      },
+      {
+        "fold": 1,
+        "from": "2024-09-02T00:00:00.000Z",
+        "to": "2025-01-05T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "AAPL",
+          "MSFT",
+          "NVDA",
+          "AMZN",
+          "GOOGL",
+          "META",
+          "SPY",
+          "QQQ",
+          "VOO",
+          "VTI",
+          "SCHD"
+        ],
+        "weightPerSymbol": 0.058823529411764705,
+        "cashWeight": 0
+      },
+      {
+        "fold": 2,
+        "from": "2025-01-06T00:00:00.000Z",
+        "to": "2025-05-11T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "AAPL",
+          "NVDA",
+          "TSLA",
+          "AMZN",
+          "GOOGL",
+          "META",
+          "SPY",
+          "QQQ",
+          "VOO",
+          "VTI"
+        ],
+        "weightPerSymbol": 0.05555555555555555,
+        "cashWeight": 0
+      },
+      {
+        "fold": 3,
+        "from": "2025-05-12T00:00:00.000Z",
+        "to": "2025-09-14T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "MSFT",
+          "NVDA",
+          "TSLA",
+          "AMZN",
+          "GOOGL",
+          "META",
+          "SPY",
+          "QQQ",
+          "VOO",
+          "VTI",
+          "SCHD"
+        ],
+        "weightPerSymbol": 0.05263157894736842,
+        "cashWeight": 0
+      },
+      {
+        "fold": 4,
+        "from": "2025-09-15T00:00:00.000Z",
+        "to": "2026-01-18T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "AAPL",
+          "MSFT",
+          "NVDA",
+          "GOOGL",
+          "SPY",
+          "QQQ",
+          "VOO",
+          "VTI",
+          "SCHD"
+        ],
+        "weightPerSymbol": 0.058823529411764705,
+        "cashWeight": 0
+      },
+      {
+        "fold": 5,
+        "from": "2026-01-19T00:00:00.000Z",
+        "to": "2026-05-24T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT",
+          "BONKUSDT",
+          "AAPL",
+          "MSFT",
+          "NVDA",
+          "GOOGL",
+          "META",
+          "QQQ",
+          "SCHD"
+        ],
+        "weightPerSymbol": 0.07142857142857142,
+        "cashWeight": 0
+      },
+      {
+        "fold": 6,
+        "from": "2026-05-25T00:00:00.000Z",
+        "to": "2026-09-27T00:00:00.000Z",
+        "symbols": [
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "BONKUSDT"
+        ],
+        "weightPerSymbol": 0.16666666666666666,
+        "cashWeight": 0
+      },
+      {
+        "fold": 7,
+        "from": "2026-09-28T00:00:00.000Z",
+        "to": "2026-12-01T00:00:00.000Z",
+        "symbols": [
+          "BTCUSDT",
+          "ETHUSDT",
+          "SOLUSDT",
+          "XRPUSDT",
+          "DOGEUSDT",
+          "SHIBUSDT",
+          "PEPEUSDT"
+        ],
+        "weightPerSymbol": 0.14285714285714285,
+        "cashWeight": 0
+      }
+    ],
+    "windows": {
+      "walk_forward": {
+        "kind": "historical_simulation",
+        "starting": 10000,
+        "ending": 9872.335243916787,
+        "grossProfit": 1047.6097883774985,
+        "grossLoss": 1175.2745444607115,
+        "net": -127.66475608321329,
+        "returnPct": -0.012766475608321328,
+        "trades": 1081,
+        "wins": 533,
+        "losses": 548,
+        "winRate": 0.49306197964847365,
+        "profitFactor": 0.8913745246292274,
+        "maxDrawdown": 0.03213522719321145,
+        "sharpe": -0.4718626529593286,
+        "sortino": -0.6229496685505894,
+        "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+        "costs": 103.1883376864231,
+        "avgWin": 1.9654967887007477,
+        "avgLoss": -2.14466157748305,
+        "best": 21.30247257224462,
+        "worst": -17.432911159737046,
+        "bestStrategy": {
+          "id": "trend_pullback",
+          "pnl": 8.442338221847038
+        },
+        "worstStrategy": {
+          "id": "mean_reversion",
+          "pnl": -60.07314424448315
+        },
+        "longNet": -93.0235161830795,
+        "shortNet": -34.64123990013383,
+        "longTrades": 1061,
+        "shortTrades": 20,
+        "from": 1704378600000,
+        "to": 1796135400000,
+        "benchmarkEqual": {
+          "ok": true,
+          "ending": 15072.073206570356,
+          "returnPct": 0.5072073206570356,
+          "dividendCash": 54.48030182909933
+        },
+        "benchmarkPrimary": {
+          "ok": true,
+          "symbol": "SPY",
+          "ending": 15637.700862939044,
+          "returnPct": 0.5637700862939043,
+          "dividendCash": 0
+        },
+        "excessReturn": -0.5765365619022257
+      },
+      "one_year": {
+        "kind": "historical_simulation",
+        "starting": 10000,
+        "ending": 9749.755038320138,
+        "grossProfit": 241.73140581909476,
+        "grossLoss": 491.9763674989576,
+        "net": -250.24496167986294,
+        "returnPct": -0.025024496167986295,
+        "trades": 311,
+        "wins": 125,
+        "losses": 186,
+        "winRate": 0.40192926045016075,
+        "profitFactor": 0.49134759673107054,
+        "maxDrawdown": 0.02610820379543389,
+        "sharpe": -2.6555593215021105,
+        "sortino": -2.9264704353821,
+        "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+        "costs": 50.59895617840607,
+        "avgWin": 1.933851246552758,
+        "avgLoss": -2.6450342338653634,
+        "best": 21.30247257224462,
+        "worst": -17.432911159737046,
+        "bestStrategy": {
+          "id": "volatility_breakout",
+          "pnl": 2.811736081563453
+        },
+        "worstStrategy": {
+          "id": "trend_following",
+          "pnl": -94.11947721234448
+        },
+        "longNet": -215.603721779729,
+        "shortNet": -34.64123990013383,
+        "longTrades": 291,
+        "shortTrades": 20,
+        "from": 1764599400000,
+        "to": 1796135400000,
+        "benchmarkEqual": {
+          "ok": true,
+          "ending": 8539.457615869094,
+          "returnPct": -0.14605423841309062,
+          "dividendCash": 12.724534345534865
+        },
+        "benchmarkPrimary": {
+          "ok": true,
+          "symbol": "SPY",
+          "ending": 10788.195981370862,
+          "returnPct": 0.07881959813708628,
+          "dividendCash": 0
+        },
+        "excessReturn": -0.10384409430507258
+      },
+      "ninety_days": {
+        "kind": "historical_simulation",
+        "starting": 10000,
+        "ending": 9896.295006855074,
+        "grossProfit": 52.39780575379321,
+        "grossLoss": 156.1027988987184,
+        "net": -103.7049931449252,
+        "returnPct": -0.010370499314492519,
+        "trades": 61,
+        "wins": 22,
+        "losses": 39,
+        "winRate": 0.36065573770491804,
+        "profitFactor": 0.33566217981645297,
+        "maxDrawdown": 0.01037049931449219,
+        "sharpe": -3.4488391480355833,
+        "sortino": -3.6021326836934158,
+        "sharpeNote": "Annualized from daily equity after each dated trade. Provisional, not a forecast.",
+        "costs": 18.087037114075535,
+        "avgWin": 2.3817184433542367,
+        "avgLoss": -4.002635869197907,
+        "best": 6.0601505617509925,
+        "worst": -11.754118217217462,
+        "bestStrategy": {
+          "id": "volatility_breakout",
+          "pnl": -1.4093059851951848
+        },
+        "worstStrategy": {
+          "id": "trend_following",
+          "pnl": -56.296162867512415
+        },
+        "longNet": -100.51394194957018,
+        "shortNet": -3.191051195355011,
+        "longTrades": 58,
+        "shortTrades": 3,
+        "from": 1788359400000,
+        "to": 1796135400000,
+        "benchmarkEqual": {
+          "ok": true,
+          "ending": 8821.289130667757,
+          "returnPct": -0.11787108693322423,
+          "dividendCash": 3.2311474737919044
+        },
+        "benchmarkPrimary": {
+          "ok": true,
+          "symbol": "SPY",
+          "ending": 9536.574181682972,
+          "returnPct": -0.04634258183170281,
+          "dividendCash": 0
+        },
+        "excessReturn": 0.03597208251721029
+      },
+      "thirty_days": {
+        "kind": "historical_simulation",
+        "starting": 10000,
+        "ending": 9969.916259632306,
+        "grossProfit": 20.18591927209499,
+        "grossLoss": 50.269659639789985,
+        "net": -30.083740367694993,
+        "returnPct": -0.003008374036769499,
+        "trades": 23,
+        "wins": 10,
+        "losses": 13,
+        "winRate": 0.43478260869565216,
+        "profitFactor": 0.40155273412906123,
+        "maxDrawdown": 0.003552632158100915,
+        "sharpe": null,
+        "sortino": null,
+        "sharpeNote": "Not reported. Fewer than 30 trades or 60 equity points.",
+        "costs": 5.6169926568666515,
+        "avgWin": 2.0185919272094988,
+        "avgLoss": -3.8668968953684604,
+        "best": 4.210095418407076,
+        "worst": -11.53051761208284,
+        "bestStrategy": {
+          "id": "momentum",
+          "pnl": 2.9913364252815358
+        },
+        "worstStrategy": {
+          "id": "mean_reversion",
+          "pnl": -22.921430571472882
+        },
+        "longNet": -26.89268917233998,
+        "shortNet": -3.191051195355011,
+        "longTrades": 20,
+        "shortTrades": 3,
+        "from": 1793543400000,
+        "to": 1796135400000,
+        "benchmarkEqual": {
+          "ok": true,
+          "ending": 8847.166309886816,
+          "returnPct": -0.11528336901131842,
+          "dividendCash": 1.3290527752886814
+        },
+        "benchmarkPrimary": {
+          "ok": true,
+          "symbol": "SPY",
+          "ending": 9642.682617834425,
+          "returnPct": -0.03573173821655751,
+          "dividendCash": 0
+        },
+        "excessReturn": 0.03272336417978801
+      }
+    },
+    "symbols": [
+      {
+        "symbol": "BTCUSDT",
+        "lastStrategy": "trend_following",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "ETHUSDT",
+        "lastStrategy": "trend_following",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "SOLUSDT",
+        "lastStrategy": "trend_following",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "XRPUSDT",
+        "lastStrategy": "trend_following",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "DOGEUSDT",
+        "lastStrategy": "momentum",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "SHIBUSDT",
+        "lastStrategy": "mean_reversion",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "PEPEUSDT",
+        "lastStrategy": "trend_following",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "BONKUSDT",
+        "lastStrategy": "mean_reversion",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "AAPL",
+        "lastStrategy": "volatility_breakout",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "MSFT",
+        "lastStrategy": "simulated_short",
+        "lastKind": "short"
+      },
+      {
+        "symbol": "NVDA",
+        "lastStrategy": "trend_pullback",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "TSLA",
+        "lastStrategy": null,
+        "lastKind": "cash"
+      },
+      {
+        "symbol": "AMZN",
+        "lastStrategy": null,
+        "lastKind": "cash"
+      },
+      {
+        "symbol": "GOOGL",
+        "lastStrategy": "momentum",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "META",
+        "lastStrategy": "mean_reversion",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "SPY",
+        "lastStrategy": null,
+        "lastKind": "cash"
+      },
+      {
+        "symbol": "QQQ",
+        "lastStrategy": "volatility_breakout",
+        "lastKind": "long"
+      },
+      {
+        "symbol": "VOO",
+        "lastStrategy": null,
+        "lastKind": "cash"
+      },
+      {
+        "symbol": "VTI",
+        "lastStrategy": null,
+        "lastKind": "cash"
+      },
+      {
+        "symbol": "SCHD",
+        "lastStrategy": "momentum",
+        "lastKind": "long"
+      }
+    ]
+  },
+  "regimes": {
+    "bitcoin": [
+      {
+        "label": "bull",
+        "windows": 4,
+        "trades": 13,
+        "net": -4.004960694692258,
+        "averageMarketReturn": 0.17304130617290198
+      },
+      {
+        "label": "rally",
+        "windows": 4,
+        "trades": 36,
+        "net": 12.965194711370245,
+        "averageMarketReturn": 0.39296184469787376
+      },
+      {
+        "label": "rising",
+        "windows": 3,
+        "trades": 41,
+        "net": 11.869207345650558,
+        "averageMarketReturn": 0.08274191516314189
+      },
+      {
+        "label": "bear",
+        "windows": 4,
+        "trades": 57,
+        "net": -21.80917692619653,
+        "averageMarketReturn": -0.15535274028245788
+      },
+      {
+        "label": "falling",
+        "windows": 1,
+        "trades": 5,
+        "net": -4.249629161906199,
+        "averageMarketReturn": -0.05566765344579827
+      },
+      {
+        "label": "sideways",
+        "windows": 2,
+        "trades": 44,
+        "net": -39.5844703604272,
+        "averageMarketReturn": 0.01944748524009121
+      },
+      {
+        "label": "crash",
+        "windows": 1,
+        "trades": 1,
+        "net": -6.280009747704774,
+        "averageMarketReturn": -0.2550340943463223
+      }
+    ],
+    "sp500": [
+      {
+        "label": "rising",
+        "windows": 10,
+        "trades": 214,
+        "net": 23.4968805998015,
+        "averageMarketReturn": 0.07193096199953072
+      },
+      {
+        "label": "sideways",
+        "windows": 6,
+        "trades": 102,
+        "net": 11.547994254224669,
+        "averageMarketReturn": -0.0011188549371627017
+      }
+    ]
+  },
+  "forward": {
+    "status": "armed",
+    "realMoney": false,
+    "note": "Forward paper starts flat at the walk-forward ending cash. An order is allowed only after a completed daily bar newer than scoredThrough, and only for a frozen long strategy. Live trading stays off."
+  },
+  "elapsedMs": 61487,
+  "forwardBooks": [
+    {
+      "id": "major_crypto",
+      "label": "Major cryptocurrencies",
+      "ending": 1930.413468005909,
+      "costModel": "crypto",
+      "symbols": [
+        {
+          "symbol": "BTCUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SOLUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "XRPUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        }
+      ]
+    },
+    {
+      "id": "meme_alt",
+      "label": "Meme coins and altcoins",
+      "ending": 2009.349237898144,
+      "costModel": "crypto",
+      "symbols": [
+        {
+          "symbol": "DOGEUSDT",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SHIBUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "BONKUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        }
+      ]
+    },
+    {
+      "id": "stocks",
+      "label": "Individual stocks",
+      "ending": 2034.1951113266637,
+      "costModel": "us-equity",
+      "symbols": [
+        {
+          "symbol": "AAPL",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "MSFT",
+          "strategyId": null,
+          "kind": "short",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "NVDA",
+          "strategyId": "trend_pullback",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "TSLA",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "AMZN",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "GOOGL",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "META",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "us-equity"
+        }
+      ]
+    },
+    {
+      "id": "etf",
+      "label": "ETFs and long-term investments",
+      "ending": 1985.9034887840144,
+      "costModel": "us-equity",
+      "symbols": [
+        {
+          "symbol": "SPY",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "QQQ",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VOO",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VTI",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "SCHD",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        }
+      ]
+    },
+    {
+      "id": "mixed",
+      "label": "Mixed-market active trading",
+      "ending": 1996.3967023411465,
+      "costModel": "crypto",
+      "symbols": [
+        {
+          "symbol": "BTCUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SOLUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "XRPUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "DOGEUSDT",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SHIBUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "BONKUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "AAPL",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "MSFT",
+          "strategyId": null,
+          "kind": "short",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "NVDA",
+          "strategyId": "trend_pullback",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "TSLA",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "AMZN",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "GOOGL",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "META",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "SPY",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "QQQ",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VOO",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VTI",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "SCHD",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        }
+      ]
+    },
+    {
+      "id": "autonomous",
+      "label": "Autonomous allocation",
+      "ending": 9872.335243916787,
+      "costModel": "crypto",
+      "symbols": [
+        {
+          "symbol": "BTCUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "ETHUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SOLUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "XRPUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "DOGEUSDT",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "SHIBUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "PEPEUSDT",
+          "strategyId": "trend_following",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "BONKUSDT",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "crypto"
+        },
+        {
+          "symbol": "AAPL",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "MSFT",
+          "strategyId": null,
+          "kind": "short",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "NVDA",
+          "strategyId": "trend_pullback",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "TSLA",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "AMZN",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "GOOGL",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "META",
+          "strategyId": "mean_reversion",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "SPY",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "QQQ",
+          "strategyId": "volatility_breakout",
+          "kind": "long",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VOO",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "VTI",
+          "strategyId": null,
+          "kind": "cash",
+          "costModel": "us-equity"
+        },
+        {
+          "symbol": "SCHD",
+          "strategyId": "momentum",
+          "kind": "long",
+          "costModel": "us-equity"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "fiveBooks": {
+      "starting": 10000,
+      "ending": 9956.258008355879,
+      "net": -43.74199164412227,
+      "trades": 2162,
+      "costs": 84.00796319532755
+    },
+    "autonomous": {
+      "starting": 10000,
+      "ending": 9872.335243916787,
+      "net": -127.66475608321329,
+      "trades": 1081
+    }
+  }
+}
