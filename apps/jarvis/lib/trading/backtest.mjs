@@ -12,11 +12,13 @@ export function runBacktest({
   strategyFilter = null,
   startingCash = 1000,
   now = new Date(),
+  costModel = "crypto",
+  book = "crypto",
 } = {}) {
   if (!Array.isArray(bars) || bars.length < 80) {
     return { ok: false, error: "Need at least 80 bars.", trades: [], equityCurve: [] };
   }
-  const portfolio = emptyPortfolio(now);
+  const portfolio = emptyPortfolio(now, { cash: startingCash, costModel, book });
   portfolio.cash = startingCash;
   portfolio.startingCash = startingCash;
   portfolio.peakEquity = startingCash;
@@ -174,6 +176,29 @@ export function compareStrategies(bars) {
     };
   }).sort((a, b) => (b.profitFactor || 0) - (a.profitFactor || 0));
   return { rankings, generatedAt: new Date().toISOString() };
+}
+
+/** Full-cash buy and hold, charged the book's entry and exit costs. Used only as a benchmark. */
+export function passiveBuyHold(bars, { startingCash = 1000, costModel = "crypto" } = {}) {
+  if (!Array.isArray(bars) || bars.length < 2 || !(bars[0].open > 0) || !(bars.at(-1).close > 0)) {
+    return { ok: false, error: "Benchmark needs a start and an end price." };
+  }
+  const model = costModel === "us-equity"
+    ? { fee: 1, sell: 1.278, slip: 2, spread: 2 }
+    : { fee: 10, sell: 10, slip: 5, spread: 4 };
+  const entry = bars[0].open * (1 + (model.spread / 2 + model.slip + model.fee) / 10_000);
+  const exit = bars.at(-1).close * (1 - (model.spread / 2 + model.slip + model.sell) / 10_000);
+  const endEquity = (startingCash / entry) * exit;
+  return {
+    ok: true,
+    symbol: bars[0].symbol,
+    start: startingCash,
+    endEquity,
+    return: endEquity / startingCash - 1,
+    bars: bars.length,
+    from: bars[0].sessionDate || bars[0].openTime,
+    to: bars.at(-1).sessionDate || bars.at(-1).openTime,
+  };
 }
 
 export function shouldDisable(stats) {

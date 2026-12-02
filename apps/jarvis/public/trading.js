@@ -157,7 +157,19 @@ function render() {
     ]),
     el("main", { class: "grid" }, [
       el("div", { class: "banner" }, [
-        "Virtual capital starts at $1,000. Max 0.5% risk/trade, 3% daily loss, 10% drawdown, no leverage, no real-money execution.",
+        "Two virtual accounts start at $1,000 each: crypto and US stocks/ETFs. Max 0.5% risk/trade, 3% daily loss, 10% drawdown, no leverage, no real-money execution. Stocks trade only in the regular US session.",
+      ]),
+      el("section", { class: "panel" }, [
+        el("h2", {}, ["Books versus passive benchmarks"]),
+        el("p", { class: "muted" }, [data?.equityHistoryNote || ""]),
+        ...(data?.books || []).map(book => el("p", {}, [
+          `${book.label}: ${money(book.portfolio?.equity)} (${pct(book.strategyReturn)}). Benchmark ${book.benchmark?.symbol || "—"} ${book.benchmark?.return == null ? "unavailable" : pct(book.benchmark.return)}. Excess ${book.excessReturn == null ? "—" : pct(book.excessReturn)}.`,
+        ])),
+        el("p", { class: "muted" }, [
+          Object.values(data?.equityStrategies || {}).some(item => item.enabled === false)
+            ? `Auto-disabled: ${Object.values(data.equityStrategies).filter(item => item.enabled === false).map(item => item.id).join(", ")}`
+            : "No equity strategy has been auto-disabled.",
+        ]),
       ]),
       state.error ? el("p", { class: "danger" }, [state.error]) : null,
       state.notice ? el("p", { class: "ok" }, [state.notice]) : null,
@@ -270,8 +282,11 @@ function table(headers, rows, empty) {
 
 function voiceBrief(data) {
   if (!data) return "Trading data is not loaded yet.";
-  const p = data.portfolio || {};
-  return `Paper trading equity ${money(p.equity)}. ${p.openCount || 0} open positions. Win rate ${pct(data.winRate)}. Real money is disabled.`;
+  const books = data.books || [];
+  const summary = books.length
+    ? books.map(book => `${book.label} ${money(book.portfolio?.equity)}`).join(". ")
+    : `Paper trading equity ${money(data.portfolio?.equity)}`;
+  return `${summary}. Real money is disabled.`;
 }
 
 async function refresh() {

@@ -478,13 +478,22 @@ export async function executeTool(name, rawArgs, ctx) {
           aiSpendUsed: false,
           isolation: dash.isolation,
           portfolio: dash.portfolio,
+          books: (dash.books || []).map(book => ({
+            label: book.label,
+            equity: book.portfolio?.equity,
+            cash: book.portfolio?.cash,
+            strategyReturn: book.strategyReturn,
+            benchmark: book.benchmark,
+            excessReturn: book.excessReturn,
+          })),
+          equityHistoryNote: dash.equityHistoryNote,
           winRate: dash.winRate,
           profitFactor: dash.profitFactor,
           rankings: (dash.rankings || []).slice(0, 8),
           researchGate: dash.researchGate,
           tradeReview: dash.tradeReview,
           lastTickAt: dash.lastTickAt,
-          note: "Paper-only. Targets of 500 trades and PF>1.5 are preliminary research gates, not proof of future profitability.",
+          note: "Paper-only. Crypto and US equity books are separate $1,000 accounts. Benchmarks are buy-and-hold BTC and SPY over the stored free history. Targets of 500 trades and PF>1.5 are preliminary research gates, not proof of future profitability.",
         });
       }
       default:

@@ -1,7 +1,29 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { emptyPortfolio } from "./broker.mjs";
-import { STRATEGY_IDS, STARTING_CASH, ISOLATION_NOTE } from "./constants.mjs";
+import {
+  BOOK_CASH,
+  DAY_STRATEGY_IDS,
+  HORIZONS,
+  ISOLATION_NOTE,
+  LONG_STRATEGY_IDS,
+  STARTING_CASH,
+  STRATEGY_IDS,
+} from "./constants.mjs";
+
+export function emptyEquityStrategies() {
+  const strategies = {};
+  for (const horizon of HORIZONS) {
+    const ids = horizon === "day" ? DAY_STRATEGY_IDS : horizon === "long" ? LONG_STRATEGY_IDS : STRATEGY_IDS;
+    for (const id of ids) {
+      const key = `${horizon}:${id}`;
+      strategies[key] = {
+        id: key, horizon, strategyId: id, enabled: true, disabledReason: "", liveTrades: 0, livePnl: 0, lastBacktest: null,
+      };
+    }
+  }
+  return strategies;
+}
 
 export function emptyTradingState(now = new Date()) {
   return {
@@ -9,6 +31,10 @@ export function emptyTradingState(now = new Date()) {
     isolation: ISOLATION_NOTE,
     realMoneyEnabled: false,
     portfolio: emptyPortfolio(now),
+    equityPortfolio: emptyPortfolio(now, { book: "equity", costModel: "us-equity", cash: BOOK_CASH }),
+    equityStrategies: emptyEquityStrategies(),
+    equityCache: { daily: {}, intraday: {}, dividends: {}, earnings: {} },
+    equityResearch: [],
     strategies: Object.fromEntries(STRATEGY_IDS.map(id => [id, {
       id,
       enabled: true,
@@ -40,10 +66,31 @@ export function normalizeTradingState(parsed) {
     portfolio: {
       ...base.portfolio,
       ...(parsed.portfolio || {}),
+      book: parsed.portfolio?.book || "crypto",
+      costModel: parsed.portfolio?.costModel || "crypto",
       realMoneyDisabled: true,
       positions: Array.isArray(parsed.portfolio?.positions) ? parsed.portfolio.positions : [],
       closed: Array.isArray(parsed.portfolio?.closed) ? parsed.portfolio.closed : [],
       fills: Array.isArray(parsed.portfolio?.fills) ? parsed.portfolio.fills : [],
+      corporateActions: Array.isArray(parsed.portfolio?.corporateActions) ? parsed.portfolio.corporateActions : [],
+    },
+    equityPortfolio: {
+      ...base.equityPortfolio,
+      ...(parsed.equityPortfolio || {}),
+      book: "equity",
+      costModel: "us-equity",
+      realMoneyDisabled: true,
+      positions: Array.isArray(parsed.equityPortfolio?.positions) ? parsed.equityPortfolio.positions : [],
+      closed: Array.isArray(parsed.equityPortfolio?.closed) ? parsed.equityPortfolio.closed : [],
+      fills: Array.isArray(parsed.equityPortfolio?.fills) ? parsed.equityPortfolio.fills : [],
+      corporateActions: Array.isArray(parsed.equityPortfolio?.corporateActions) ? parsed.equityPortfolio.corporateActions : [],
+    },
+    equityStrategies: { ...base.equityStrategies, ...(parsed.equityStrategies || {}) },
+    equityCache: {
+      daily: parsed.equityCache?.daily && typeof parsed.equityCache.daily === "object" ? parsed.equityCache.daily : {},
+      intraday: parsed.equityCache?.intraday && typeof parsed.equityCache.intraday === "object" ? parsed.equityCache.intraday : {},
+      dividends: parsed.equityCache?.dividends && typeof parsed.equityCache.dividends === "object" ? parsed.equityCache.dividends : {},
+      earnings: parsed.equityCache?.earnings && typeof parsed.equityCache.earnings === "object" ? parsed.equityCache.earnings : {},
     },
     strategies: { ...base.strategies, ...(parsed.strategies || {}) },
     observations: Array.isArray(parsed.observations) ? parsed.observations.slice(-200) : [],
@@ -96,6 +143,7 @@ export function createTradingStore({ directory, now = () => Date.now() } = {}) {
         await mutator(next);
         next.realMoneyEnabled = false;
         next.portfolio.realMoneyDisabled = true;
+        if (next.equityPortfolio) next.equityPortfolio.realMoneyDisabled = true;
         await writeUnlocked(next);
         return structuredClone(next);
       });

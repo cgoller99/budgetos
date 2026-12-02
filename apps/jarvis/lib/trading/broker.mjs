@@ -1,32 +1,58 @@
 import { randomUUID } from "node:crypto";
-import { FEE_BPS, SLIPPAGE_BPS, SPREAD_BPS, STARTING_CASH, TRADING_MODE } from "./constants.mjs";
+import {
+  EQUITY_FEE_BPS,
+  EQUITY_SELL_FEE_BPS,
+  EQUITY_SLIPPAGE_BPS,
+  EQUITY_SPREAD_BPS,
+  FEE_BPS,
+  SLIPPAGE_BPS,
+  SPREAD_BPS,
+  STARTING_CASH,
+  TRADING_MODE,
+} from "./constants.mjs";
 import { ensureDayAnchor, equity, riskHalt, sizeLong } from "./risk.mjs";
 
 function bps(price, points) {
   return price * (points / 10_000);
 }
 
-function buyPrice(mid) {
-  return mid + bps(mid, SPREAD_BPS / 2) + bps(mid, SLIPPAGE_BPS);
+function costModel(portfolio) {
+  if (portfolio?.costModel === "us-equity") {
+    return {
+      feeBps: EQUITY_FEE_BPS,
+      sellFeeBps: EQUITY_SELL_FEE_BPS,
+      slippageBps: EQUITY_SLIPPAGE_BPS,
+      spreadBps: EQUITY_SPREAD_BPS,
+    };
+  }
+  return { feeBps: FEE_BPS, sellFeeBps: FEE_BPS, slippageBps: SLIPPAGE_BPS, spreadBps: SPREAD_BPS };
 }
 
-function sellPrice(mid) {
-  return mid - bps(mid, SPREAD_BPS / 2) - bps(mid, SLIPPAGE_BPS);
+function buyPrice(mid, model) {
+  return mid + bps(mid, model.spreadBps / 2) + bps(mid, model.slippageBps);
 }
 
-function fee(notional) {
-  return notional * (FEE_BPS / 10_000);
+function sellPrice(mid, model) {
+  return mid - bps(mid, model.spreadBps / 2) - bps(mid, model.slippageBps);
 }
 
-export function emptyPortfolio(now = new Date()) {
+function fee(notional, points) {
+  return notional * (points / 10_000);
+}
+
+export function emptyPortfolio(now = new Date(), options = {}) {
+  const cash = Number(options.cash) > 0 ? Number(options.cash) : STARTING_CASH;
   return {
     mode: TRADING_MODE,
-    cash: STARTING_CASH,
-    startingCash: STARTING_CASH,
-    peakEquity: STARTING_CASH,
+    book: options.book || "crypto",
+    costModel: options.costModel || "crypto",
+    cash,
+    startingCash: cash,
+    peakEquity: cash,
     positions: [],
     closed: [],
     fills: [],
+    corporateActions: [],
     dayStartEquity: {},
     paused: false,
     emergencyStop: false,
@@ -60,9 +86,10 @@ export function openLong(portfolio, {
   }
   const sized = sizeLong({ portfolio, price: mid, stopDistance });
   if (!(sized.qty > 0)) return { ok: false, error: sized.reason || "No size." };
-  const px = buyPrice(mid);
+  const model = costModel(portfolio);
+  const px = buyPrice(mid, model);
   const notional = sized.qty * px;
-  const cost = fee(notional);
+  const cost = fee(notional, model.feeBps);
   const total = notional + cost;
   if (total > portfolio.cash) return { ok: false, error: "Insufficient paper cash after fees." };
   portfolio.cash -= total;
@@ -108,9 +135,10 @@ export function closePosition(portfolio, {
   if (idx < 0) return { ok: false, error: "Position not found." };
   if (!(mid > 0)) return { ok: false, error: "Invalid market price." };
   const pos = portfolio.positions[idx];
-  const px = sellPrice(mid);
+  const model = costModel(portfolio);
+  const px = sellPrice(mid, model);
   const notional = pos.qty * px;
-  const cost = fee(notional);
+  const cost = fee(notional, model.sellFeeBps);
   const proceeds = notional - cost;
   portfolio.cash += proceeds;
   const pnl = proceeds - (pos.qty * pos.entryPrice + (pos.feesPaid || 0));
@@ -143,6 +171,46 @@ export function closePosition(portfolio, {
   if (portfolio.fills.length > 4000) portfolio.fills = portfolio.fills.slice(-4000);
   ensureDayAnchor(portfolio, at ? new Date(at) : new Date());
   return { ok: true, closed };
+}
+
+export function creditDividend(portfolio, { symbol, perShare, exDate, at } = {}) {
+  const amount = Number(perShare);
+  if (!(amount > 0) || !symbol || !exDate) return { ok: false, error: "Dividend facts are incomplete." };
+  const qty = (portfolio.positions || []).filter(pos => pos.symbol === symbol).reduce((sum, pos) => sum + Number(pos.qty || 0), 0);
+  if (!(qty > 0)) return { ok: false, error: "No open paper shares on the ex-dividend date." };
+  portfolio.corporateActions ??= [];
+  const id = `dividend:${symbol}:${exDate}`;
+  if (portfolio.corporateActions.some(item => item.id === id)) return { ok: false, error: "Dividend already credited." };
+  const cash = qty * amount;
+  portfolio.cash += cash;
+  portfolio.corporateActions.push({
+    id, type: "dividend", symbol, perShare: amount, cash, exDate,
+    at: (at || new Date()).toISOString?.() || new Date().toISOString(),
+    paper: true,
+  });
+  return { ok: true, cash };
+}
+
+export function applySplit(portfolio, { symbol, factor, exDate, at } = {}) {
+  const ratio = Number(factor);
+  if (!(ratio > 0) || ratio === 1 || !symbol || !exDate) return { ok: false, error: "Split facts are incomplete." };
+  portfolio.corporateActions ??= [];
+  const id = `split:${symbol}:${exDate}:${ratio}`;
+  if (portfolio.corporateActions.some(item => item.id === id)) return { ok: false, error: "Split already applied." };
+  const held = (portfolio.positions || []).filter(pos => pos.symbol === symbol);
+  if (!held.length) return { ok: false, error: "No open paper shares to split." };
+  for (const pos of held) {
+    pos.qty *= ratio;
+    pos.entryPrice /= ratio;
+    if (Number.isFinite(pos.stop)) pos.stop /= ratio;
+    if (Number.isFinite(pos.mark)) pos.mark /= ratio;
+  }
+  portfolio.corporateActions.push({
+    id, type: "split", symbol, factor: ratio, exDate,
+    at: (at || new Date()).toISOString?.() || new Date().toISOString(),
+    paper: true,
+  });
+  return { ok: true, factor: ratio };
 }
 
 export function portfolioSnapshot(portfolio, marks = {}) {

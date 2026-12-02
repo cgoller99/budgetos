@@ -1467,12 +1467,28 @@ function renderTrading() {
     el("p", { class: "muted" }, [data.isolation || ""]),
     el("p", {}, [data.researchGate?.note || "Research gate pending a backtest pass."]),
     el("div", { class: "grid" }, [
-      stat("Equity", moneyUsd(portfolio.equity), "Virtual"),
-      stat("Cash", moneyUsd(portfolio.cash), "Paper cash"),
-      stat("Win rate", portfolio.closedCount ? `${((data.winRate || 0) * 100).toFixed(1)}%` : "—", "Closed trades"),
+      stat("Crypto equity", moneyUsd(portfolio.equity), "Separate $1,000 book"),
+      stat("Stock equity", moneyUsd(data.equityPortfolio?.equity), "Separate $1,000 book"),
+      stat("Win rate", portfolio.closedCount ? `${((data.winRate || 0) * 100).toFixed(1)}%` : "—", "Crypto closed trades"),
       stat("Profit factor", data.profitFactor == null ? "—" : Number(data.profitFactor).toFixed(2), "After costs"),
-      stat("Open", String(portfolio.openCount ?? 0), "Positions"),
-      stat("Closed", String(portfolio.closedCount ?? 0), "History"),
+      stat("Open", String((portfolio.openCount ?? 0) + (data.equityPortfolio?.openCount ?? 0)), "Both books"),
+      stat("Closed", String((portfolio.closedCount ?? 0) + (data.equityPortfolio?.closedCount ?? 0)), "Both books"),
+    ]),
+    el("h3", {}, ["Paper books versus buy-and-hold"]),
+    el("p", { class: "muted" }, [data.equityHistoryNote || "US history is limited to the free Nasdaq window."]),
+    ...(data.books || []).map(book => el("article", {}, [
+      el("strong", {}, [book.label]),
+      el("p", {}, [`Account ${moneyUsd(book.portfolio?.equity)} · strategy ${book.strategyReturn == null ? "—" : `${(book.strategyReturn * 100).toFixed(1)}%`}`]),
+      el("p", { class: "muted" }, [
+        book.benchmark?.return == null
+          ? (book.benchmark?.error || "Benchmark unavailable.")
+          : `${book.benchmark.symbol} buy-and-hold ${((book.benchmark.return || 0) * 100).toFixed(1)}% over ${book.benchmark.bars} bars. Excess ${book.excessReturn == null ? "—" : `${(book.excessReturn * 100).toFixed(1)}%`}.`,
+      ]),
+    ])),
+    el("p", { class: "muted" }, [
+      Object.values(data.equityStrategies || {}).some(item => item.enabled === false)
+        ? `Auto-disabled: ${Object.values(data.equityStrategies).filter(item => item.enabled === false).map(item => item.id).join(", ")}`
+        : "No equity strategy has been auto-disabled.",
     ]),
     el("div", { class: "row" }, [
       button("Run paper tick", async () => {
