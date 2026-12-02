@@ -5,7 +5,7 @@
   "homepage": "https://buxme.co",
   "scripts": {
     "dev": "next dev",
-    "build": "node apps/jarvis/scripts/run-ai-live.mjs; next build",
+    "build": "node apps/jarvis/scripts/run-ai-design.mjs; node apps/jarvis/scripts/run-ai-live.mjs; next build",
     "start": "next start",
     "lint": "eslint",
     "verify:supabase": "node --env-file=.env.local scripts/verify-supabase.mjs",
