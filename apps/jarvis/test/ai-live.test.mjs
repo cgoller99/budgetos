@@ -36,6 +36,17 @@ test("a model choice outside the training menu becomes cash", () => {
   assert.equal(acceptChoice(parsed[2], rows).strategy, "cash");
 });
 
+test("a cut-off reply still keeps the complete choices", () => {
+  const text = "{\"choices\":["
+    + "{\"symbol\":\"BTCUSDT\",\"strategy\":\"trend_following\",\"risk\":0.005,\"reason\":\"larger sample\"},"
+    + "{\"symbol\":\"ETHUSDT\",\"strategy\":\"momentum\",\"risk\":0.01,\"reason\":\"eligible\"},"
+    + "{\"symbol\":\"SOLUSDT\",\"strategy\":\"breakout\",\"risk\":0.005,\"reason\":\"cut";
+  const parsed = parseModelChoices(text, new Set(["BTCUSDT", "ETHUSDT", "SOLUSDT"]));
+  assert.deepEqual(parsed.map(row => row.symbol), ["BTCUSDT", "ETHUSDT"]);
+  assert.equal(parsed[1].strategy, "momentum");
+  assert.equal(parsed[1].risk, 0.01);
+});
+
 test("the study script cannot place an order and keeps the ceilings", async () => {
   const source = await readFile(new URL("../scripts/run-ai-live.mjs", import.meta.url), "utf8");
   assert.equal(source.includes("placeLiveOrder"), false);
