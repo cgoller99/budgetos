@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  id-token: write
 jobs:
   tick:
     runs-on: ubuntu-latest
@@ -16,16 +17,26 @@ jobs:
           JARVIS_TICK_URL: ${{ secrets.JARVIS_TICK_URL }}
         run: |
           set -euo pipefail
-          if [ -z "${CRON_SECRET:-}" ]; then
-            echo "CRON_SECRET is not set on GitHub Actions; skipping hosted tick."
-            exit 0
-          fi
           URL="${JARVIS_TICK_URL:-https://buxme.co/api/cron/jarvis-priorities}"
-          code=$(curl -sS -o /tmp/jarvis-tick.json -w "%{http_code}" \
-            -H "Authorization: Bearer ${CRON_SECRET}" \
-            -H "Cache-Control: no-store" \
-            "$URL")
-          echo "status=$code"
+          call() {
+            local auth="$1"
+            curl -sS -o /tmp/jarvis-tick.json -w "%{http_code}" \
+              -H "Authorization: Bearer ${auth}" \
+              -H "Cache-Control: no-store" \
+              "$URL"
+          }
+          code="000"
+          if [ -n "${CRON_SECRET:-}" ]; then
+            code=$(call "${CRON_SECRET}")
+            echo "status=${code} via=cron-secret"
+          fi
+          if [ "$code" != "200" ]; then
+            oidc=$(curl -sS -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+              "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://buxme.co")
+            token=$(printf '%s' "$oidc" | node -e "let s='';process.stdin.on('data',d=>s+=d);process.stdin.on('end',()=>{const b=JSON.parse(s);if(!b.value)process.exit(1);process.stdout.write(b.value)})")
+            code=$(call "$token")
+            echo "status=${code} via=github-oidc"
+          fi
           head -c 1200 /tmp/jarvis-tick.json || true
           echo
           test "$code" = "200"

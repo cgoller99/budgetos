@@ -196,6 +196,14 @@ export const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "list_tools",
+      description: "List Jarvis tools and the one-line job of each. Use after a tool returns ok false, or when you are not sure which tool can answer.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "search_web",
       description: "Search the public web, then read up to two result pages. Use for facts outside the owner's records. Cite the page title. If sources is empty, say so. Does not contact anyone or return a live market price.",
       parameters: {
@@ -492,6 +500,11 @@ export async function executeTool(name, rawArgs, ctx) {
         rows = rows.slice(-limit).reverse();
         return clipJson({ ok: true, count: rows.length, rows });
       }
+      case "list_tools":
+        return clipJson({
+          ok: true,
+          tools: TOOL_DEFINITIONS.map(tool => ({ name: tool.function.name, description: tool.function.description })),
+        });
       case "search_web": {
         const found = await searchPublicWeb({ query: args.query, fetchImpl: ctx.fetchImpl });
         return clipJson(found);

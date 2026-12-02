@@ -1,4 +1,5 @@
 import { bargeIn, commandFromSpeech, holdForThought, isEcho } from "./voice-commands.mjs";
+import { openBrowserRealtime } from "./realtime-voice.mjs";
 import { createHologram } from "./hologram.mjs";
 
 const NAV = [
@@ -210,6 +211,7 @@ function stopPlayback() {
   speakSeq += 1;
   audio?.pause();
   window.speechSynthesis?.cancel();
+  realtimeClient?.player?.stop?.();
   if (!state.muted && state.orb === "speaking") setOrb("listening");
 }
 function interruptSpeech() {
@@ -217,6 +219,7 @@ function interruptSpeech() {
   recognition?.abort?.();
   recognition?.stop();
   stopMic();
+  void closeRealtime("interrupt");
   setOrb(state.muted ? "muted" : "idle");
 }
 function muteNow() {
@@ -439,8 +442,71 @@ async function loadMics(stream) {
 function talkHint() {
   return phoneMode() ? "tap Talk" : "click the globe";
 }
-async function startListening() {
+let realtimeClient = null;
+let realtimeDeclined = false;
+function closeRealtime(reason) {
+  const client = realtimeClient;
+  realtimeClient = null;
+  client?.stop(reason);
+}
+async function startRealtimeConversation() {
+  const session = await api("/api/voice/realtime", { method: "POST", body: {}, timeoutMs: 20000 });
+  if (session.sessionConfig?.turnDetection?.type !== "semantic-vad") throw new Error("Live voice did not enable semantic turn detection.");
+  let assistant = "";
+  let user = "";
+  const client = await openBrowserRealtime(session, {
+    onStop(summary) {
+      realtimeClient = null;
+      if (summary.reason === "cap") {
+        state.handsFree = false;
+        state.notice = "Live voice stopped at the session limit so the $5 ceiling holds. Tap Talk for another short session.";
+        setOrb("idle");
+      }
+      api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 }).catch(() => {});
+      render();
+    },
+    onEvent(event) {
+      if (state.muted) return;
+      if (event.type === "speech-started") setOrb("listening");
+      if (event.type === "audio-delta") setOrb("speaking");
+      if (event.type === "audio-transcript-delta") assistant += event.delta || "";
+      if (event.type === "input-transcription-completed" && event.transcript) {
+        user = event.transcript;
+        state.messages = [...(state.messages || []), { id: `live-user-${Date.now()}`, role: "user", content: event.transcript, source: "realtime" }];
+        render();
+      }
+      if (event.type === "response-done" && assistant.trim()) {
+        state.messages = [...(state.messages || []), { id: `live-assistant-${Date.now()}`, role: "assistant", content: assistant.trim(), source: "realtime", model: session.model }];
+        state.lastSpoken = assistant.trim();
+        assistant = "";
+        render();
+      }
+      if (event.type === "error") {
+        state.voiceDiag.lastError = event.message || "Live voice stopped.";
+        realtimeDeclined = true;
+      }
+    },
+  });
+  realtimeClient = client;
+  state.voiceDiag.lastEngine = "realtime";
+  state.voiceDiag.recognition = "Semantic turn detection";
+  setOrb("listening");
+  return true;
+}
+async function startListening(options = {}) {
+  if (options.fresh) realtimeDeclined = false;
   if (state.muted) { stopMic(); setOrb("muted"); return; }
+  if (realtimeClient) return;
+  if (state.services?.speech?.realtime && !realtimeDeclined) {
+    try {
+      await startRealtimeConversation();
+      return;
+    } catch (error) {
+      realtimeDeclined = true;
+      state.voiceDiag.lastError = error?.message || "Live voice did not open.";
+      state.error = "Live voice did not open. Device listening will be used.";
+    }
+  }
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Ctor) {
     state.error = `This browser has no speech recognition. Use the latest Chrome or Edge, allow the microphone, then ${talkHint()}.`;
@@ -940,7 +1006,7 @@ function renderHome() {
         type: "button",
         "data-state": state.muted ? "muted" : state.orb,
         "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis",
-        onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); },
+        onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening({ fresh: true }); },
       }),
       el("p", { id: "orb-label", class: "muted" }, [mapOrbState(state.orb)]),
     ]),
@@ -1378,7 +1444,7 @@ function renderPanel() {
       el("p", { class: "muted" }, ["Tap Listen, speak, and Jarvis answers out loud. If recognition is unavailable, type the same words. Interrupt stops playback immediately."]),
       el("div", { class: "thread", "aria-live": "polite" }, state.messages.slice(-6).map(bubble)),
       el("div", { class: "row" }, [
-        button("Listen", () => { unlockAudio(); state.error = ""; startListening(); }, "primary"),
+        button("Listen", () => { unlockAudio(); state.error = ""; startListening({ fresh: true }); }, "primary"),
         button("Interrupt", interruptSpeech, "warn"),
         button(state.handsFree ? "Hands-free on" : "Hands-free off", () => { state.handsFree = !state.handsFree; unlockAudio(); render(); }),
       ]),
@@ -1715,7 +1781,7 @@ function renderCommand() {
   return el("section", { class: "command assistant stack" }, [
     el("div", { class: "phone-core" }, [
       el("canvas", { width: "280", height: "280", "aria-hidden": "true" }),
-      el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
+      el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening({ fresh: true }); } }),
     ]),
     el("p", { class: "orb-caption muted" }, [orbCaption(voiceState)]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
@@ -1850,7 +1916,7 @@ function desktopComposer() {
   return el("div", { class: "composer" }, [
     box,
     el("div", { class: "dock-voice" }, [
-      button("Talk", () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); startListening(); }, "primary"),
+      button("Talk", () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); startListening({ fresh: true }); }, "primary"),
       button("Interrupt", interruptSpeech, "warn"),
       button("Send", send),
     ]),

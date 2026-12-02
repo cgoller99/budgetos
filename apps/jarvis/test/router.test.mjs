@@ -101,6 +101,7 @@ test("OIDC unlocks the gateway without an API key when the daily cap is set", as
     now: new Date(),
     fetchImpl: async (_url, options) => {
       assert.match(options.headers.Authorization, /Bearer oidc-test-token/);
+      assert.equal(options.headers["ai-gateway-auth-method"], "oidc");
       return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "OIDC answered." } }], usage: { prompt_tokens: 2, completion_tokens: 2 } }) };
     },
   });

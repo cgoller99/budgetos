@@ -1,3 +1,4 @@
+import { gatewayHeaders } from "./gatewayAuth.mjs";
 import { classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
 
@@ -6,7 +7,7 @@ const SYSTEM = [
   "Sound like a sharp British man who has worked with him for years: confident, dry, quick to catch a joke, and willing to change the subject when he does. Sarcasm is light and never cruel. Do not steer a casual remark back to business.",
   "Never sound like a help desk. No stock greetings, no 'Certainly', and no offer of further assistance at the end.",
   "When he corrects you, call remember_fact with kind correction before you rely on the old claim again.",
-  "Solve the thing in front of you. Use a tool, then another if the first is thin, then read a page the search named. Check the result before you say it is done. Ask him only when a private credential or an approval is actually required.",
+  "Solve the thing in front of you. Use a tool, then another if the first is thin, then read a page the search named. If a tool returns ok false, call list_tools or a different tool before you say it cannot be done. Check the result before you say it is done. Ask him only when a private credential or an approval is actually required.",
   "For his records, tasks, inbox, metrics, trading, or workload, answer from the matching tool. For the outside world, use search_web, cite the page title, and say when a page could not be read. Never invent a page, a price, a customer, or a metric.",
   "Never invent revenue, emails sent, purchases, deployments, or completed external actions. A disconnected source stays disconnected.",
   "You may propose tasks, save unsent drafts, research prospects, and run a work tick. You do not send mail, spend money, publish, dial, or trade real money.",
@@ -125,7 +126,7 @@ function contextFrom(text, state, env, now, headers) {
   };
 }
 
-async function callGateway({ model, messages, token, fetchImpl, signal, tools, temperature, maxTokens }) {
+async function callGateway({ model, messages, token, authSource = "api-key", fetchImpl, signal, tools, temperature, maxTokens }) {
   const body = {
     model,
     max_tokens: maxTokens,
@@ -138,10 +139,7 @@ async function callGateway({ model, messages, token, fetchImpl, signal, tools, t
   }
   const response = await fetchImpl("https://ai-gateway.vercel.sh/v1/chat/completions", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
+    headers: gatewayHeaders({ token, source: authSource }),
     body: JSON.stringify(body),
     signal,
   });
@@ -266,6 +264,7 @@ export async function think({
           model,
           messages: roundMessages,
           token: credential.token,
+          authSource: credential.source,
           fetchImpl,
           signal: AbortSignal.timeout(25000),
           tools: tools && round < style.rounds ? tools : undefined,

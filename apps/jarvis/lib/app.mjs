@@ -13,7 +13,18 @@ import {
   sessionCookie,
   sessionSecret,
 } from "./auth.mjs";
-import { commandFrom, connectionFor, gatewayCredential, think } from "./brain.mjs";
+import { commandFrom, connectionFor, gatewayCredential, memoriesForPrompt, think } from "./brain.mjs";
+import { gatewayHeaders } from "./gatewayAuth.mjs";
+import {
+  REALTIME_MODEL,
+  estimateRealtimeCents,
+  mintRealtimeClientSecret,
+  realtimeProtocols,
+  realtimeSocketUrl,
+  semanticSessionConfig,
+  sessionAllowance,
+  usageFromRealtimeEvent,
+} from "./realtimeVoice.mjs";
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
@@ -119,8 +130,9 @@ function services(env, headers, storeMode = "file") {
     speech: {
       browser: true,
       neural: neuralSpeechAllowed(env, cred, link),
+      realtime: neuralSpeechAllowed(env, cred, link),
       note: neuralSpeechAllowed(env, cred, link)
-        ? "Neural British voice (fable) uses the existing AI Gateway under the $5 daily ceiling. Live speech-to-speech stays off until a session can be metered inside that ceiling."
+        ? "Neural British voice (fable) speaks typed replies. Live conversation uses semantic turn detection on a metered realtime session and stops inside the $5 ceiling."
         : "Neural voice needs AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY). Device British speech is the fallback. Set JARVIS_ENABLE_NEURAL_SPEECH=0 only to force browser speech.",
     },
     repository: {
@@ -672,6 +684,7 @@ export function createApp(options = {}) {
             tickLockUntil: state.settings?.tickLockUntil ?? null,
             research,
             hostedSeen: Boolean(nextTickAt || lastAutonomy),
+            hostedWorker: state.settings?.lastHostedTick ?? null,
             note: nextTickAt || lastAutonomy
               ? "Hosted or Work now ticks have written autonomy state."
               : "No hosted tick has written nextTickAt yet. Set GitHub Actions CRON_SECRET and run Jarvis autonomy tick once.",
@@ -767,6 +780,131 @@ export function createApp(options = {}) {
         });
         return json({ memory: saved.memory });
       }
+      if (request.method === "POST" && path === "/api/voice/realtime") {
+        const cred = gatewayCredential(env, request.headers);
+        const day = dayKey(new Date(nowFn()));
+        const before = await store.read(day);
+        const priorUsage = before.usage?.day === day ? before.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+        const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
+        if (!neuralSpeechAllowed(env, cred, link)) {
+          return json({ error: link.reason || "Live voice needs the AI Gateway under the $5 ceiling.", fallback: "browser" }, link.connected ? 503 : 503);
+        }
+        const allowance = sessionAllowance(priorUsage.spendCents, link.ceiling?.cents);
+        if (!allowance.ok) return json({ error: allowance.reason, fallback: "browser" }, 429);
+        let reservation = null;
+        await store.update(day, current => {
+          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+          const open = (current.voiceSessions || []).find(item => !item.settled && Date.parse(item.at) > nowFn() - 120_000);
+          if (open) {
+            reservation = { error: "A live voice session is already open." };
+            return;
+          }
+          if ((Number(usage.spendCents) || 0) + allowance.reserveCents + 10 > link.ceiling.cents) {
+            reservation = { error: allowance.reason };
+            return;
+          }
+          if (usage.requests >= link.cap.cap) {
+            reservation = { error: "Daily model cap is used, so live voice is paused." };
+            return;
+          }
+          usage.requests += 1;
+          usage.spendCents = (Number(usage.spendCents) || 0) + allowance.reserveCents;
+          current.usage = usage;
+          const row = {
+            id: randomUUID(),
+            at: new Date(nowFn()).toISOString(),
+            reservedCents: allowance.reserveCents,
+            settled: false,
+            model: REALTIME_MODEL,
+          };
+          current.voiceSessions = [...(current.voiceSessions || []).slice(-10), row];
+          reservation = row;
+        });
+        if (!reservation?.id) return json({ error: reservation?.error || "Live voice is paused.", fallback: "browser" }, 429);
+        const release = async (error) => {
+          await store.update(day, current => {
+            if (current.usage?.requests > 0) current.usage.requests -= 1;
+            if (current.usage) current.usage.spendCents = Math.max(0, (Number(current.usage.spendCents) || 0) - allowance.reserveCents);
+            const row = (current.voiceSessions || []).find(item => item.id === reservation.id);
+            if (row) {
+              row.settled = true;
+              row.error = String(error).slice(0, 180);
+            }
+          });
+        };
+        try {
+          const minted = await mintRealtimeClientSecret({ credential: cred, fetchImpl });
+          const notes = memoriesForPrompt(before.memory, "", 6).map(item => String(item.text).replace(/\s+/g, " ").trim().slice(0, 180));
+          const instructions = [
+            "You are Jarvis, Christian Goller's chief of staff. British, dry, and brief enough to be interrupted.",
+            "Wait through an unfinished thought. Stop speaking as soon as he starts. Do not steer a casual remark back to business.",
+            "Never invent revenue, customers, or completed actions. Do not contact anyone or spend money.",
+            notes.length ? `Durable memory:\n${notes.map(note => `- ${note}`).join("\n")}` : "",
+          ].filter(Boolean).join(" ");
+          return json({
+            id: reservation.id,
+            token: minted.token,
+            expiresAt: minted.expiresAt,
+            url: realtimeSocketUrl(minted.model),
+            protocols: realtimeProtocols(minted.token),
+            sessionConfig: semanticSessionConfig(instructions),
+            maxMs: allowance.maxMs,
+            model: minted.model,
+            reservedCents: allowance.reserveCents,
+          });
+        } catch (error) {
+          await release(error.message || error);
+          return json({ error: "Live voice did not open. Device speech still works.", fallback: "browser" }, error.status === 401 ? 503 : 502);
+        }
+      }
+      if (request.method === "POST" && path === "/api/voice/realtime/settle") {
+        const body = await readJson(request);
+        const day = dayKey(new Date(nowFn()));
+        const id = String(body.id ?? "");
+        const measured = usageFromRealtimeEvent(body.usage ? { usage: body.usage } : body) || {};
+        let result = null;
+        await store.update(day, current => {
+          const row = (current.voiceSessions || []).find(item => item.id === id);
+          if (!row) {
+            result = { missing: true };
+            return;
+          }
+          if (row.settled) {
+            result = { settled: true, duplicate: true, cents: row.actualCents ?? 0 };
+            return;
+          }
+          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, spendCents: 0 };
+          const spentWithout = Math.max(0, (Number(usage.spendCents) || 0) - row.reservedCents);
+          const ceiling = spendCeiling(env);
+          const limit = ceiling.ok ? ceiling.cents : 0;
+          let actual = estimateRealtimeCents({ ...measured, durationMs: Number(body.durationMs) || 0 });
+          if (spentWithout + actual > limit) actual = Math.max(0, limit - spentWithout);
+          usage.spendCents = spentWithout + actual;
+          current.usage = usage;
+          row.settled = true;
+          row.actualCents = actual;
+          row.durationMs = Math.max(0, Number(body.durationMs) || 0);
+          const userText = String(body.userText ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+          const assistantText = String(body.assistantText ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
+          current.messages ??= [];
+          if (userText) current.messages.push({ id: randomUUID(), role: "user", content: userText, at: new Date(nowFn()).toISOString(), source: "realtime" });
+          if (assistantText) {
+            current.messages.push({
+              id: randomUUID(),
+              role: "assistant",
+              content: assistantText,
+              at: new Date(nowFn()).toISOString(),
+              source: "realtime",
+              provider: "gateway",
+              model: row.model,
+            });
+          }
+          if (current.messages.length > 80) current.messages.splice(0, current.messages.length - 80);
+          result = { settled: true, cents: actual, refundedCents: row.reservedCents - actual };
+        });
+        if (result?.missing) return json({ error: "That voice session is not open." }, 404);
+        return json(result);
+      }
       if (request.method === "POST" && path === "/api/speech") {
         const cred = gatewayCredential(env, request.headers);
         const day = dayKey(new Date(nowFn()));
@@ -806,7 +944,7 @@ export function createApp(options = {}) {
         try {
           response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
             method: "POST",
-            headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
+            headers: gatewayHeaders(cred),
             body: JSON.stringify({
               model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
               voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
@@ -1337,7 +1475,7 @@ export function createApp(options = {}) {
     };
   }
 
-  async function runDayTick({ force = false } = {}) {
+  async function runDayTick({ force = false, trigger = "" } = {}) {
     const now = new Date(nowFn());
     const today = dayKey(now);
     let gate = { action: "run" };
@@ -1359,6 +1497,9 @@ export function createApp(options = {}) {
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
       state.settings.tickStartedAt = now.toISOString();
+      if (trigger === "cron-secret" || trigger === "github-oidc") {
+        state.settings.lastHostedTick = { at: now.toISOString(), via: trigger };
+      }
       if (force) state.settings.lastForcedTickAt = now.toISOString();
     });
     if (gate.action === "skip") {
@@ -1466,7 +1607,7 @@ async function serveStatic(path) {
         "Content-Type": type,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss://ai-gateway.vercel.sh; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
       },
     });
   } catch {
