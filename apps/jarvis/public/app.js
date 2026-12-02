@@ -7,6 +7,7 @@ const NAV = [
   { id: "Buxme", label: "Buxme", icon: "◆" },
   { id: "Agency", label: "Vexora Digital", icon: "◇" },
   { id: "DriveNest", label: "DriveNest Auto Care", icon: "⬡" },
+  { id: "Trading", label: "Trading Intelligence", icon: "◈" },
   { id: "Agents", label: "Agents", icon: "⚙" },
   { id: "Tasks", label: "Tasks", icon: "☰" },
   { id: "Overview", label: "Analytics", icon: "▦" },
@@ -50,6 +51,7 @@ const state = {
   voiceRate: storedNumber("jarvis-voice-rate", 1),
   voiceVolume: storedNumber("jarvis-voice-volume", 1),
   clock: "",
+  trading: null,
 };
 function storedMic() {
   try { return localStorage.getItem("jarvis-mic") || ""; } catch { return ""; }
@@ -1270,6 +1272,7 @@ function renderPanel() {
       ...(state.logs.length ? state.logs.slice().reverse().map(entry => el("p", { class: "item" }, [`${formatTime(entry.at)} · ${entry.message}`])) : [el("p", { class: "muted" }, ["No log entries yet."])]),
     ]);
   }
+  if (state.section === "Trading") return renderTrading();
   if (state.section === "Marketing") {
     return el("section", { class: "section-body" }, [
       el("h2", {}, ["Marketing"]),
@@ -1317,6 +1320,7 @@ function renderPanel() {
       el("p", { class: "muted" }, [`Memory: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
       el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
+      el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
       el("h2", {}, ["Voice"]),
@@ -1368,6 +1372,7 @@ function renderPanel() {
     el("p", {}, [`Tasks: ${counts.tasks ?? 0}. Leads: ${counts.leads ?? 0}. Drafts: ${counts.drafts ?? 0}. Waiting: ${counts.waiting ?? 0}.`]),
     el("p", {}, [state.status?.autonomy?.note || "Autonomy status unavailable."]),
     state.status?.autonomy?.research?.note ? el("p", { class: "muted" }, [state.status.autonomy.research.note]) : null,
+    el("p", {}, [el("a", { href: `${base}/trading` }, ["Trading Intelligence"]), " (paper BTC/ETH/SOL, no real money)."]),
     button("Refresh health", async () => { try { await refresh(); state.notice = "Health reloaded from this server."; } catch (error) { state.error = error.message; } render(); }, "primary"),
   ]);
 }
@@ -1389,6 +1394,81 @@ function orbCaption(voiceState) {
   if (voiceState === "working") return "Working…";
   return "Tap to talk";
 }
+
+function moneyUsd(value) {
+  if (value == null || Number.isNaN(Number(value))) return "—";
+  return `$${Number(value).toFixed(2)}`;
+}
+function renderTrading() {
+  const data = state.trading;
+  if (!data) {
+    return el("section", { class: "section-body" }, [
+      el("h2", {}, ["Trading Intelligence"]),
+      el("p", { class: "muted" }, ["Loading paper-trading status…"]),
+      button("Refresh trading", async () => {
+        try {
+          state.trading = await api("/api/trading/state");
+          state.notice = "Trading status loaded.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "primary"),
+    ]);
+  }
+  const portfolio = data.portfolio || {};
+  return el("section", { class: "section-body" }, [
+    el("h2", {}, ["Trading Intelligence"]),
+    el("p", { class: data.realMoneyEnabled ? "danger" : "ok" }, [
+      data.realMoneyEnabled ? "Real money unexpectedly enabled — halt." : "Paper only · isolated from Buxme funds · no AI spend",
+    ]),
+    el("p", { class: "muted" }, [data.isolation || ""]),
+    el("p", {}, [data.researchGate?.note || "Research gate pending a backtest pass."]),
+    el("div", { class: "grid" }, [
+      stat("Equity", moneyUsd(portfolio.equity), "Virtual"),
+      stat("Cash", moneyUsd(portfolio.cash), "Paper cash"),
+      stat("Win rate", portfolio.closedCount ? `${((data.winRate || 0) * 100).toFixed(1)}%` : "—", "Closed trades"),
+      stat("Profit factor", data.profitFactor == null ? "—" : Number(data.profitFactor).toFixed(2), "After costs"),
+      stat("Open", String(portfolio.openCount ?? 0), "Positions"),
+      stat("Closed", String(portfolio.closedCount ?? 0), "History"),
+    ]),
+    el("div", { class: "row" }, [
+      button("Run paper tick", async () => {
+        try {
+          const result = await api("/api/trading/tick", { method: "POST", body: {}, timeoutMs: 45000 });
+          state.trading = result.dashboard || await api("/api/trading/state");
+          state.notice = "Paper tick finished. No real orders.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "primary"),
+      button("Research pass", async () => {
+        try {
+          await api("/api/trading/research", { method: "POST", body: {}, timeoutMs: 120000 });
+          state.trading = await api("/api/trading/state");
+          state.notice = "Research stored. Targets remain preliminary.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }),
+      button("Open full trading desk", () => { location.assign(`${base}/trading`); }),
+      button("Emergency stop", async () => {
+        try {
+          const result = await api("/api/trading/control", { method: "POST", body: { emergencyStop: true } });
+          state.trading = result.dashboard || state.trading;
+          state.notice = "Emergency stop engaged.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "warn"),
+    ]),
+    el("h3", {}, ["Strategy rankings"]),
+    (data.rankings || []).length
+      ? el("div", { class: "list-rows" }, data.rankings.slice(0, 8).map(row => el("article", {}, [
+        el("strong", {}, [row.strategyId]),
+        el("p", { class: "muted" }, [`trades ${row.trades} · WR ${((row.winRate || 0) * 100).toFixed(0)}% · PF ${row.profitFactor == null ? "—" : Number(row.profitFactor).toFixed(2)} · ${row.disabled || data.strategies?.[row.strategyId]?.enabled === false ? "disabled" : "active"}`]),
+      ])))
+      : el("p", { class: "muted" }, ["No rankings yet. Run Research pass."]),
+    el("h3", {}, ["Recent paper activity"]),
+    (data.activity || []).slice(0, 8).map(item => el("p", {}, [`${formatTime(item.at)} · ${item.message}`])),
+  ]);
+}
+
 function renderCommand() {
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
   const decisions = (state.desk?.waiting || []).length;
@@ -1595,6 +1675,16 @@ function render() {
           state.error = "";
           state.notice = "";
           render();
+          if (item.id === "Trading") {
+            try {
+              state.trading = await api("/api/trading/state");
+              render();
+            } catch (error) {
+              state.error = error.message;
+              render();
+            }
+            return;
+          }
           if (item.id !== "Home") await refresh().catch(error => { state.error = error.message; render(); });
         },
       }, [el("span", { class: "ico", "aria-hidden": "true" }, [item.icon]), item.label])),
