@@ -77,10 +77,11 @@ test("the desk states missing sources instead of inventing numbers", () => {
   assert.equal(desk.drivenest.blocker.includes("$"), false);
 });
 
-test("the spending ceiling stays at five dollars", () => {
-  assert.equal(spendCeiling({}).cents, 500);
-  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "500" }).ok, true);
-  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "501" }).ok, false);
+test("the spending ceiling defaults to three dollars a day and ignores a higher env value", () => {
+  assert.equal(spendCeiling({}).cents, 300);
+  assert.equal(spendCeiling({}).monthlyCents, 3000);
+  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "1000" }).cents, 300);
+  assert.equal(spendCeiling({ JARVIS_DAILY_SPEND_CENTS: "1000" }).ignored, true);
   assert.equal(spendCap({ JARVIS_DAILY_REQUEST_CAP: "20" }).cap, 20);
 });
 

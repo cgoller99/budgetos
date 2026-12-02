@@ -7,6 +7,7 @@ export const dashboardAssets = [
   join(process.cwd(), "apps/jarvis/public/app.js"),
   join(process.cwd(), "apps/jarvis/public/app.css"),
   join(process.cwd(), "apps/jarvis/public/voice-commands.mjs"),
+  join(process.cwd(), "apps/jarvis/public/realtime-voice.mjs"),
   join(process.cwd(), "apps/jarvis/public/hologram.mjs"),
   join(process.cwd(), "apps/jarvis/public/trading.js"),
   join(process.cwd(), "apps/jarvis/public/trading.css"),
@@ -17,7 +18,7 @@ const PAGE_HEADERS = {
   "Content-Type": "text/html; charset=utf-8",
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
+  "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss://ai-gateway.vercel.sh; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
 };
 
 export function clientAddress(headers) {

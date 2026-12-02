@@ -1,4 +1,5 @@
-import { commandFromSpeech, isEcho } from "./voice-commands.mjs";
+import { bargeIn, commandFromSpeech, holdForThought, isEcho } from "./voice-commands.mjs";
+import { openBrowserRealtime } from "./realtime-voice.mjs";
 import { createHologram } from "./hologram.mjs";
 
 const NAV = [
@@ -206,13 +207,19 @@ function stopMic() {
   state.micStream?.getTracks().forEach(track => track.stop());
   state.micStream = null;
 }
-function interruptSpeech() {
+function stopPlayback() {
   speakSeq += 1;
   audio?.pause();
   window.speechSynthesis?.cancel();
+  realtimeClient?.player?.stop?.();
+  if (!state.muted && state.orb === "speaking") setOrb("listening");
+}
+function interruptSpeech() {
+  stopPlayback();
   recognition?.abort?.();
   recognition?.stop();
   stopMic();
+  void closeRealtime("interrupt");
   setOrb(state.muted ? "muted" : "idle");
 }
 function muteNow() {
@@ -224,24 +231,20 @@ function muteNow() {
 }
 function voiceBrief(text) {
   const clean = String(text ?? "").replace(/\s+/g, " ").trim();
-  if (!clean) return "";
-  const sentences = clean.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [clean];
-  let out = "";
-  for (const part of sentences) {
-    const next = `${out} ${part}`.trim();
-    if (out && next.length > 220) break;
-    out = next;
-    if (out.length >= 120) break;
-  }
-  return out.slice(0, 280);
+  if (clean.length <= 900) return clean;
+  const cut = clean.slice(0, 900);
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("? "), cut.lastIndexOf("! "));
+  return (end > 240 ? cut.slice(0, end + 1) : cut).trim();
 }
 async function speak(text) {
   const spoken = voiceBrief(text) || String(text ?? "");
   const sequence = ++speakSeq;
   state.lastSpoken = spoken;
-  stopMic();
-  recognition?.abort?.();
-  recognition?.stop();
+  if (!state.handsFree) {
+    stopMic();
+    recognition?.abort?.();
+    recognition?.stop();
+  }
   audio?.pause();
   window.speechSynthesis?.cancel();
   setOrb("speaking");
@@ -439,8 +442,91 @@ async function loadMics(stream) {
 function talkHint() {
   return phoneMode() ? "tap Talk" : "click the globe";
 }
-async function startListening() {
+let realtimeClient = null;
+let realtimeDeclined = false;
+function closeRealtime(reason) {
+  const client = realtimeClient;
+  realtimeClient = null;
+  client?.stop(reason);
+}
+async function startRealtimeConversation() {
+  let prior = { userText: "", assistantText: "" };
+  const session = await api("/api/voice/realtime", { method: "POST", body: { context: prior }, timeoutMs: 20000 });
+  if (session.sessionConfig?.turnDetection?.type !== "semantic-vad") throw new Error("Live voice did not enable semantic turn detection.");
+  let assistant = "";
+  const client = await openBrowserRealtime(session, {
+    async onSegment(summary) {
+      prior = {
+        userText: `${prior.userText} ${summary.userText || ""}`.trim().slice(-900),
+        assistantText: `${prior.assistantText} ${summary.assistantText || ""}`.trim().slice(-900),
+      };
+      await api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 });
+      if (state.muted) return null;
+      try {
+        const next = await api("/api/voice/realtime", { method: "POST", body: { context: prior }, timeoutMs: 20000 });
+        if (next.sessionConfig?.turnDetection?.type !== "semantic-vad") return null;
+        return next;
+      } catch (error) {
+        state.handsFree = false;
+        state.notice = error?.message || "Live voice paused at the daily AI ceiling.";
+        setOrb("idle");
+        render();
+        return null;
+      }
+    },
+    onStop(summary) {
+      realtimeClient = null;
+      if (summary.reason !== "renew") {
+        api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 }).catch(() => {});
+      }
+      if (summary.reason === "ceiling" || summary.reason === "renew-failed") {
+        state.handsFree = false;
+        state.notice = state.notice || "Live voice paused at the daily AI ceiling. Typed chat still works.";
+        setOrb("idle");
+      }
+      render();
+    },
+    onEvent(event) {
+      if (state.muted) return;
+      if (event.type === "speech-started") setOrb("listening");
+      if (event.type === "audio-delta" || event.type === "response.audio.delta") setOrb("speaking");
+      if (event.type === "audio-transcript-delta" || event.type === "response.audio_transcript.delta") assistant += event.delta || "";
+      if ((event.type === "input-transcription-completed" || event.type === "conversation.item.input_audio_transcription.completed") && event.transcript) {
+        state.messages = [...(state.messages || []), { id: `live-user-${Date.now()}`, role: "user", content: event.transcript, source: "realtime" }];
+        render();
+      }
+      if ((event.type === "response-done" || event.type === "response.done") && assistant.trim()) {
+        state.messages = [...(state.messages || []), { id: `live-assistant-${Date.now()}`, role: "assistant", content: assistant.trim(), source: "realtime", model: session.model }];
+        state.lastSpoken = assistant.trim();
+        assistant = "";
+        render();
+      }
+      if (event.type === "error") {
+        state.voiceDiag.lastError = event.message || "Live voice stopped.";
+        realtimeDeclined = true;
+      }
+    },
+  });
+  realtimeClient = client;
+  state.voiceDiag.lastEngine = "realtime";
+  state.voiceDiag.recognition = "Semantic turn detection";
+  setOrb("listening");
+  return true;
+}
+async function startListening(options = {}) {
+  if (options.fresh) realtimeDeclined = false;
   if (state.muted) { stopMic(); setOrb("muted"); return; }
+  if (realtimeClient) return;
+  if (state.services?.speech?.realtime && !realtimeDeclined) {
+    try {
+      await startRealtimeConversation();
+      return;
+    } catch (error) {
+      realtimeDeclined = true;
+      state.voiceDiag.lastError = error?.message || "Live voice did not open.";
+      state.error = "Live voice did not open. Device listening will be used.";
+    }
+  }
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Ctor) {
     state.error = `This browser has no speech recognition. Use the latest Chrome or Edge, allow the microphone, then ${talkHint()}.`;
@@ -476,11 +562,38 @@ async function startListening() {
   recognition = new Ctor();
   state.voiceDiag.recognition = "Starting";
   recognition.lang = "en-US";
-  recognition.interimResults = false;
-  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.continuous = true;
+  let latest = "";
+  let quietTimer = null;
+  const consider = () => {
+    clearTimeout(quietTimer);
+    const heard = latest.trim();
+    if (!heard || state.muted) return;
+    if (state.orb === "speaking") {
+      if (bargeIn(heard, state.lastSpoken)) stopPlayback();
+      return;
+    }
+    quietTimer = setTimeout(() => {
+      if (holdForThought(heard, 900)) {
+        quietTimer = setTimeout(() => {
+          const line = latest.trim();
+          latest = "";
+          if (line && !state.muted) handleTranscript(line);
+        }, 1300);
+        return;
+      }
+      latest = "";
+      handleTranscript(heard);
+    }, 900);
+  };
   recognition.onresult = event => {
-    if (state.muted || state.orb === "speaking") return;
-    handleTranscript(event.results?.[0]?.[0]?.transcript || "");
+    if (state.muted) return;
+    let text = "";
+    for (const result of event.results) text += `${result[0]?.transcript || ""} `;
+    latest = text.trim();
+    if (isEcho(latest, state.lastSpoken)) return;
+    consider();
   };
   recognition.onerror = event => {
     const code = event.error;
@@ -566,16 +679,31 @@ function deskWait() {
 function connectionText() {
   const ai = state.services?.aiGateway;
   const link = state.status?.connection;
-  const ceiling = state.services?.spendCeiling?.note || "Model spend stops at $5 per day.";
+  const ceiling = state.services?.spendCeiling?.note || "AI spend stops at $3 per day and $30 per month. Target $1 per day. Monthly alerts at $15, $25, and $28.";
   const persist = state.services?.persistence?.note || "";
   const statusText = link?.connected || ai?.connected
     ? `AI connected via ${link?.auth || ai?.auth || "gateway"}. ${ai?.spendNote || "The model router can answer."}`
     : (link?.reason || ai?.spendNote || "AI engine is disabled until a gateway credential and daily cap are present.");
   return `${statusText} ${ceiling} ${persist}`.trim();
 }
+function spendAlertText() {
+  const ceiling = state.services?.spendCeiling;
+  const usage = state.status?.usage || {};
+  const spent = Number(usage.spendCents);
+  const monthSpent = Number(usage.monthSpendCents ?? spent);
+  if (!ceiling?.ok) return "";
+  const dollars = (cents) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
+  const dailyCap = Number(ceiling.cents) || 300;
+  const monthCap = Number(ceiling.monthlyCents) || 3000;
+  if (Number.isFinite(monthSpent) && monthSpent + 25 > monthCap) return `AI spend is at the $${dollars(monthCap)} monthly hard cutoff. Model calls are paused until next month.`;
+  if (Number.isFinite(spent) && spent + 25 > dailyCap) return `AI spend is at the $${dollars(dailyCap)} daily hard cutoff. Model calls are paused until tomorrow.`;
+  const level = [...(ceiling.alerts || [1500, 2500, 2800])].reverse().find(item => monthSpent >= item);
+  if (!level) return "";
+  return `AI spend reached $${dollars(level)} of the $${dollars(monthCap)} monthly ceiling.`;
+}
 function routeText() {
   const routes = state.services?.aiGateway?.routes || {};
-  const parts = ["routine", "coding", "research", "business"].map(kind => routes[kind]?.[0] ? `${kind}: ${routes[kind][0]}` : "").filter(Boolean);
+  const parts = ["conversation", "reasoning", "coding", "research", "background"].map(kind => routes[kind]?.[0] ? `${kind}: ${routes[kind][0]}` : "").filter(Boolean);
   return parts.length ? parts.join(" · ") : "Model routes are unavailable.";
 }
 function queueText() {
@@ -853,10 +981,11 @@ function modelRouterPanel() {
   const connected = link.connected === true;
   const usage = state.status?.usage || {};
   const kinds = [
-    ["Routine", "routine"],
-    ["Business", "business"],
+    ["Conversation", "conversation"],
+    ["Reasoning", "reasoning"],
     ["Coding", "coding"],
     ["Research", "research"],
+    ["Background", "background"],
   ];
   return el("aside", { class: "router panel" }, [
     el("p", { class: "kicker" }, ["AI Model Router"]),
@@ -869,7 +998,8 @@ function modelRouterPanel() {
         el("p", { class: "muted" }, [model || "Route unset"]),
       ]);
     })),
-    el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $5`]),
+    el("p", { class: "muted" }, [`Usage today $${((Number(usage.spendCents) || 0) / 100).toFixed(2)} of $${((state.services?.spendCeiling?.cents || 300) / 100).toFixed(0)} · month $${((Number(usage.monthSpendCents) || 0) / 100).toFixed(2)} of $${((state.services?.spendCeiling?.monthlyCents || 3000) / 100).toFixed(0)} · target $1/day`]),
+    spendAlertText() ? el("p", { class: "danger" }, [spendAlertText()]) : null,
     el("p", { class: "muted" }, [`Speech: ${state.services?.speech?.neural ? "neural British (fable)" : "device British fallback"}`]),
     state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
   ]);
@@ -913,7 +1043,7 @@ function renderHome() {
         type: "button",
         "data-state": state.muted ? "muted" : state.orb,
         "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis",
-        onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); },
+        onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening({ fresh: true }); },
       }),
       el("p", { id: "orb-label", class: "muted" }, [mapOrbState(state.orb)]),
     ]),
@@ -1351,7 +1481,7 @@ function renderPanel() {
       el("p", { class: "muted" }, ["Tap Listen, speak, and Jarvis answers out loud. If recognition is unavailable, type the same words. Interrupt stops playback immediately."]),
       el("div", { class: "thread", "aria-live": "polite" }, state.messages.slice(-6).map(bubble)),
       el("div", { class: "row" }, [
-        button("Listen", () => { unlockAudio(); state.error = ""; startListening(); }, "primary"),
+        button("Listen", () => { unlockAudio(); state.error = ""; startListening({ fresh: true }); }, "primary"),
         button("Interrupt", interruptSpeech, "warn"),
         button(state.handsFree ? "Hands-free on" : "Hands-free off", () => { state.handsFree = !state.handsFree; unlockAudio(); render(); }),
       ]),
@@ -1496,7 +1626,7 @@ function renderPanel() {
       el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
       el("p", { class: "muted" }, [`Memory store: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
-      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
+      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. ${state.services?.spendCeiling?.note || "The AI ceilings are $3 per day and $30 per month."}`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       el("h2", {}, ["Voice"]),
@@ -1508,7 +1638,7 @@ function renderPanel() {
       (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
       el("h3", {}, ["Owner authorization still required"]),
       el("ol", { class: "setup-list" }, [
-        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat + neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). Never raise spend above $5. Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is default-on)."]),
+        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat and neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). The approved ceilings are $3 per day and $30 per month, with a $1 per day target and monthly alerts at $15, $25, and $28. Leave JARVIS_DAILY_SPEND_CENTS and JARVIS_MONTHLY_SPEND_CENTS unset. A higher value is ignored. Leave JARVIS_ENABLE_NEURAL_SPEECH unset."]),
         el("li", {}, [link("GitHub Actions secrets", "https://github.com/cgoller99/budgetos/settings/secrets/actions"), " — set CRON_SECRET to the Production value, then ", link("Run jarvis-autonomy-tick", "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml"), " once."]),
         el("li", {}, ["Guided setup for postal, Composio/inbox, Shopify+cost, Twilio — paste one field at a time on iPhone."]),
       ]),
@@ -1722,7 +1852,7 @@ function renderCommand() {
   return el("section", { class: "command assistant stack" }, [
     el("div", { class: "phone-core" }, [
       el("canvas", { width: "280", height: "280", "aria-hidden": "true" }),
-      el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
+      el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening({ fresh: true }); } }),
     ]),
     el("p", { class: "orb-caption muted" }, [orbCaption(voiceState)]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
@@ -1857,7 +1987,7 @@ function desktopComposer() {
   return el("div", { class: "composer" }, [
     box,
     el("div", { class: "dock-voice" }, [
-      button("Talk", () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); startListening(); }, "primary"),
+      button("Talk", () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); startListening({ fresh: true }); }, "primary"),
       button("Interrupt", interruptSpeech, "warn"),
       button("Send", send),
     ]),

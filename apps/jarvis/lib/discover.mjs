@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { nextResearch } from "./places.mjs";
 import { EXCLUSIONS, etDay } from "./operator.mjs";
+import { DAILY_RESEARCH_TARGET } from "./sources.mjs";
 const UA = "Jarvis/1.0 (https://buxme.co)";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
 const PLACE_KINDS = new Set(["city", "town", "village", "suburb", "municipality", "borough", "hamlet"]);
@@ -45,9 +46,14 @@ export function chooseWork(state) {
   if (open) return { business: "website-agency", reason: `Prepare an offer for ${open.name}. They have not been contacted, so this is not revenue.` };
   const issue = (state.issues ?? []).find(item => item.status === "open");
   if (issue) return { business: issue.business || "drivenest", reason: `${issue.title} Nothing will be purchased.` };
-  const route = nextResearch(state);
+  const research = state.settings?.sources?.research;
+  const examined = research?.day === etDay(new Date()) ? Number(research.examined) || 0 : 0;
   const drive = state.settings?.sources?.drivenest?.reason || "DriveNest stays held until a supplier cost is on file.";
   const growth = state.settings?.sources?.buxme?.reason || "Buxme stays held until the subscription source answers.";
+  if (examined >= DAILY_RESEARCH_TARGET) {
+    return { business: "website-agency", reason: `Listing search is paused after ${examined} public listings. The next work is an unsent offer for a saved prospect. ${drive} ${growth} Nothing will be sent.` };
+  }
+  const route = nextResearch(state);
   return { business: "website-agency", reason: `Next lookup is ${route.places[0]}, then ${route.next}. Research covers the United States, starting in Georgia, and is not limited to one city. ${drive} ${growth} No prospect was invented.` };
 }
 export function pageEvidence(html) {
@@ -315,16 +321,24 @@ function saveLead(state, item, at, stage) {
     evidence: item.evidence, email: item.email || "", contacted: false, createdAt: at,
   });
 }
-function prepareOffer(state, at) {
-  if ((state.drafts ?? []).some(draft => draft.kind === "offer" && draft.status === "draft")) return null;
-  const lead = (state.leads ?? []).find(item => item.source === "openstreetmap" && item.stage === "discovered" && item.contacted !== true && !(state.drafts ?? []).some(draft => draft.leadId === item.id));
-  if (!lead) return null;
-  state.drafts.push({
-    id: randomUUID(), business: "website-agency", leadId: lead.id, kind: "offer", status: "draft", externalAction: "not_performed", createdAt: at,
-    title: `Offer for ${lead.name}`.slice(0, 120),
-    body: `${lead.name} is a ${lead.industry} business found on OpenStreetMap.\nEvidence: ${lead.evidence}\nSource: ${lead.sourceUrl}\nOffer: a simple website they can own. Price: blank until you set it.\nThis prospect has not been contacted. This is not revenue.\nNothing was sent.`,
-  });
-  return { name: lead.name };
+export function prepareUnsentOffers(state, now = new Date(), limit = 3) {
+  state.drafts ??= [];
+  const at = new Date(now).toISOString();
+  const names = [];
+  for (const lead of state.leads ?? []) {
+    if (names.length >= limit) break;
+    if (lead.business !== "website-agency" || lead.source !== "openstreetmap") continue;
+    if (lead.stage !== "discovered" || lead.contacted === true) continue;
+    if (EXCLUSIONS.some(rule => rule.test.test(lead.name || ""))) continue;
+    if (state.drafts.some(draft => draft.leadId === lead.id && draft.kind === "offer")) continue;
+    state.drafts.push({
+      id: randomUUID(), business: "website-agency", leadId: lead.id, kind: "offer", status: "draft", externalAction: "not_performed", createdAt: at,
+      title: `Offer for ${lead.name}`.slice(0, 120),
+      body: `${lead.name} is a ${lead.industry || "local"} business found on OpenStreetMap.\nEvidence: ${lead.evidence || "Saved from public research."}\nSource: ${lead.sourceUrl || "OpenStreetMap"}\nOffer: a simple website they can own. Price: blank until you set it.\nThis prospect has not been contacted. This is not revenue.\nNothing was sent.`,
+    });
+    names.push(lead.name);
+  }
+  return names;
 }
 export function applyDiscovery(state, found, { area, now }) {
   state.leads ??= [];
@@ -357,14 +371,14 @@ export function applyDiscovery(state, found, { area, now }) {
       added.push(prospect.name);
     }
   }
-  const offer = prepareOffer(state, at);
+  const offers = prepareUnsentOffers(state, now, 3);
   const accomplished = [];
   if (found.error && !added.length && !noted.length) accomplished.push("The lookup did not finish. No prospects were invented.");
   else if (added.length) accomplished.push(`Found ${added.length} real ${found.industry} ${added.length === 1 ? "business" : "businesses"} in ${area} on OpenStreetMap. None were contacted.`);
   else if (!noted.length) accomplished.push(`Checked ${found.scanned ?? 0} ${found.industry || "OpenStreetMap"} listings in ${area}. No new missing or outdated website was found. No prospects were invented.`);
   if (found.error && (added.length || noted.length)) accomplished.push(found.error);
   for (const line of noted.slice(0, 3)) accomplished.push(line);
-  if (offer) accomplished.push(`Prepared an unsent offer checklist for ${offer.name}. The price is blank.`);
+  if (offers.length) accomplished.push(`Prepared ${offers.length === 1 ? "an unsent offer checklist" : "unsent offer checklists"} for ${offers.join(", ")}. The price is blank.`);
   const report = pushReport(state, now, accomplished, found.error ? [found.error] : []);
   for (const message of accomplished) state.logs.push({ id: randomUUID(), at, level: "info", message, taskId: null });
   if (skipped) state.logs.push({ id: randomUUID(), at, level: "info", message: `Skipped ${skipped} on the exclusion list.`, taskId: null });

@@ -1,6 +1,6 @@
 # Jarvis Trading Intelligence (paper)
 
-Isolated paper-trading research module. **No real-money execution. No Buxme customer/banking access. Does not spend the $5 AI ceiling.**
+Isolated paper-trading research module. **No real-money execution. No Buxme customer/banking access. Does not spend the AI ceiling.**
 
 ## What works now
 

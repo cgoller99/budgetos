@@ -3,8 +3,9 @@ import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getAiTeamSnapshot } from "@/lib/ai-team/snapshot";
 import { signalsFromAiTeamSnapshot } from "@/lib/ai-team/signalExtraction";
 import { prioritizeAutonomousSignals } from "@/lib/ai-team/autonomousPriorities";
-import { getVercelOidcTokenSync } from "@vercel/oidc";
+import { getVercelOidcToken, getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../../apps/jarvis/lib/app.mjs";
+import { authorizeJarvisCron } from "../../../../apps/jarvis/lib/githubOidc.mjs";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -21,18 +22,18 @@ async function agencyInbox() {
 }
 /** Daily schedule. Priority notes stay read-only. The inbox check saves drafts and does not send. */
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET?.trim();
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  const allowed = await authorizeJarvisCron(request, process.env);
+  if (!allowed.ok) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   }
   try {
-    const token = getVercelOidcTokenSync()?.trim();
+    const token = (await getVercelOidcToken())?.trim() || getVercelOidcTokenSync()?.trim();
     if (token) process.env.VERCEL_OIDC_TOKEN = token;
   } catch { /* gateway may still use AI_GATEWAY_API_KEY */ }
   const inbox = await agencyInbox();
   let tick: Record<string, unknown> = { skipped: true, note: "Autonomy tick was not attempted." };
   try {
-    tick = await jarvis.runDayTick();
+    tick = await jarvis.runDayTick({ trigger: allowed.via });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     tick = { skipped: true, note: message.slice(0, 200) };
