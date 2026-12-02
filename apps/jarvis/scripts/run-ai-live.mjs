@@ -30,7 +30,7 @@ import {
 
 try { setDefaultResultOrder("ipv4first"); } catch { /* Node builds that omit this still retry. */ }
 
-const STUDY_VERSION = 1;
+const STUDY_VERSION = 2;
 const DAY = 24 * 60 * 60 * 1000;
 const RUN_CAP_CENTS = 200;
 const GATEWAY = "https://ai-gateway.vercel.sh/v1/chat/completions";
@@ -63,25 +63,42 @@ export function shouldRun(env = process.env) {
   return String(env.VERCEL_PROJECT_NAME || "") === "budgetos";
 }
 
+function choiceFrom(row, allowed) {
+  const symbol = String(row?.symbol || "");
+  if (!symbol || (allowed.size && !allowed.has(symbol))) return null;
+  const strategy = STRATEGIES.has(row?.strategy) ? row.strategy : "cash";
+  const risk = RISKS.includes(Number(row?.risk)) ? Number(row.risk) : 0.005;
+  return {
+    symbol,
+    strategy,
+    risk,
+    reason: String(row?.reason || "").replace(/\s+/g, " ").slice(0, 240),
+  };
+}
+
 export function parseModelChoices(text, symbols) {
   const allowed = symbols instanceof Set ? symbols : new Set(symbols || []);
-  const match = String(text || "").match(/\{[\s\S]*\}/);
-  if (!match) return [];
-  let body;
-  try { body = JSON.parse(match[0]); } catch { return []; }
-  const rows = Array.isArray(body?.choices) ? body.choices : [];
+  const source = String(text || "").replace(/```json|```/gi, "");
+  const wrapped = source.match(/\{[\s\S]*\}/);
+  let rows = [];
+  if (wrapped) {
+    try {
+      const body = JSON.parse(wrapped[0]);
+      if (Array.isArray(body?.choices)) rows = body.choices;
+    } catch {
+      const pieces = wrapped[0].match(/\{[^{}]*"symbol"\s*:\s*"[^"]+"[^{}]*\}/g) || [];
+      rows = pieces.flatMap(piece => {
+        try { return [JSON.parse(piece)]; } catch { return []; }
+      });
+    }
+  }
   const out = [];
+  const seen = new Set();
   for (const row of rows) {
-    const symbol = String(row?.symbol || "");
-    if (allowed.size && !allowed.has(symbol)) continue;
-    const strategy = STRATEGIES.has(row?.strategy) ? row.strategy : "cash";
-    const risk = RISKS.includes(Number(row?.risk)) ? Number(row.risk) : 0.005;
-    out.push({
-      symbol,
-      strategy,
-      risk,
-      reason: String(row?.reason || "").replace(/\s+/g, " ").slice(0, 240),
-    });
+    const choice = choiceFrom(row, allowed);
+    if (!choice || seen.has(choice.symbol)) continue;
+    seen.add(choice.symbol);
+    out.push(choice);
   }
   return out;
 }
@@ -102,6 +119,51 @@ function redact(value) {
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, "Bearer [redacted]")
     .replace(/\bsk-[A-Za-z0-9_-]{8,}\b/g, "sk-[redacted]")
     .slice(0, 400);
+}
+
+function applyModelUsage(usage, calls, key) {
+  const appliedKey = `${key}Applied`;
+  const applied = Number(usage[appliedKey]) || 0;
+  const succeeded = (calls || []).filter(call => Number(call.status) === 200 && call.model);
+  for (const call of succeeded.slice(applied)) {
+    const slot = usage.byModel[call.model] || { errors: 0, requests: 0 };
+    slot.requests = (Number(slot.requests) || 0) + 1;
+    slot.promptTokens = (Number(slot.promptTokens) || 0) + (Number(call.promptTokens) || 0);
+    slot.completionTokens = (Number(slot.completionTokens) || 0) + (Number(call.completionTokens) || 0);
+    usage.byModel[call.model] = slot;
+    usage.requests = (Number(usage.requests) || 0) + 1;
+    usage.promptTokens = (Number(usage.promptTokens) || 0) + (Number(call.promptTokens) || 0);
+    usage.completionTokens = (Number(usage.completionTokens) || 0) + (Number(call.completionTokens) || 0);
+  }
+  usage[appliedKey] = succeeded.length;
+}
+
+function slimPrevious(old) {
+  if (!old || typeof old !== "object") return null;
+  return {
+    version: old.version,
+    spendCents: old.spendCents,
+    readyModels: old.readyModels,
+    calls: (old.calls || []).map(call => ({
+      model: call.model,
+      purpose: call.purpose,
+      status: call.status,
+      promptTokens: call.promptTokens,
+      completionTokens: call.completionTokens,
+      costCents: call.costCents,
+      error: call.error || "",
+      reply: String(call.reply || "").slice(0, 180),
+    })),
+    scalping: old.scalping || null,
+    sources: old.sources || [],
+    protocols: (old.protocols || []).map(protocol => ({
+      id: protocol.id,
+      books: (protocol.books || []).map(book => ({
+        id: book.id,
+        approaches: { deterministic: book.approaches?.deterministic || {} },
+      })),
+    })),
+  };
 }
 
 function moneyRound(value) {
@@ -242,7 +304,8 @@ function promptFor(packet, label) {
     "risk must be 0.0025, 0.005, or 0.01. The fair comparison uses 0.005. A different risk is recorded separately.",
     "The objective is to beat buy-and-hold after costs on later unseen data, not to maximize training profit.",
     `Protocol: ${label}.`,
-    "Reply with JSON only: {\"choices\":[{\"symbol\":\"...\",\"strategy\":\"momentum|mean_reversion|breakout|trend_following|volume_impulse|volatility_breakout|trend_pullback|simulated_short|cash\",\"risk\":0.005,\"reason\":\"short\"}]}",
+    "Reply with one compact JSON object and no markdown. Keep each reason under eight words.",
+    "Shape: {\"choices\":[{\"symbol\":\"...\",\"strategy\":\"momentum|mean_reversion|breakout|trend_following|volume_impulse|volatility_breakout|trend_pullback|simulated_short|cash\",\"risk\":0.005,\"reason\":\"short\"}]}",
     JSON.stringify(packet),
   ].join("\n");
 }
@@ -272,7 +335,8 @@ async function complete(credential, model, content, maxTokens) {
     requested: model,
     model: body?.model || model,
     status: response.status,
-    reply: reply.slice(0, 1500),
+    finishReason: String(body?.choices?.[0]?.finish_reason || ""),
+    reply,
     promptTokens: Number(body?.usage?.prompt_tokens) || 0,
     completionTokens: Number(body?.usage?.completion_tokens) || 0,
     error: response.ok ? "" : redact(body?.error?.message || text),
@@ -333,6 +397,59 @@ function windowsFor(from, to) {
   ];
 }
 
+async function scoreScalp(ready, ask) {
+  const scalpSeries = [];
+  for (const symbol of ["BTCUSDT", "ETHUSDT", "SOLUSDT"]) {
+    try {
+      const bars = closedBars(await loadCrypto(symbol, "15m", 40 * 96));
+      const trainBars = 14 * 96;
+      const train = bars.slice(0, trainBars);
+      const rows = train.length >= 80 ? rowsFor(train, "crypto", 3 / 96) : [];
+      const picked = selectStrategy(train, { costModel: "crypto", borrowBpsPerBar: 3 / 96, riskFraction: 0.005 });
+      scalpSeries.push({
+        symbol,
+        bars,
+        from: bars[trainBars]?.openTime || null,
+        rows,
+        deterministic: picked ? { symbol, strategy: picked.strategyId, risk: 0.005 } : { symbol, strategy: "cash", risk: 0.005 },
+      });
+    } catch (error) {
+      scalpSeries.push({ symbol, error: redact(error?.message || error) });
+    }
+  }
+  const scalpModel = ready.includes("openai/gpt-6-luna") ? "openai/gpt-6-luna" : ready[0];
+  let scalpChoices = [];
+  if (scalpModel && scalpSeries.some(row => row.rows)) {
+    const scalpReply = await ask(scalpModel, promptFor(scalpSeries.filter(row => row.rows).map(row => ({
+      symbol: row.symbol,
+      rows: row.rows,
+    })), "15-minute bars. The first 14 days are the only visible sample. Later bars are hidden."), "scalp_choice");
+    if (scalpReply?.status === 200) scalpChoices = parseModelChoices(scalpReply.reply, new Set(scalpSeries.map(row => row.symbol)));
+  }
+  const rows = scalpSeries.map(row => {
+    if (row.error) return { symbol: row.symbol, error: row.error };
+    const modelChoice = acceptChoice(scalpChoices.find(item => item.symbol === row.symbol), row.rows);
+    const deterministic = acceptChoice(row.deterministic, row.rows);
+    const score = choice => {
+      const trades = row.from ? scoreLocked(row.bars, row.from, { ...choice, risk: 0.005 }, "crypto", 3 / 96) : [];
+      const net = moneyRound(trades.reduce((sum, trade) => sum + trade.pnl, 0));
+      const passive = row.from ? passiveNet(row.bars, row.from, row.bars.at(-1).openTime, 1000, "crypto", []) : 0;
+      return { strategy: choice.strategy, trades: trades.length, net, passiveNet: moneyRound(passive), passiveGap: moneyRound(net - passive) };
+    };
+    return {
+      symbol: row.symbol,
+      from: row.from ? new Date(row.from).toISOString() : null,
+      deterministic: score(deterministic),
+      model: scalpModel ? { model: scalpModel, ...score(modelChoice) } : null,
+    };
+  });
+  return {
+    interval: "15m",
+    note: "The first 14 days are the only sample used to choose. Later 15-minute bars are scored once. Borrow is 3/96 of a basis point per bar. Models are not called on each bar.",
+    rows,
+  };
+}
+
 export async function runStudy(env = process.env) {
   const credentials = {
     url: String(env.NEXT_PUBLIC_SUPABASE_URL || "").trim(),
@@ -390,8 +507,9 @@ export async function runStudy(env = process.env) {
     calls: [],
     spendCents: 0,
     errors: [],
+    previousRun: recorded?.version === 1 ? slimPrevious(recorded) : (recorded?.previousRun || null),
   };
-    const deadline = Date.now() + 8 * 60 * 1000;
+    const deadline = Date.now() + 12 * 60 * 1000;
     const usage = openUsage(after.usage, new Date());
   const priorDaily = usage.spendCents;
   const priorMonth = usage.monthSpendCents;
@@ -401,18 +519,24 @@ export async function runStudy(env = process.env) {
     study.updatedAt = new Date().toISOString();
     await store.update(day, state => {
       state.settings.aiPaperStudy = study;
-      if (study.spendCents > 0) {
+      if (study.spendCents > 0 || study.previousRun) {
         const live = openUsage(state.usage, new Date());
-        const already = Number(live.bySource?.ai_paper_study) || 0;
+        const source = `ai_paper_v${STUDY_VERSION}`;
+        const already = Number(live.bySource?.[source]) || 0;
         const delta = study.spendCents - already;
-        if (delta > 0) recordSpend(live, delta, "ai_paper_study");
+        if (delta > 0) recordSpend(live, delta, source);
+        applyModelUsage(live, study.calls, source);
+        if (study.previousRun && !live.paperV1Applied) {
+          applyModelUsage(live, study.previousRun.calls, "ai_paper_v1");
+          live.paperV1Applied = true;
+        }
         state.usage = live;
       }
     });
   }
 
   function roomFor(model) {
-    const estimate = estimateSpendCents({ prompt: 8000, completion: 900 }, model);
+    const estimate = estimateSpendCents({ prompt: 9000, completion: 2200 }, model);
     const next = study.spendCents + estimate;
     if (next > RUN_CAP_CENTS) return false;
     if (priorDaily + next > DAILY_SPEND_CEILING_CENTS) return false;
@@ -492,10 +616,17 @@ export async function runStudy(env = process.env) {
         study.calls.push({ model, purpose, status: 0, error: "Stopped before this call to stay inside the run cap and the $3 and $30 ceilings.", promptTokens: 0, completionTokens: 0, costCents: 0 });
         return null;
       }
-      const result = await complete(credential, model, content, purpose === "probe" ? 16 : 900);
+      const result = await complete(credential, model, content, purpose === "probe" ? 16 : 2200);
       const costCents = estimateSpendCents({ prompt: result.promptTokens, completion: result.completionTokens }, result.model || model);
+      const choices = purpose === "probe" ? [] : parseModelChoices(result.reply, symbols);
       study.spendCents += costCents;
-      study.calls.push({ ...result, purpose, costCents });
+      study.calls.push({
+        ...result,
+        reply: String(result.reply || "").slice(0, 2500),
+        purpose,
+        costCents,
+        parsed: choices.length,
+      });
       if (result.status === 401) throw new Error("The AI Gateway rejected the production login.");
       return result;
     }
@@ -512,6 +643,8 @@ export async function runStudy(env = process.env) {
       if (probe?.status === 200) ready.push(model);
     }
     study.readyModels = ready;
+    await persist("running");
+    study.scalping = await scoreScalp(ready, ask);
     await persist("running");
 
     const decisions = {};
@@ -546,6 +679,7 @@ export async function runStudy(env = process.env) {
         threeChoices: three?.status === 200 ? parseModelChoices(three.reply, symbols) : [],
         validation,
       };
+      await persist("running");
     }
 
     const testTo = Math.max(...prepared.map(row => row.bars.at(-1)?.openTime || 0));
@@ -626,54 +760,6 @@ export async function runStudy(env = process.env) {
       protocolResult("three_year_from_2024", "Trained only on bars before 2024. The test runs from 2024 through the latest bar, about three years. This is a one-year train, not a three-year train.", { deterministic: threeDeterministic }, "three", THREE_CUT, threeWindows),
     ];
 
-    const scalpSeries = [];
-    for (const symbol of ["BTCUSDT", "ETHUSDT", "SOLUSDT"]) {
-      try {
-        const bars = closedBars(await loadCrypto(symbol, "15m", 40 * 96));
-        const trainBars = 14 * 96;
-        const train = bars.slice(0, trainBars);
-        const rows = train.length >= 80 ? rowsFor(train, "crypto", 3 / 96) : [];
-        const picked = selectStrategy(train, { costModel: "crypto", borrowBpsPerBar: 3 / 96, riskFraction: 0.005 });
-        scalpSeries.push({
-          symbol,
-          bars,
-          from: bars[trainBars]?.openTime || null,
-          rows,
-          deterministic: picked ? { symbol, strategy: picked.strategyId, risk: 0.005 } : { symbol, strategy: "cash", risk: 0.005 },
-        });
-      } catch (error) {
-        scalpSeries.push({ symbol, error: redact(error?.message || error) });
-      }
-    }
-    const scalpModel = ready.includes("openai/gpt-6-luna") ? "openai/gpt-6-luna" : ready[0];
-    let scalpChoices = [];
-    if (scalpModel && scalpSeries.some(row => row.rows)) {
-      const scalpReply = await ask(scalpModel, promptFor(scalpSeries.filter(row => row.rows).map(row => ({ symbol: row.symbol, rows: row.rows })), "15-minute bars. The first 14 days are the only visible sample. Later bars are hidden."), "scalp_choice");
-      if (scalpReply?.status === 200) scalpChoices = parseModelChoices(scalpReply.reply, new Set(scalpSeries.map(row => row.symbol)));
-    }
-    const scalp = scalpSeries.map(row => {
-      if (row.error) return { symbol: row.symbol, error: row.error };
-      const modelChoice = acceptChoice(scalpChoices.find(item => item.symbol === row.symbol), row.rows);
-      const fixedModel = { ...modelChoice, risk: 0.005 };
-      const deterministic = acceptChoice(row.deterministic, row.rows);
-      const score = choice => {
-        const trades = row.from ? scoreLocked(row.bars, row.from, choice, "crypto", 3 / 96) : [];
-        const net = moneyRound(trades.reduce((sum, trade) => sum + trade.pnl, 0));
-        const passive = row.from ? passiveNet(row.bars, row.from, row.bars.at(-1).openTime, 1000, "crypto", []) : 0;
-        return { strategy: choice.strategy, trades: trades.length, net, passiveNet: moneyRound(passive), passiveGap: moneyRound(net - passive) };
-      };
-      return {
-        symbol: row.symbol,
-        from: row.from ? new Date(row.from).toISOString() : null,
-        deterministic: score(deterministic),
-        model: scalpModel ? { model: scalpModel, ...score(fixedModel) } : null,
-      };
-    });
-    study.scalping = {
-      interval: "15m",
-      note: "The first 14 days are the only sample used to choose. Later 15-minute bars are scored once. Borrow is 3/96 of a basis point per bar. Models are not called on each bar.",
-      rows: scalp,
-    };
     study.sources = [await probeSource("gdelt"), await probeSource("sec")];
     study.preserved = {
       fiveBookNet: -43.74199164412227,
