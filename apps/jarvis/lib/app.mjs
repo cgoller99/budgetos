@@ -30,6 +30,9 @@ import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
 import { createLimiter } from "./limits.mjs";
 import { commitApprovedSandbox } from "./gitGate.mjs";
 import { beginWorker, createTask, finishWorker, produceTaskResult, reviewTask, suggestTasks } from "./worker.mjs";
+import { createTradingStore, pushActivity } from "./trading/state.mjs";
+import { demoPaperCycle, ingestMarkets, runPaperTick, runResearchPass, tradingDashboardModel } from "./trading/engine.mjs";
+import { ISOLATION_NOTE } from "./trading/constants.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const publicDir = join(root, "public");
@@ -174,6 +177,8 @@ export function createApp(options = {}) {
     : redis
       ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
       : createStore(dataDir));
+  const tradingDir = options.tradingDir ?? join(dataDir, "trading");
+  const tradingStore = options.tradingStore ?? createTradingStore({ directory: tradingDir, now: nowFn });
   const limiter = options.limiter ?? createLimiter({ fetchImpl, now: nowFn });
   const execFileImpl = options.execFileImpl;
   let failOnce = options.failOnce ?? null;
@@ -377,6 +382,7 @@ export function createApp(options = {}) {
           storeMode: store.mode,
           services: () => services(env, requestHeaders, store.mode),
           ops: {
+            tradingDashboard: async () => tradingDashboardModel(await tradingStore.read()),
             researchArea: async area => {
               const now = new Date(nowFn());
               const today = dayKey(now);
@@ -538,11 +544,65 @@ export function createApp(options = {}) {
           },
         });
       }
+      if (path === "/trading" || path === "/trading.html") {
+        return serveStatic("/trading.html");
+      }
       if (!path.startsWith("/api/")) return serveStatic(path);
 
       const read = request.method === "GET" || request.method === "HEAD";
       const blocked = await guard(request, { mutate: !read, bucket: read ? "read" : "write", limit: read ? 300 : 60, access });
       if (blocked) return blocked;
+
+      if (path.startsWith("/api/trading")) {
+        if (request.method === "GET" && path === "/api/trading/state") {
+          const trading = await tradingStore.read();
+          return json({
+            ...tradingDashboardModel(trading),
+            isolation: ISOLATION_NOTE,
+            realMoneyEnabled: false,
+          });
+        }
+        if (request.method === "POST" && path === "/api/trading/ingest") {
+          const result = await ingestMarkets({ store: tradingStore, fetchImpl });
+          return json({ ok: true, errors: result.data.errors, fetchedAt: result.data.fetchedAt, paperOnly: true });
+        }
+        if (request.method === "POST" && path === "/api/trading/research") {
+          const result = await runResearchPass({ store: tradingStore, fetchImpl });
+          return json({
+            ok: true,
+            bars: result.bars,
+            rankings: result.rankings,
+            walkForward: result.walkForward,
+            paperOnly: true,
+            realMoney: false,
+          });
+        }
+        if (request.method === "POST" && path === "/api/trading/tick") {
+          const result = await runPaperTick({ store: tradingStore, fetchImpl, now: new Date(nowFn()) });
+          const trading = await tradingStore.read();
+          return json({ ...result, dashboard: tradingDashboardModel(trading) });
+        }
+        if (request.method === "POST" && path === "/api/trading/demo") {
+          const result = await demoPaperCycle({ store: tradingStore, fetchImpl });
+          return json({ ok: true, ...result, realMoney: false });
+        }
+        if (request.method === "POST" && path === "/api/trading/control") {
+          const body = await readJson(request);
+          const trading = await tradingStore.update(current => {
+            if (body.paused === true || body.paused === false) current.portfolio.paused = body.paused;
+            if (body.emergencyStop === true) current.portfolio.emergencyStop = true;
+            if (body.emergencyStop === false && body.resume === true) {
+              current.portfolio.emergencyStop = false;
+              current.portfolio.paused = false;
+            }
+            pushActivity(current, current.portfolio.emergencyStop
+              ? "Emergency stop engaged by owner."
+              : current.portfolio.paused ? "Paper trading paused." : "Paper trading controls updated.");
+          });
+          return json({ ok: true, dashboard: tradingDashboardModel(trading), realMoneyEnabled: false });
+        }
+        return json({ error: "Unknown trading route." }, 404);
+      }
       if (request.method === "GET" && path === "/api/services") return json({ services: visibleServices() });
       if (request.method === "GET" && path === "/api/status") {
         const state = await store.read(dayKey(new Date(nowFn())));
@@ -1207,11 +1267,18 @@ export function createApp(options = {}) {
         state.settings.tickLockUntil = null;
       });
     }
+    let trading = null;
+    try {
+      trading = await runPaperTick({ store: tradingStore, fetchImpl, now });
+    } catch (error) {
+      trading = { error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false };
+    }
     const saved = await store.read(today);
     return {
       skipped: false,
       worker,
       research,
+      trading,
       nextTickAt: saved.settings?.nextTickAt,
       persistence: store.mode,
       autonomy: saved.settings?.lastAutonomy ?? null,
@@ -1220,7 +1287,7 @@ export function createApp(options = {}) {
     };
   }
 
-  return { handle, ingest, collectInbox, recordCallStatus, runDayTick, store, env, setFailOnce(value) { failOnce = value; } };
+  return { handle, ingest, collectInbox, recordCallStatus, runDayTick, store, tradingStore, env, setFailOnce(value) { failOnce = value; } };
 
 }
 
