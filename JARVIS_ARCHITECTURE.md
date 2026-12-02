@@ -4,9 +4,9 @@
 
 `apps/jarvis` is a dependency-free Node app. Next mounts it at `/jarvis` through `app/jarvis/[[...path]]/route.ts` and `apps/jarvis/lib/mount.mjs`. The owner signs in with the Buxme admin session for christiangoller99@gmail.com. A local password exists only when `JARVIS_OWNER_PASSWORD` is set and Buxme access is not required.
 
-The phone UI is `apps/jarvis/public/app.js` and `app.css`. Widths at or below 899px use the five-section dock. Wider windows keep the desktop shell. The Capacitor iOS app loads `https://buxme.co`, so a production web deploy updates the phone without an App Store build when Swift is unchanged.
+The phone UI is `apps/jarvis/public/app.js`, `app.css`, and `hologram.mjs`. Widths at or below 899px use the five-section Command dock. Wider windows use the desktop OS shell (left sidebar + command grid + holographic core). The Capacitor iOS app loads `https://buxme.co`, so a production web deploy updates the phone without an App Store build when Swift is unchanged.
 
-`app/jarvis/[[...path]]/route.ts` serves `app.js`, `app.css`, `voice-commands.mjs`, and `silence.wav` without the Buxme admin session so iOS WebView can boot the shell even when cookies are delayed. HTML and `/jarvis/api/*` still require admin auth. The client boot screen always exposes Close and Retry, uses fetch timeouts, and defers `/api/work/tick` until after the first successful paint.
+`app/jarvis/[[...path]]/route.ts` serves `app.js`, `app.css`, `voice-commands.mjs`, `hologram.mjs`, and `silence.wav` without the Buxme admin session so iOS WebView can boot the shell even when cookies are delayed. HTML and `/jarvis/api/*` still require admin auth. The client boot screen always exposes Close and Retry, uses fetch timeouts, polls live data about every 15s, and defers `/api/work/tick` until after the first successful paint. Chat tools in `tools.mjs` (including durable memory) share the same store as workers.
 
 ## Memory
 

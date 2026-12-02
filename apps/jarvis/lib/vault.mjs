@@ -138,6 +138,8 @@ export function connectionGuide(env = {}, vault = {}) {
     actionsSecrets: "https://github.com/cgoller99/budgetos/settings/secrets/actions",
     workflow: "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml",
     steps: [
+      "On Vercel Environment Variables, confirm AI Gateway / OIDC is linked for Production so chat, neural British speech (fable), and the model router come online. Do not buy a new plan. Keep the $5 ceiling.",
+      "Optional: set JARVIS_DAILY_REQUEST_CAP (defaults to 40 when a credential exists). Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is on when the gateway is connected; set 0 only to force device voice).",
       "Reveal Production CRON_SECRET on the Vercel budgetos Environment Variables page.",
       "Create GitHub Actions repository secret CRON_SECRET with the same value. Do not paste it into chat.",
       "Optional: Actions secret JARVIS_TICK_URL = https://buxme.co/api/cron/jarvis-priorities",

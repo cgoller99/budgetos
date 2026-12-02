@@ -7,6 +7,7 @@ export const dashboardAssets = [
   join(process.cwd(), "apps/jarvis/public/app.js"),
   join(process.cwd(), "apps/jarvis/public/app.css"),
   join(process.cwd(), "apps/jarvis/public/voice-commands.mjs"),
+  join(process.cwd(), "apps/jarvis/public/hologram.mjs"),
   join(process.cwd(), "apps/jarvis/public/trading.js"),
   join(process.cwd(), "apps/jarvis/public/trading.css"),
   join(process.cwd(), "apps/jarvis/public/trading.html"),

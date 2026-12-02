@@ -30,6 +30,8 @@ test("tool definitions cover the operational agent surface", () => {
     "get_trading_status",
     "list_records",
     "propose_task",
+    "recall_memory",
+    "remember_fact",
     "research_customers",
     "review_inbox",
     "review_task",
@@ -37,6 +39,37 @@ test("tool definitions cover the operational agent surface", () => {
     "save_draft",
     "suggest_workload",
   ].sort());
+});
+
+test("memory tools store and recall durable owner instructions", async () => {
+  const state = baseState();
+  const saved = JSON.parse(await executeTool("remember_fact", JSON.stringify({
+    text: "Generating website agency revenue is the highest business priority.",
+    kind: "priority",
+  }), { state, env: {}, now: new Date() }));
+  assert.equal(saved.ok, true);
+  assert.equal(saved.saved, true);
+  assert.equal(state.memory.length, 1);
+  const recalled = JSON.parse(await executeTool("recall_memory", JSON.stringify({ query: "agency revenue" }), { state, env: {}, now: new Date() }));
+  assert.equal(recalled.count, 1);
+  assert.match(recalled.rows[0].text, /agency revenue/i);
+});
+
+test("memory survives a fresh app open against the same store", async () => {
+  const { mkdtemp } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createApp } = await import("../lib/app.mjs");
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-memory-persist-"));
+  const access = { buxme: "required", userId: "demo-admin" };
+  const first = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T18:00:00Z") });
+  await first.store.update("2026-12-01", state => {
+    state.memory = [{ id: "m1", at: "2026-12-01T18:00:00.000Z", text: "Owner prefers Decatur agency leads first.", source: "owner" }];
+  });
+  const second = createApp({ dataDir: dir, env: {}, now: () => Date.parse("2026-12-01T19:00:00Z") });
+  const desk = await (await second.handle(new Request("http://127.0.0.1/api/desk"), access)).json();
+  assert.ok((desk.memory || []).some(item => /Decatur agency leads/i.test(item.text)));
+  assert.equal(desk.persistence, "file");
 });
 
 test("read tools return live desk and integration facts without secrets", async () => {

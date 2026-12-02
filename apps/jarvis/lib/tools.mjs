@@ -164,6 +164,37 @@ export const TOOL_DEFINITIONS = [
   {
     type: "function",
     function: {
+      name: "remember_fact",
+      description: "Store an owner instruction, preference, business priority, or durable decision in shared Jarvis memory. Use when the owner says remember, prioritize, or prefer.",
+      parameters: {
+        type: "object",
+        properties: {
+          text: { type: "string", minLength: 3, maxLength: 500 },
+          kind: { type: "string", enum: ["preference", "priority", "decision", "business", "instruction"] },
+        },
+        required: ["text"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "recall_memory",
+      description: "Recall stored owner preferences, priorities, decisions, and durable notes from shared Jarvis memory.",
+      parameters: {
+        type: "object",
+        properties: {
+          limit: { type: "integer", minimum: 1, maximum: 30 },
+          query: { type: "string", maxLength: 120 },
+        },
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "get_trading_status",
       description: "Read paper-only Trading Intelligence status: equity, positions, rankings, research gate, and isolation notes. Never enables real-money trading and does not spend the AI ceiling.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
@@ -359,12 +390,16 @@ export async function executeTool(name, rawArgs, ctx) {
         if (typeof ctx.ops?.runDayTick !== "function") {
           return clipJson({ ok: false, error: "Work tick runner is unavailable in this session." });
         }
-        const result = await ctx.ops.runDayTick();
+        // Chat "work now" always forces a pass so the owner is not blocked by the 15-minute schedule.
+        const result = await ctx.ops.runDayTick({ force: true });
         return clipJson({
           ok: true,
           skipped: Boolean(result.skipped),
+          forced: result.forced === true,
           note: result.note || null,
           research: result.research || null,
+          metrics: result.metrics || null,
+          trading: result.trading ? { paperOnly: true, error: result.trading.error || null } : null,
           worker: result.worker ? {
             completed: result.worker.completed?.length || 0,
             failed: result.worker.failed?.length || 0,
@@ -398,6 +433,33 @@ export async function executeTool(name, rawArgs, ctx) {
           operator: briefing(state, now).operator,
           note: waiting.length ? "Replies/drafts waiting on Christian are listed. Nothing was sent." : "No reply draft is waiting.",
         });
+      }
+      case "remember_fact": {
+        const text = String(args.text ?? "").replace(/\s+/g, " ").trim().slice(0, 500);
+        if (text.length < 3) return clipJson({ ok: false, error: "Memory text is too short." });
+        state.memory ??= [];
+        if (state.memory.some(item => item.text === text)) {
+          return clipJson({ ok: true, saved: false, duplicate: true, text, note: "Already stored." });
+        }
+        const entry = {
+          id: randomUUID(),
+          at: now.toISOString(),
+          text,
+          kind: ["preference", "priority", "decision", "business", "instruction"].includes(args.kind) ? args.kind : "instruction",
+        };
+        state.memory.push(entry);
+        if (state.memory.length > 80) state.memory.splice(0, state.memory.length - 80);
+        state.logs ??= [];
+        state.logs.push({ id: randomUUID(), at: now.toISOString(), level: "info", message: `Remembered: ${text}`, taskId: null });
+        return clipJson({ ok: true, saved: true, entry, durable: true });
+      }
+      case "recall_memory": {
+        const limit = Math.min(30, Math.max(1, Number(args.limit) || 12));
+        const query = String(args.query ?? "").trim().toLowerCase();
+        let rows = [...(state.memory ?? [])];
+        if (query) rows = rows.filter(item => String(item.text || "").toLowerCase().includes(query));
+        rows = rows.slice(-limit).reverse();
+        return clipJson({ ok: true, count: rows.length, rows });
       }
       case "get_trading_status": {
         if (typeof ctx.ops?.tradingDashboard !== "function") {

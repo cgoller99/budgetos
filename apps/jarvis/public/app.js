@@ -1,5 +1,23 @@
 import { commandFromSpeech, isEcho } from "./voice-commands.mjs";
-const sections = ["Overview", "Chat", "Voice", "Tasks", "Agents", "Business", "Services", "History", "Settings", "Health"];
+import { createHologram } from "./hologram.mjs";
+
+const NAV = [
+  { id: "Home", label: "Command Center", icon: "◎" },
+  { id: "Marketing", label: "Marketing", icon: "▣" },
+  { id: "Buxme", label: "Buxme", icon: "◆" },
+  { id: "Agency", label: "Vexora Digital", icon: "◇" },
+  { id: "DriveNest", label: "DriveNest Auto Care", icon: "⬡" },
+  { id: "Trading", label: "Trading Intelligence", icon: "◈" },
+  { id: "Agents", label: "Agents", icon: "⚙" },
+  { id: "Tasks", label: "Tasks", icon: "☰" },
+  { id: "Overview", label: "Analytics", icon: "▦" },
+  { id: "Automations", label: "Automations", icon: "⟳" },
+  { id: "Services", label: "Integrations", icon: "☍" },
+  { id: "Approvals", label: "Approvals", icon: "✓" },
+  { id: "History", label: "Activity History", icon: "▤" },
+  { id: "Settings", label: "Settings", icon: "◉" },
+];
+
 const state = {
   authenticated: false,
   buxme: false,
@@ -30,13 +48,26 @@ const state = {
   lastDraftId: null,
   focusDraft: null,
   micStream: null,
+  voiceRate: storedNumber("jarvis-voice-rate", 1),
+  voiceVolume: storedNumber("jarvis-voice-volume", 1),
+  clock: "",
+  trading: null,
 };
 function storedMic() {
   try { return localStorage.getItem("jarvis-mic") || ""; } catch { return ""; }
 }
+function storedNumber(key, fallback) {
+  try {
+    const value = Number(localStorage.getItem(key));
+    return Number.isFinite(value) ? value : fallback;
+  } catch { return fallback; }
+}
 let recognition = null;
 let audio = null;
 let speakSeq = 0;
+let hologram = null;
+let renderQueued = false;
+let audioLevel = 0;
 const base = new URL(".", import.meta.url).pathname.replace(/\/$/, "");
 const root = document.querySelector("#root");
 
@@ -81,7 +112,59 @@ async function api(path, { method = "GET", body, timeoutMs = 12000 } = {}) {
     if (timer) clearTimeout(timer);
   }
 }
-function setOrb(next) { state.orb = next; const orb = document.querySelector(".orb"); if (orb) orb.dataset.state = next; const label = document.querySelector("#orb-label"); if (label) label.textContent = next; }
+function mapOrbState(next) {
+  if (state.muted) return "offline";
+  if (next === "muted") return "offline";
+  if (next === "working") return "executing";
+  if (next === "listening") return "listening";
+  if (next === "thinking") return "thinking";
+  if (next === "speaking") return "speaking";
+  if (next === "researching") return "researching";
+  if (next === "waiting") return "waiting";
+  if (!opsStatus().on) return "offline";
+  const running = (state.tasks || []).some(task => task.status === "running");
+  const waiting = (state.desk?.waiting || []).length || (state.tasks || []).some(task => task.status === "proposed");
+  if (running) return "executing";
+  if (waiting) return "waiting";
+  return "idle";
+}
+function setOrb(next) {
+  state.orb = next;
+  const mapped = mapOrbState(next);
+  const orb = document.querySelector(".orb");
+  if (orb) orb.dataset.state = next;
+  const label = document.querySelector("#orb-label");
+  if (label) label.textContent = mapped;
+  hologram?.setState(mapped, audioLevel);
+}
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  queueMicrotask(() => {
+    renderQueued = false;
+    render();
+  });
+}
+function pickBritishVoice() {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const ranked = [
+    voices.find(v => /en-GB/i.test(v.lang) && /male|daniel|george|oliver|thomas|arthur/i.test(v.name)),
+    voices.find(v => /en-GB/i.test(v.lang) && !/female|woman|zira|samantha|karen|moira/i.test(v.name)),
+    voices.find(v => /en-GB/i.test(v.lang)),
+    voices.find(v => /british|uk english/i.test(v.name)),
+  ].filter(Boolean);
+  return ranked[0] || null;
+}
+function nowClock() {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date()) + " ET";
+}
 function unlockAudio() {
   try {
     const silent = new Audio(`${base}/silence.wav`);
@@ -147,7 +230,7 @@ async function speak(text) {
         const url = URL.createObjectURL(await response.blob());
         await new Promise((resolve, reject) => {
           audio = new Audio(url);
-          audio.volume = 1;
+          audio.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
           audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
           audio.onerror = () => { URL.revokeObjectURL(url); reject(new Error("playback")); };
           audio.play().catch(reject);
@@ -173,7 +256,11 @@ async function speak(text) {
     const timer = setTimeout(finish, Math.min(20000, 1200 + spoken.length * 45));
     try {
       const item = new SpeechSynthesisUtterance(spoken);
-      item.rate = 1.05;
+      item.rate = Math.max(0.7, Math.min(1.35, Number(state.voiceRate) || 1));
+      item.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
+      item.lang = "en-GB";
+      const british = pickBritishVoice();
+      if (british) item.voice = british;
       item.onend = () => { clearTimeout(timer); finish(); };
       item.onerror = () => {
         clearTimeout(timer);
@@ -381,19 +468,28 @@ async function maybeTick(force = false) {
   const previous = state.orb;
   setOrb("working");
   try {
-    const result = await api("/api/work/tick", { method: "POST", body: {}, timeoutMs: 45000 });
+    const result = await api("/api/work/tick", { method: "POST", body: { force: Boolean(force) }, timeoutMs: 60000 });
     if (!result.skipped) {
       const done = result.worker?.completed?.length || 0;
       const drafts = result.worker?.drafts?.length || 0;
       const researched = result.research?.examined;
+      const prospects = result.research?.prospects;
       const parts = [];
       if (done) parts.push(`completed ${done} task${done === 1 ? "" : "s"}`);
       if (drafts) parts.push(`saved ${drafts} unsent draft${drafts === 1 ? "" : "s"}`);
       if (researched != null) parts.push(`research examined ${researched}`);
+      if (prospects) parts.push(`${prospects} prospect${prospects === 1 ? "" : "s"} recorded`);
+      if (result.metrics?.buxme?.connected) parts.push("Buxme metrics refreshed");
+      if (result.metrics?.drivenest?.connected) parts.push("DriveNest metrics refreshed");
+      if (result.trading && !result.trading.error) parts.push("paper trading tick");
       state.notice = parts.length
-        ? `Autonomy tick ${parts.join("; ")}. Drafts and research are not sales.`
+        ? `Work now: ${parts.join("; ")}. Drafts and research are not sales.`
         : (result.note || "Autonomy tick ran. No task finished this pass.");
+      setOrb("executing");
       await refresh({ allowTick: false });
+      if (state.authenticated) render();
+    } else {
+      state.notice = result.note || "Tick skipped.";
       if (state.authenticated) render();
     }
     return result;
@@ -451,11 +547,15 @@ function serviceLabel(name, service) {
   return "Not configured";
 }
 function opsStatus() {
-  const ai = state.status?.connection?.connected === true || state.services?.aiGateway?.connected === true;
-  const persist = state.services?.persistence?.mode;
-  if (!state.desk) return { on: false, text: "Starting" };
-  if (!ai) return { on: false, text: "AI engine off" };
-  if (persist === "supabase" || persist === "redis") return { on: true, text: "AI online" };
+  const link = state.desk?.connection || state.status?.connection || state.services?.aiGateway;
+  const ai = link?.connected === true;
+  const persist = state.desk?.persistence || state.services?.persistence?.mode;
+  if (!state.desk && !state.services) return { on: false, text: "Starting" };
+  if (!ai) {
+    const reason = link?.reason || state.services?.aiGateway?.spendNote || "AI Gateway not connected";
+    return { on: false, text: reason.length > 72 ? "AI engine off · see Settings" : `AI off · ${reason}` };
+  }
+  if (persist === "supabase" || persist === "redis") return { on: true, text: "AI online · durable memory" };
   return { on: true, text: "AI online · local memory" };
 }
 function field(label, control) { return el("label", {}, [label, control]); }
@@ -625,44 +725,179 @@ function renderDaily() {
     ...(report.needsApproval || []).length ? (report.needsApproval || []).map(line => el("p", {}, [line])) : [el("p", { class: "muted" }, ["Nothing is waiting on you."])],
   ]);
 }
+function metricCard(label, value) {
+  const unavailable = value == null || value === "" || value === "unavailable";
+  return el("div", { class: "metric" }, [
+    el("span", {}, [label]),
+    el("strong", { class: unavailable ? "metric-unavailable" : null }, [unavailable ? "Unavailable" : String(value)]),
+  ]);
+}
+function liveMetric(key) {
+  const sources = state.desk?.sources || {};
+  const buxme = sources.buxme || {};
+  const drivenest = sources.drivenest || {};
+  const research = sources.research || {};
+  const outreach = sources.outreach || {};
+  const pipe = state.desk?.report?.pipeline;
+  const counts = state.status?.counts || {};
+  const usage = state.status?.usage || {};
+  if (key === "buxmeUsers") {
+    if (buxme.connected && Number.isInteger(buxme.subscriptions)) return buxme.subscriptions;
+    return buxme.connected ? "connected" : "unavailable";
+  }
+  if (key === "mrr") return "unavailable";
+  if (key === "prospects") {
+    if (Number.isInteger(research.discovered)) return research.discovered;
+    if (Number.isInteger(pipe?.discovered)) return pipe.discovered;
+    if (Number.isInteger(counts.leads)) return counts.leads;
+    return "unavailable";
+  }
+  if (key === "emails") {
+    if (outreach.ready === true) return pipe?.contacted ?? "ready";
+    return pipe?.contacted ?? "unavailable";
+  }
+  if (key === "replies") return pipe?.replies ?? (state.desk?.waiting || []).length ?? "unavailable";
+  if (key === "approvals") return counts.proposed ?? (state.desk?.waiting || []).length ?? 0;
+  if (key === "tasksActive") return (counts.running ?? 0) + (counts.approved ?? 0);
+  if (key === "aiSpend") {
+    if (usage.spendCents != null) return `$${(Number(usage.spendCents) / 100).toFixed(2)}`;
+    return usage.requests != null ? `${usage.requests} req` : "unavailable";
+  }
+  if (key === "orders") return drivenest.connected ? (drivenest.products ?? "connected") : "unavailable";
+  return "unavailable";
+}
+function agentRows() {
+  const labels = [
+    ["Marketing", t => /market|video|campaign|buxme/i.test(`${t.title} ${t.business}`)],
+    ["Customer acquisition", t => /lead|prospect|outreach|customer|agency|vexora/i.test(`${t.title} ${t.business}`)],
+    ["Website development", t => /website|demo|preview|site/i.test(`${t.title} ${t.detail || ""}`)],
+    ["Business operations", t => /ops|operation|inbox|approval/i.test(`${t.title} ${t.kind || ""}`)],
+    ["Product research", t => /product|supplier|drivenest|diagnostic/i.test(`${t.title} ${t.business}`)],
+    ["Financial analytics", t => /revenue|mrr|stripe|finance/i.test(`${t.title}`)],
+    ["System monitoring", t => /health|monitor|integrat|system/i.test(`${t.title}`)],
+    ["Task scheduling", t => /schedul|tick|autonomy|plan/i.test(`${t.title}`)],
+    ["Paper trading", t => /trad(e|ing)|paper|btc|eth|sol/i.test(`${t.title} ${t.detail || ""}`)],
+  ];
+  const tasks = state.tasks || [];
+  const research = state.desk?.sources?.research;
+  const autonomy = state.status?.autonomy || state.desk?.autonomy;
+  return labels.map(([name, match]) => {
+    const hit = tasks.find(match);
+    let status = "Idle";
+    if (hit?.status === "running") status = "Running";
+    else if (hit?.status === "approved") status = "Queued";
+    else if (hit?.status === "proposed") status = "Awaiting approval";
+    else if (hit?.status === "blocked") status = "Blocked";
+    else if (hit?.status === "failed") status = "Failed";
+    else if (hit?.status === "completed") status = "Completed";
+    else if (name === "Customer acquisition" && research?.examined) status = `Examined ${research.examined}`;
+    else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Scheduled";
+    else if (name === "Paper trading" && state.trading?.paperOnly !== false) status = state.trading?.emergencyStop ? "Paused" : "Paper only";
+    return { name, status, task: hit?.title || (name === "Customer acquisition" && research?.note) || "No assigned task" };
+  });
+}
+function modelRouterPanel() {
+  const routes = state.services?.aiGateway?.routes || {};
+  const link = state.desk?.connection || state.status?.connection || state.services?.aiGateway || {};
+  const connected = link.connected === true;
+  const usage = state.status?.usage || {};
+  const kinds = [
+    ["Routine", "routine"],
+    ["Business", "business"],
+    ["Coding", "coding"],
+    ["Research", "research"],
+  ];
+  return el("aside", { class: "router panel" }, [
+    el("p", { class: "kicker" }, ["AI Model Router"]),
+    el("p", { class: connected ? "ok" : "danger" }, [connected ? `Provider linked · ${link.auth || state.services?.aiGateway?.auth || "gateway"}` : "Provider offline"]),
+    !connected ? el("p", { class: "muted" }, [link.reason || state.services?.aiGateway?.spendNote || "Waiting for AI Gateway OIDC or API key."]) : null,
+    el("div", { class: "list-rows" }, kinds.map(([label, key]) => {
+      const model = routes[key]?.[0];
+      return el("article", {}, [
+        el("strong", {}, [label]),
+        el("p", { class: "muted" }, [model || "Route unset"]),
+      ]);
+    })),
+    el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $5`]),
+    el("p", { class: "muted" }, [`Speech: ${state.services?.speech?.neural ? "neural British (fable)" : "device British fallback"}`]),
+    state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
+  ]);
+}
+function agentsPanel() {
+  return el("aside", { class: "agents-panel panel" }, [
+    el("p", { class: "kicker" }, ["Agent System"]),
+    el("div", { class: "list-rows" }, agentRows().map(row => el("article", { class: "agent-state" }, [
+      el("span", {}, [row.name]),
+      el("em", {}, [row.status]),
+    ]))),
+  ]);
+}
+function bindHologram(canvas) {
+  if (!canvas) return;
+  hologram?.stop?.();
+  hologram = createHologram(canvas);
+  hologram.setState(mapOrbState(state.orb), audioLevel);
+  hologram.start();
+}
 function renderHome() {
   const desk = state.desk;
   const waiting = desk?.waiting || [];
-  const recent = (state.logs || []).slice(-5).reverse();
-  return el("section", { class: "home" }, [
-    el("p", { class: "greeting" }, [desk?.greeting || "Good evening, Christian"]),
-    el("p", { class: "headline" }, [desk?.headline || "Nothing new has been recorded."]),
-    desk?.headlineAt ? el("p", { class: "muted" }, [formatTime(desk.headlineAt)]) : null,
-    el("h2", {}, ["Chosen step"]),
-    el("p", {}, [desk?.choice || "Research covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented."]),
-    renderDaily(),
-    el("div", { class: "home-grid" }, [
-      el("article", { class: "panel" }, [
-        el("h2", {}, ["Recent work"]),
-        recent.length ? el("div", { class: "list" }, recent.map(entry => button(`${entry.message} ${formatTime(entry.at)}`, () => { openActivity(entry.message); render(); }, "item"))) : el("p", { class: "muted" }, ["Nothing has been recorded."]),
+  const recent = (state.logs || []).slice(-6).reverse();
+  const next = desk?.choice || "No next action recorded.";
+  return el("section", { class: "command-grid" }, [
+    el("aside", { class: "metrics panel" }, [
+      el("p", { class: "kicker" }, ["Performance"]),
+      metricCard("Buxme", liveMetric("buxmeUsers")),
+      metricCard("MRR", liveMetric("mrr")),
+      metricCard("Prospects", liveMetric("prospects")),
+      metricCard("Replies", liveMetric("replies")),
+      metricCard("Tasks", liveMetric("tasksActive")),
+      metricCard("Approvals", liveMetric("approvals")),
+      metricCard("AI spend", liveMetric("aiSpend")),
+    ]),
+    el("div", { class: "core" }, [
+      el("canvas", { width: "360", height: "360", "aria-hidden": "true" }),
+      el("button", {
+        class: "orb talk hero-orb",
+        type: "button",
+        "data-state": state.muted ? "muted" : state.orb,
+        "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis",
+        onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); },
+      }),
+      el("p", { id: "orb-label", class: "muted" }, [mapOrbState(state.orb)]),
+    ]),
+    el("div", { class: "side-stack" }, [modelRouterPanel(), agentsPanel()]),
+    el("div", { class: "biz-row" }, [
+      el("article", { class: "biz-card", "data-biz": "buxme", onclick: () => { state.section = "Buxme"; render(); } }, [
+        el("strong", {}, ["Buxme"]),
+        el("p", {}, [desk?.businesses?.buxme?.answer || "Metrics unavailable until Stripe connects."]),
       ]),
-      el("article", { class: "panel" }, [
-        el("h2", {}, ["Needs Christian"]),
-        waiting.length ? el("div", { class: "list" }, waiting.map(item => el("article", { class: "item" }, [
-          el("h3", {}, [item.title]),
-          el("p", { class: "muted" }, [`${formatTime(item.at)} · not sent`]),
-          button("Open", () => { openDraft(item.id); render(); }),
-          item.previewId ? button("Open preview", () => { openPreview(item.previewId); render(); }) : null,
-        ]))) : el("p", { class: "muted" }, ["Nothing is waiting on you."]),
+      el("article", { class: "biz-card", "data-biz": "agency", onclick: () => { state.section = "Agency"; render(); } }, [
+        el("strong", {}, ["Vexora Digital"]),
+        el("p", {}, [desk?.businesses?.agency?.answer || "Agency research and demos."]),
       ]),
-      el("article", { class: "panel" }, [
-        el("h2", {}, ["Phone"]),
-        (desk?.calls || []).length
-          ? el("div", { class: "list" }, desk.calls.map(call => el("p", {}, [`${call.kind === "won" ? "Deal won" : "Question"}: ${call.note}`])))
-          : el("p", { class: "muted" }, ["No call is queued. An interested reply does not place a call."]),
+      el("article", { class: "biz-card", "data-biz": "drivenest", onclick: () => { state.section = "DriveNest"; render(); } }, [
+        el("strong", {}, ["DriveNest Auto Care"]),
+        el("p", {}, [desk?.businesses?.drivenest?.answer || "Supplier metrics unavailable until Shopify connects."]),
       ]),
     ]),
-    el("p", { class: "muted" }, [desk?.operator?.wait || "The hosted check runs once a day."]),
-    el("div", { class: "row" }, [
-      button(state.chatOpen ? "Hide chat" : "Chat", () => { state.chatOpen = !state.chatOpen; render(); }),
-      button("Settings", () => { state.section = "Settings"; render(); }),
+    el("div", { class: "bottom-row panel" }, [
+      el("div", {}, [
+        el("p", { class: "kicker" }, ["Priority tasks"]),
+        (state.tasks || []).filter(t => t.status === "proposed" || t.status === "approved" || t.status === "running").slice(0, 4).map(task => el("p", {}, [`${STATUS_LABEL[task.status] || task.status}: ${task.title}`])).concat(
+          (state.tasks || []).some(t => t.status === "proposed" || t.status === "approved" || t.status === "running") ? [] : [el("p", { class: "muted" }, ["No priority task queued."])]
+        ),
+      ]),
+      el("div", {}, [
+        el("p", { class: "kicker" }, ["Next actions"]),
+        el("p", {}, [next]),
+        waiting.slice(0, 3).map(item => el("p", { class: "muted" }, [item.title])),
+      ]),
+      el("div", {}, [
+        el("p", { class: "kicker" }, ["Live activity"]),
+        recent.length ? recent.map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.message}`])) : [el("p", { class: "muted" }, ["Nothing has been recorded."])],
+      ]),
     ]),
-    state.chatOpen ? renderChat() : null,
   ]);
 }
 function renderDiscovery() {
@@ -920,7 +1155,7 @@ function renderPanel() {
       button("Back to Agency", () => { state.section = "Agency"; render(); }),
     ]);
   }
-  if (state.section === "Home" || state.section === "Overview") return renderHome();
+  if (state.section === "Home") return renderHome();
   if (state.section === "Buxme") return renderDesk("buxme");
   if (state.section === "Agency") return renderDesk("website-agency");
   if (state.section === "DriveNest") return renderDesk("drivenest");
@@ -1072,6 +1307,40 @@ function renderPanel() {
       ...(state.logs.length ? state.logs.slice().reverse().map(entry => el("p", { class: "item" }, [`${formatTime(entry.at)} · ${entry.message}`])) : [el("p", { class: "muted" }, ["No log entries yet."])]),
     ]);
   }
+  if (state.section === "Trading") return renderTrading();
+  if (state.section === "Marketing") {
+    return el("section", { class: "section-body" }, [
+      el("h2", {}, ["Marketing"]),
+      el("p", { class: "muted" }, ["Buxme marketing drafts and recorded publishing status. Drafts are not counted as published."]),
+      renderDesk("buxme"),
+    ]);
+  }
+  if (state.section === "Automations") {
+    const autonomy = state.status?.autonomy || {};
+    return el("section", { class: "section-body" }, [
+      el("h2", {}, ["Automations"]),
+      el("p", {}, [autonomy.note || "Autonomy status unavailable."]),
+      el("p", { class: "muted" }, [autonomy.hostedSeen ? `Next hosted tick ${autonomy.nextTickAt ? formatTime(autonomy.nextTickAt) : "scheduled"}` : "Hosted tick not seen yet · set Actions CRON_SECRET"]),
+      el("div", { class: "row" }, [
+        button("Work now", () => maybeTick(true), "primary"),
+        button("Suggest tasks", () => act("/api/suggestions", {})),
+        button("Run worker", () => act("/api/worker/run", {})),
+      ]),
+      el("p", { class: "muted" }, [queueText()]),
+    ]);
+  }
+  if (state.section === "Approvals") {
+    const waiting = state.desk?.waiting || [];
+    const proposed = (state.tasks || []).filter(task => task.status === "proposed");
+    return el("section", { class: "section-body" }, [
+      el("h2", {}, ["Approvals"]),
+      waiting.length ? waiting.map(item => el("article", { class: "item" }, [
+        el("strong", {}, [item.title]),
+        button("Open", () => { openDraft(item.id); render(); }, "primary"),
+      ])) : el("p", { class: "muted" }, ["No draft is waiting."]),
+      proposed.length ? proposed.map(taskCard) : el("p", { class: "muted" }, ["No proposed task awaits approval."]),
+    ]);
+  }
   if (state.section === "Settings") {
     const gates = state.gates || {};
     const inputs = Object.keys(gates).map(key => {
@@ -1080,15 +1349,40 @@ function renderPanel() {
       input.dataset.gate = key;
       return el("label", {}, [input, ` Require approval for ${key}`]);
     });
-    return el("section", { class: "panel" }, [
+    return el("section", { class: "section-body" }, [
       el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
-      el("p", { class: "muted" }, [`Memory: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
+      el("p", { class: "muted" }, [`Memory store: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
       el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
+      el("h2", {}, ["Voice"]),
+      el("p", { class: "muted" }, [`Neural British voice: ${state.services?.speech?.neural ? "on (fable via AI Gateway)" : "waiting on AI Gateway · device British fallback"}. ${state.services?.speech?.note || ""}`]),
+      el("h2", {}, ["Persistent memory"]),
+      el("p", { class: "muted" }, [`Mode: ${state.desk?.persistence || state.services?.persistence?.mode || "unknown"} · ${(state.desk?.memory || []).length} recent notes.`]),
+      (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
+      el("h3", {}, ["Owner authorization still required"]),
+      el("ol", { class: "setup-list" }, [
+        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat + neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). Never raise spend above $5. Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is default-on)."]),
+        el("li", {}, [link("GitHub Actions secrets", "https://github.com/cgoller99/budgetos/settings/secrets/actions"), " — set CRON_SECRET to the Production value, then ", link("Run jarvis-autonomy-tick", "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml"), " once."]),
+        el("li", {}, ["Guided setup for postal, Composio/inbox, Shopify+cost, Twilio — paste one field at a time on iPhone."]),
+      ]),
       renderIntegrations(),
       el("p", { class: "muted" }, [deskWait()]),
+      field("Speech rate", el("input", {
+        type: "range", min: "0.75", max: "1.25", step: "0.05", value: String(state.voiceRate || 1),
+        oninput: event => {
+          state.voiceRate = Number(event.target.value);
+          try { localStorage.setItem("jarvis-voice-rate", String(state.voiceRate)); } catch { /* session only */ }
+        },
+      })),
+      field("Volume", el("input", {
+        type: "range", min: "0.2", max: "1", step: "0.05", value: String(state.voiceVolume || 1),
+        oninput: event => {
+          state.voiceVolume = Number(event.target.value);
+          try { localStorage.setItem("jarvis-voice-volume", String(state.voiceVolume)); } catch { /* session only */ }
+        },
+      })),
       el("h2", {}, ["Approval gates"]),
       el("p", { class: "muted" }, ["Turning a gate off does not send email, spend money, or deploy. Those actions are still not executed from this app."]),
       ...inputs,
@@ -1144,6 +1438,81 @@ function orbCaption(voiceState) {
   if (voiceState === "working") return "Working…";
   return "Tap to talk";
 }
+
+function moneyUsd(value) {
+  if (value == null || Number.isNaN(Number(value))) return "—";
+  return `$${Number(value).toFixed(2)}`;
+}
+function renderTrading() {
+  const data = state.trading;
+  if (!data) {
+    return el("section", { class: "section-body" }, [
+      el("h2", {}, ["Trading Intelligence"]),
+      el("p", { class: "muted" }, ["Loading paper-trading status…"]),
+      button("Refresh trading", async () => {
+        try {
+          state.trading = await api("/api/trading/state");
+          state.notice = "Trading status loaded.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "primary"),
+    ]);
+  }
+  const portfolio = data.portfolio || {};
+  return el("section", { class: "section-body" }, [
+    el("h2", {}, ["Trading Intelligence"]),
+    el("p", { class: data.realMoneyEnabled ? "danger" : "ok" }, [
+      data.realMoneyEnabled ? "Real money unexpectedly enabled — halt." : "Paper only · isolated from Buxme funds · no AI spend",
+    ]),
+    el("p", { class: "muted" }, [data.isolation || ""]),
+    el("p", {}, [data.researchGate?.note || "Research gate pending a backtest pass."]),
+    el("div", { class: "grid" }, [
+      stat("Equity", moneyUsd(portfolio.equity), "Virtual"),
+      stat("Cash", moneyUsd(portfolio.cash), "Paper cash"),
+      stat("Win rate", portfolio.closedCount ? `${((data.winRate || 0) * 100).toFixed(1)}%` : "—", "Closed trades"),
+      stat("Profit factor", data.profitFactor == null ? "—" : Number(data.profitFactor).toFixed(2), "After costs"),
+      stat("Open", String(portfolio.openCount ?? 0), "Positions"),
+      stat("Closed", String(portfolio.closedCount ?? 0), "History"),
+    ]),
+    el("div", { class: "row" }, [
+      button("Run paper tick", async () => {
+        try {
+          const result = await api("/api/trading/tick", { method: "POST", body: {}, timeoutMs: 45000 });
+          state.trading = result.dashboard || await api("/api/trading/state");
+          state.notice = "Paper tick finished. No real orders.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "primary"),
+      button("Research pass", async () => {
+        try {
+          await api("/api/trading/research", { method: "POST", body: {}, timeoutMs: 120000 });
+          state.trading = await api("/api/trading/state");
+          state.notice = "Research stored. Targets remain preliminary.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }),
+      button("Open full trading desk", () => { location.assign(`${base}/trading`); }),
+      button("Emergency stop", async () => {
+        try {
+          const result = await api("/api/trading/control", { method: "POST", body: { emergencyStop: true } });
+          state.trading = result.dashboard || state.trading;
+          state.notice = "Emergency stop engaged.";
+        } catch (error) { state.error = error.message; }
+        render();
+      }, "warn"),
+    ]),
+    el("h3", {}, ["Strategy rankings"]),
+    (data.rankings || []).length
+      ? el("div", { class: "list-rows" }, data.rankings.slice(0, 8).map(row => el("article", {}, [
+        el("strong", {}, [row.strategyId]),
+        el("p", { class: "muted" }, [`trades ${row.trades} · WR ${((row.winRate || 0) * 100).toFixed(0)}% · PF ${row.profitFactor == null ? "—" : Number(row.profitFactor).toFixed(2)} · ${row.disabled || data.strategies?.[row.strategyId]?.enabled === false ? "disabled" : "active"}`]),
+      ])))
+      : el("p", { class: "muted" }, ["No rankings yet. Run Research pass."]),
+    el("h3", {}, ["Recent paper activity"]),
+    (data.activity || []).slice(0, 8).map(item => el("p", {}, [`${formatTime(item.at)} · ${item.message}`])),
+  ]);
+}
+
 function renderCommand() {
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
   const decisions = (state.desk?.waiting || []).length;
@@ -1155,11 +1524,12 @@ function renderCommand() {
   const autonomy = state.status?.autonomy || {};
   const status = opsStatus();
   const recent = (state.messages || []).slice(-4);
-  return el("section", { class: "command assistant" }, [
-    el("p", { class: "brand" }, ["JARVIS"]),
-    el("p", { class: "conn", "data-on": status.on ? "yes" : "no" }, [status.text]),
-    el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
-    el("p", { class: "orb-caption" }, [orbCaption(voiceState)]),
+  return el("section", { class: "command assistant stack" }, [
+    el("div", { class: "phone-core" }, [
+      el("canvas", { width: "280", height: "280", "aria-hidden": "true" }),
+      el("button", { class: "orb talk hero-orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : "Talk to Jarvis", onclick: () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); state.error = ""; startListening(); } }),
+    ]),
+    el("p", { class: "orb-caption muted" }, [orbCaption(voiceState)]),
     el("h1", { class: "greeting" }, [state.desk?.greeting || "Jarvis"]),
     el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
     decisions ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Inbox"; render(); } }, [`Needs you · ${decisions}`]) : null,
@@ -1171,7 +1541,7 @@ function renderCommand() {
     recent.length ? el("div", { class: "thread command-thread", "aria-live": "polite" }, recent.map(bubble)) : el("p", { class: "muted" }, ["Conversation history appears here."]),
     el("div", { class: "biz-rail" }, [
       button("Buxme", () => { state.phoneTab = "Businesses"; state.section = "Buxme"; render(); }),
-      button("Agency", () => { state.phoneTab = "Businesses"; state.section = "Agency"; render(); }),
+      button("Vexora", () => { state.phoneTab = "Businesses"; state.section = "Agency"; render(); }),
       button("DriveNest", () => { state.phoneTab = "Businesses"; state.section = "DriveNest"; render(); }),
     ]),
     el("div", { class: "row command-actions" }, [
@@ -1238,9 +1608,13 @@ function renderPhoneBusinesses() {
       renderDesk(ids[state.section]),
     ]);
   }
-  return el("section", { class: "list biz-grid" }, ["Buxme", "Agency", "DriveNest"].map(name => el("button", {
+  return el("section", { class: "list biz-grid" }, [
+    ["Buxme", "Marketing drafts"],
+    ["Agency", "Vexora research and demos"],
+    ["DriveNest", "Product research"],
+  ].map(([name, detail]) => el("button", {
     type: "button", class: `biz-card biz-${name.toLowerCase()}`, onclick: () => { state.section = name; render(); },
-  }, [el("strong", {}, [name]), el("p", { class: "muted" }, [name === "Buxme" ? "Marketing drafts" : name === "Agency" ? "Research and demos" : "Product research"])])));
+  }, [el("strong", {}, [name === "Agency" ? "Vexora Digital" : name]), el("p", { class: "muted" }, [detail])])));
 }
 function renderInbox() {
   const waiting = state.desk?.waiting || [];
@@ -1261,7 +1635,39 @@ function renderPhone() {
   if (state.phoneTab === "Settings") return renderPanel();
   return renderCommand();
 }
+function desktopComposer() {
+  const box = el("input", { type: "text", "aria-label": "Message Jarvis", maxlength: "2000", placeholder: "Command Jarvis", autocomplete: "off" });
+  const send = async () => {
+    const text = box.value.trim();
+    if (!text) return;
+    box.value = "";
+    setOrb("thinking");
+    try {
+      const data = await api("/api/chat", { method: "POST", body: { text } });
+      state.messages = data.messages;
+      state.voiceOn = true;
+      render();
+      await speak(data.reply);
+    } catch (error) {
+      state.error = error.message;
+      setOrb("idle");
+      render();
+    }
+  };
+  box.addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); send(); }
+  });
+  return el("div", { class: "composer" }, [
+    box,
+    el("div", { class: "dock-voice" }, [
+      button("Talk", () => { if (state.muted) return; state.handsFree = true; state.voiceOn = true; unlockAudio(); startListening(); }, "primary"),
+      button("Interrupt", interruptSpeech, "warn"),
+      button("Send", send),
+    ]),
+  ]);
+}
 function render() {
+  state.clock = nowClock();
   if (!state.authenticated) { renderLogin(); return; }
   if (phoneMode()) {
     root.replaceChildren(el("div", { class: "shell phone" }, [
@@ -1269,7 +1675,7 @@ function render() {
         el("div", {}, [el("p", { class: "kicker" }, ["Jarvis"]), el("p", { class: "conn", "data-on": opsStatus().on ? "yes" : "no" }, [opsStatus().text])]),
         exitButton(),
       ]),
-      el("main", { class: "content" }, [
+      el("main", { class: "content phone-feed" }, [
         state.error ? el("p", { class: "error notice-line", role: "alert" }, [state.error]) : null,
         state.notice ? el("p", { class: "muted notice-line" }, [state.notice]) : null,
         renderPhone(),
@@ -1288,17 +1694,11 @@ function render() {
         },
       }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab])]))),
     ]));
+    bindHologram(document.querySelector(".phone-core canvas"));
     const thread = document.querySelector(".thread");
     if (thread) thread.scrollTop = thread.scrollHeight;
     return;
   }
-  const tabs = ["Buxme", "Agency", "DriveNest"].map(section => el("button", {
-    type: "button",
-    class: `tab tab-${section.toLowerCase()}`,
-    "aria-current": state.section === section ? "page" : null,
-    onclick: async () => { state.section = state.section === section ? "Home" : section; state.error = ""; await refresh().catch(error => { state.error = error.message; }); render(); },
-  }, [section]));
-  const voiceState = state.muted ? "muted" : state.orb;
   const micSelect = el("select", {
     "aria-label": "Microphone",
     onchange: event => {
@@ -1306,22 +1706,56 @@ function render() {
       try { localStorage.setItem("jarvis-mic", state.micId); } catch { /* the choice still applies this session */ }
     },
   }, [el("option", { value: "" }, ["Default microphone"]), ...state.mics.map(mic => el("option", { value: mic.id, selected: mic.id === state.micId }, [mic.label]))]);
-  root.replaceChildren(el("div", { class: "shell desktop" }, [
-    el("header", { class: "top" }, [
-      el("p", { class: "kicker" }, ["Jarvis"]),
-      el("div", { class: "row" }, [exitButton(), micSelect, button(state.muted ? "Unmute" : "Mute", () => { if (state.muted) { state.muted = false; setOrb("idle"); render(); } else muteNow(); })]),
+  const status = opsStatus();
+  root.replaceChildren(el("div", { class: "os shell desktop" }, [
+    el("aside", { class: "sidebar", "aria-label": "JARVIS navigation" }, [
+      el("div", { class: "brand" }, [el("strong", {}, ["JARVIS AI Operations"]), el("span", {}, ["Command OS"])]),
+      ...NAV.map(item => el("button", {
+        type: "button",
+        class: "nav-btn",
+        "aria-current": state.section === item.id ? "page" : null,
+        onclick: async () => {
+          state.section = item.id;
+          state.error = "";
+          state.notice = "";
+          render();
+          if (item.id === "Trading") {
+            try {
+              state.trading = await api("/api/trading/state");
+              render();
+            } catch (error) {
+              state.error = error.message;
+              render();
+            }
+            return;
+          }
+          if (item.id !== "Home") await refresh().catch(error => { state.error = error.message; render(); });
+        },
+      }, [el("span", { class: "ico", "aria-hidden": "true" }, [item.icon]), item.label])),
     ]),
-    el("aside", { class: "orb-wrap" }, [
-      el("button", { class: "orb", type: "button", "data-state": voiceState, "aria-label": state.muted ? "Jarvis is muted" : `Jarvis is ${voiceState}. Talk.`, onclick: () => { if (state.muted) return; state.handsFree = true; unlockAudio(); state.error = ""; startListening(); } }),
-      el("p", { id: "orb-label" }, [voiceState]),
+    el("div", { class: "stage" }, [
+      el("header", { class: "topbar" }, [
+        el("div", { class: "meta" }, [
+          el("h1", {}, [state.desk?.greeting || "Good day, Christian"]),
+          el("p", { class: "clock" }, [state.clock]),
+          el("p", { class: "status-pill", "data-on": status.on ? "yes" : "no" }, [el("span", { class: "dot", "aria-hidden": "true" }), status.text]),
+        ]),
+        el("div", { class: "top-actions" }, [
+          exitButton(),
+          micSelect,
+          button(state.muted ? "Unmute" : "Mute", () => { if (state.muted) { state.muted = false; setOrb("idle"); render(); } else muteNow(); }),
+          button("Work now", () => maybeTick(true)),
+        ]),
+      ]),
+      el("main", { class: "content" }, [
+        state.error ? el("p", { class: "error notice-line", role: "alert" }, [state.error]) : null,
+        state.notice ? el("p", { class: "muted notice-line" }, [state.notice]) : null,
+        state.section === "Home" ? renderHome() : renderPanel(),
+      ]),
+      desktopComposer(),
     ]),
-    el("main", { class: "content" }, [
-      state.error ? el("p", { class: "error", role: "alert" }, [state.error]) : null,
-      state.notice ? el("p", { class: "muted" }, [state.notice]) : null,
-      renderPanel(),
-    ]),
-    el("nav", { class: "tabbar", "aria-label": "Businesses" }, tabs),
   ]));
+  bindHologram(document.querySelector(".core canvas"));
   const thread = document.querySelector(".thread");
   if (thread) thread.scrollTop = thread.scrollHeight;
   const focused = state.focusDraft ? document.getElementById(`draft-${state.focusDraft}`) : null;
@@ -1359,7 +1793,7 @@ setInterval(async () => {
     maybeTick(false);
     if (changed && !typing) render();
   } catch { /* keep the last saved state on screen */ }
-}, 3000);
+}, 15000);
 function bootStage(label) {
   state.setup = label;
   renderBooting();

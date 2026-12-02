@@ -1,22 +1,26 @@
 # JARVIS status
 
-PR #195 load fix and PR #196 activation restore are on production/main. ChatGPT live testing showed the model answering without operational tools (“cannot check integrations / business status”).
+Production (`https://buxme.co/jarvis`) currently runs through the load-fix + tool-agent line (#195–#197).
 
-## This branch: tool-enabled agent
+## Open PRs
 
-Jarvis chat/voice now uses structured tool calling against live handlers:
+- **#198** Trading Intelligence (paper-only) — owner approved prepare-for-merge; CI/Vercel green; security/isolation confirmed.
+- **#199** Command-center redesign — includes Trading Intelligence nav (branch already contains #198). Prefer merging #198 then #199, or #199 alone if it supersedes.
 
-- System health, integrations, business desk
-- Buxme/DriveNest authorized metrics (Stripe/Shopify reads)
-- List/propose/review tasks, save unsent drafts, suggest workload
-- Research customers (bounded OSM slice), review inbox, run work tick
+## Command-center + trading (this line)
 
-The model is instructed to call tools before answering ops questions. It must not invent metrics or claim external actions completed.
+- Desktop OS shell + enlarged canvas hologram + mobile Command dock
+- Trading Intelligence sidebar section (paper-only APIs; full desk `/jarvis/trading`)
+- British **fable** neural TTS default-on when AI Gateway is connected (`JARVIS_ENABLE_NEURAL_SPEECH=0` forces device voice)
+- Work Now / `run_work_tick` force a business pass (metrics, research, worker, demos, paper tick)
+- 15s polling; memory + trading status tools; metrics/router/agents from live data or Unavailable
 
-## Owner blockers (unchanged)
+## Owner blockers (personal authorization only)
 
-1. Actions `CRON_SECRET` + one `jarvis-autonomy-tick` run for hosted autonomy.
-2. Guided setup: postal, inbox/Composio, Shopify + cost, Twilio ×4.
-3. Prove chat under the $5 ceiling with tool-backed answers after this deploys.
+1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm AI Gateway / OIDC on Production (chat + neural voice). Optional `JARVIS_DAILY_REQUEST_CAP`. Keep $5 ceiling. Do not buy a plan.
+2. [GitHub Actions secrets](https://github.com/cgoller99/budgetos/settings/secrets/actions) — set `CRON_SECRET` to the Production Vercel value, then [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) once.
+3. Guided setup inside Jarvis Settings: postal, inbox/Composio, Shopify + supplier cost, Twilio ×4.
+4. Prove acceptance chat + tool commands on production after #199 deploy (signed-in owner session).
+5. No real-money trading / leverage / paid market data without a new explicit request.
 
 Buy nothing.
