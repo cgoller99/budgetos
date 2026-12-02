@@ -29,7 +29,7 @@ import {
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
-import { applyDiscovery, chooseWork, clearRetry, dueRetries, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
+import { applyDiscovery, chooseWork, clearRetry, dueRetries, prepareUnsentOffers, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
 import { nextResearch } from "./places.mjs";
 import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
@@ -291,7 +291,25 @@ export function createApp(options = {}) {
       const live = applyVault(env, current.vault);
       const prior = current.settings?.sources?.research;
       const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
-      const plan = nextResearch(current, priorExamined < DAILY_RESEARCH_TARGET ? 3 : 1);
+      if (priorExamined >= DAILY_RESEARCH_TARGET) {
+        let offers = [];
+        await store.update(today, state => {
+          offers = prepareUnsentOffers(state, now, 3);
+          const priorResearch = state.settings?.sources?.research;
+          rememberSources(state, {
+            ...(state.settings?.sources || {}),
+            research: {
+              ...(priorResearch || {}),
+              day: today,
+              examined: priorExamined,
+              note: `Listing search is paused after ${priorExamined} public listings. The daily target is ${DAILY_RESEARCH_TARGET}. Saved prospects are being turned into unsent offers. Nothing was contacted.`,
+            },
+          }, now);
+        });
+        const text = `Listing search is paused after ${priorExamined} public listings. Prepared ${offers.length} unsent offer${offers.length === 1 ? "" : "s"}. Nothing was contacted.`;
+        return { result: { handler: "research", source: "notes", text, externalSideEffects: [] }, usage: null, model: "notes" };
+      }
+      const plan = nextResearch(current, 3);
       const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
       const retries = dueRetries(current, now, 1);
       const areas = retries.length ? retries : plan.places.slice(0, 2);
@@ -329,14 +347,16 @@ export function createApp(options = {}) {
       const text = `Hosted research examined ${examined} listings toward ${areas.join(", ")}. ${found?.prospects?.length || 0} prospect note(s) saved this pass. Nothing was contacted.`;
       return { result: { handler: "research", source: "route", text, externalSideEffects: [] }, usage: null, model: "notes" };
     }
-    if (/Qualify next agency prospects/i.test(task.title)) {
+    if (/Qualify (next agency prospects|saved prospects)/i.test(task.title)) {
       let demos = [];
+      let offers = [];
       await store.update(today, state => {
         demos = prepareAgencyDemos(state, now, 3);
+        offers = prepareUnsentOffers(state, now, 3);
       });
-      const text = demos.length
-        ? `Prepared unsent website demos for ${demos.join(", ")}. No email was sent.`
-        : "No new agency demos were needed. Open discovered leads already have drafts or none are waiting.";
+      const text = demos.length || offers.length
+        ? `Prepared ${offers.length} unsent offer${offers.length === 1 ? "" : "s"} and ${demos.length} unsent demo${demos.length === 1 ? "" : "s"}. No email was sent.`
+        : "No new agency offers were needed. Open discovered leads already have drafts or none are waiting.";
       return { result: { handler: "agency-demo", source: "notes", text, externalSideEffects: [] }, usage: null, model: "notes" };
     }
     return null;

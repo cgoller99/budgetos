@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { pickupDelay } from "./inbox.mjs";
 import { nextResearch } from "./places.mjs";
+import { DAILY_RESEARCH_TARGET } from "./sources.mjs";
+import { prepareUnsentOffers } from "./discover.mjs";
 
 const NAMES = { buxme: "Buxme", "website-agency": "Website-building agency", drivenest: "DriveNest Auto Care" };
 const etDay = value => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(value));
@@ -34,8 +36,12 @@ export function chooseNext(state, now = new Date()) {
   const issues = (state.issues ?? []).filter(issue => issue.status === "open");
   const approved = (state.tasks ?? []).filter(task => task.status === "approved" && task.risk !== "high").sort((a, b) => scoreTask(b, now) - scoreTask(a, now));
   const route = nextResearch(state, 1);
+  const research = state.settings?.sources?.research;
+  const examinedToday = research?.day === etDay(now) ? Number(research.examined) || 0 : 0;
   let action = "check-inbox";
-  let summary = `No reply, deadline, or approved task is waiting. The next productive work is public business research in ${route.places[0]}. The route covers the United States, starting in Georgia, and is not limited to one city. Nothing will be sent.`;
+  let summary = examinedToday >= DAILY_RESEARCH_TARGET
+    ? `No reply, deadline, or approved task is waiting. Listing search is paused after ${examinedToday} public listings. The next work is an unsent offer for a saved prospect. Nothing will be sent.`
+    : `No reply, deadline, or approved task is waiting. The next productive work is public business research in ${route.places[0]}. The route covers the United States, starting in Georgia, and is not limited to one city. Nothing will be sent.`;
   if (waiting.length) { action = "reply"; summary = `${waiting[0].title} is first. ${waiting.length} decision${waiting.length === 1 ? "" : "s"} need Christian. Nothing will be sent.`; }
   else if (due.length) { action = "deadline"; summary = `The next commitment is “${due[0].title}”. Nothing will be sent until it is approved.`; }
   else if (issues.length) { action = "fulfillment"; summary = `Open fulfillment issue: ${issues[0].title}. Nothing will be purchased or sent.`; }
@@ -117,9 +123,18 @@ export function advanceAutonomy(state, { now = new Date(), ready = {} } = {}) {
     const task = queueSafe(state, { title, detail: "Summarize open product questions. Do not invent delivered cost, margin, or inventory. Do not publish.", business: "drivenest", priority: 3 }, now);
     if (task) { report.created.push(task.id); pushNotice(state, "DriveNest research queued. Cost stays unknown until Shopify and supplier facts are saved.", "drivenest", now); }
   }
-  if (shouldQueue && slots.includes("research")) {
+  const researchToday = state.settings?.sources?.research;
+  const examinedToday = researchToday?.day === day ? Number(researchToday.examined) || 0 : 0;
+  const listingTargetMet = examinedToday >= DAILY_RESEARCH_TARGET;
+  if (shouldQueue && slots.includes("research") && !listingTargetMet) {
     const route = nextResearch(state, 1);
     const task = queueSafe(state, { title: `Continue United States research toward ${route.places[0]}`, detail: "Use the hosted research route only. Retry queued cities first. Do not contact businesses.", business: "website-agency", priority: 5 }, now);
+    if (task) report.created.push(task.id);
+  }
+  if (shouldQueue && listingTargetMet) {
+    const offers = prepareUnsentOffers(state, now, 3);
+    report.notified.push(...offers);
+    const task = queueSafe(state, { title: "Qualify saved prospects into unsent offers", detail: "Use only saved OpenStreetMap leads that already show a missing or outdated website. Draft offers only. Do not send mail or scan another city.", business: "website-agency", priority: 5 }, now);
     if (task) report.created.push(task.id);
   }
   if (!ready.shopify) report.blocked.push({ id: "drivenest-cost", reason: "DriveNest supplier cost and Shopify admin stay missing. Research notes can still be prepared. No listing was published." });
