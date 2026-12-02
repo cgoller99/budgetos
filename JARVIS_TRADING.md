@@ -62,11 +62,95 @@ The four-book baseline in that file lost $38.28. Long-only lost $29.00. The regi
 
 This environment still has no AI Gateway credential, and the production free tier refused `openai/gpt-6-luna` on December 2. No model reply was invented. AI cost for this pass is $0. Adding AI Gateway credit is an owner action. Paper trading stayed on.
 
-## Model-written rules
+## Model-written rules, scored December 2, 2026
 
-The menu study above let a model pick one of the seven existing rules and then risked 0.5% of equity, so most of the cash stayed idle. This pass is separate. Each model writes its own rule: the symbols, the long-term core, the active entry, the hold, and the stop. A deterministic search then varies that rule across several thousand training simulations. The search keeps the model's symbols and long/short choice. It ranks a candidate by its weakest of four chronological training folds, using training dates only. The locked rule is scored once, after the lock, at 25%, 50%, 75%, and 100% of capital. Nothing is borrowed. A core sleeve stays invested. An active sleeve uses its budget when its signal is on.
+The menu study let a model pick one of seven existing rules at 0.5% risk. This pass is a separate $10,000 paper book. Each model wrote its own symbols, core holding, entry, hold, and stop. A deterministic search then ran 9,720 training simulations of that rule and ranked them by the weakest of four training folds. The locked rule was scored once, at 25%, 50%, 75%, and 100% of capital. Nothing was borrowed. The record is `settings.aiPaperDesign` version 1, completed at 6:48 PM ET. `settings.aiPaperStudy` version 2 and both earlier result files are unchanged.
 
-There are two untouched comparisons. One buys and holds the same mix with 100% of the cash. The other buys and holds that mix scaled to the strategy's average exposure. The windows are the first 30, 90, and 365 days of the test, plus the full test. One test starts in 2025 after a lock that could see the second half of 2024. The other starts in 2024 from a lock that saw only earlier profiles. The published test results from the menu study are not in the prompt. `settings.aiPaperStudy` and the two result files above are left in place. The new record is `settings.aiPaperDesign`. No order is placed, the run cap is $1.50, and the $3 and $30 ceilings still apply. Automatic reloading stays off.
+All six models answered HTTP 200. The run made 136,080 simulations and spent 30 cents. Combined with the earlier study, the day and the month stand at $1.41 of the $3 and $30 ceilings. No order was placed. Automatic reloading stayed off.
+
+| Model | Calls | Prompt tokens | Completion tokens | Cents |
+|---|---:|---:|---:|---:|
+| Claude Opus 5.5 | 4 | 5,324 | 1,667 | 8 |
+| GPT-6.2 Astra | 4 | 3,353 | 218 | 6 |
+| Claude Sonnet 5.5 | 4 | 5,327 | 1,193 | 4 |
+| GPT-4o Mini | 4 | 3,380 | 162 | 4 |
+| GPT-6 Luna | 4 | 3,329 | 1,091 | 4 |
+| GPT-6.2 Sol | 4 | 3,382 | 295 | 4 |
+
+A p-value is a two-sided normal approximation and appears only with at least 60 daily excess returns. A fully invested benchmark holds the model's mix with 100% of the cash. A matched benchmark holds that mix at the strategy's average exposure.
+
+### Test from January 1, 2025 through December 1, 2026
+
+The model saw training profiles through June 30, 2024, then the training search and the second half of 2024, and then locked one id. Luna, Mini, Sol, and Opus locked cash. Sonnet and Astra locked a fully invested core, so at 100% utilization their result is the buy-and-hold of that core.
+
+Full window, dollars on $10,000:
+
+| Model | Locked rule | 25% | 50% | 75% | 100% | Fully invested | Matched at 100% | Max drawdown at 100% |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| Sonnet 5.5 | Core QQQ, NVDA, META, MSFT | +439.92 | +879.83 | +1,319.75 | +1,759.66 | +1,759.66 | +1,759.66 | 26.8% |
+| Astra | Core NVDA | +387.69 | +775.37 | +1,163.06 | +1,550.75 | +1,550.75 | +1,550.75 | 47.5% |
+| Grid, not a model | Momentum on AAPL, MSFT, NVDA, BTC | +74.34 | +148.68 | +223.02 | +297.36 | +855.08 | +811.50 | 27.6% |
+| Opus 5.5 | Cash | 0 | 0 | 0 | 0 | -105.63 | 0 | 0 |
+| Luna | Cash | 0 | 0 | 0 | 0 | +1,550.75 | 0 | 0 |
+| Mini | Cash | 0 | 0 | 0 | 0 | +2,039.80 | 0 | 0 |
+| Sol | Cash | 0 | 0 | 0 | 0 | +2,205.83 | 0 | 0 |
+
+Sonnet was ahead in 14 of 23 month-to-month changes. Astra was ahead in 15 of 23. The grid made 18 trades, won 9, and paid $73.82 in costs at 100%. Its full-window p-value versus the fully invested mix is 0.35. No full-window p-value in this test is below 0.05.
+
+At 100% utilization, the same locks over the shorter slices:
+
+| Model | First 30 days | First 90 days | First 365 days |
+|---|---:|---:|---:|
+| Sonnet 5.5 | +175.94 | -1,076.14 | +2,087.26 |
+| Astra | -842.14 | -2,036.74 | +3,704.83 |
+| Grid | -235.10 | -1,374.13 | +880.28 |
+| Opus 5.5, Luna, Mini, Sol | 0 | 0 | 0 |
+
+Those shorter Sonnet and Astra numbers equal their fully invested benchmarks. The 30-day and 90-day slices have fewer than 60 excess days, so they have no p-value. The grid's first 365 days made +$880.28 against a fully invested +$1,388.86, p 0.17.
+
+### Test from January 1, 2024 through December 1, 2026
+
+The lock used only profiles from before 2024. There was no second look. Full window at 100% utilization:
+
+| Model | Locked rule | Net | Fully invested | Matched | Excess vs full | p vs full | Trades | Costs | Max drawdown | Up months |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Luna | Momentum, NVDA | +18,168.93 | +21,914.57 | +21,016.43 | -3,745.64 | 0.30 | 6 | 131.80 | 47.5% | 21/35 |
+| Opus 5.5 | Momentum, NVDA, META, MSFT, AMZN | +9,598.04 | +10,197.67 | +9,545.44 | -599.63 | 0.64 | 24 | 87.07 | 28.1% | 21/35 |
+| Sonnet 5.5 | Core QQQ, MSFT, META, NVDA, SPY | +9,162.97 | +9,162.97 | +9,155.02 | 0 | — | 0 | 0 | 29.4% | 22/35 |
+| Mini | Momentum, AAPL | +7,648.64 | +8,914.68 | +8,391.00 | -1,266.03 | 0.60 | 6 | 63.55 | 30.2% | 22/35 |
+| Grid, not a model | Momentum, AAPL, MSFT, NVDA, BTC | +7,459.08 | +9,469.73 | +9,010.19 | -2,010.65 | 0.17 | 27 | 184.68 | 29.8% | 19/35 |
+| Sol | RSI, AMZN | +5,165.47 | +7,306.51 | +4,741.24 | -2,141.04 | 0.55 | 4 | 38.94 | 26.4% | 13/35 |
+| Astra | Momentum, SOL | +2,979.06 | -2,897.76 | -1,739.75 | +5,876.82 | 0.71 | 64 | 2,578.25 | 56.5% | 13/35 |
+
+Sonnet's matched benchmark differs by +$7.95, p 0.047, on a book with 99.9% exposure. That is the only full-window p-value below 0.05, and the dollar gap is $7.95. Astra's SOL book finished ahead of a falling SOL buy-and-hold by $5,876.82, with p 0.71. Opus finished $52.59 ahead of its matched benchmark, p 0.95, and $599.63 behind fully invested.
+
+The same full window at the other utilizations:
+
+| Model | 25% net | 25% vs full | 50% net | 50% vs full | 75% net | 75% vs full |
+|---|---:|---:|---:|---:|---:|---:|
+| Luna | +4,542.23 | -17,372.34 | +9,084.47 | -12,830.10 | +13,626.70 | -8,287.87 |
+| Opus 5.5 | +2,399.51 | -7,798.16 | +4,799.02 | -5,398.65 | +7,198.53 | -2,999.14 |
+| Sonnet 5.5 | +2,290.74 | -6,872.23 | +4,581.48 | -4,581.48 | +6,872.23 | -2,290.74 |
+| Mini | +1,912.16 | -7,002.52 | +3,824.32 | -5,090.35 | +5,736.48 | -3,178.19 |
+| Grid | +1,864.77 | -7,604.96 | +3,729.54 | -5,740.19 | +5,594.31 | -3,875.42 |
+| Sol | +1,291.37 | -6,015.14 | +2,582.74 | -4,723.77 | +3,874.10 | -3,432.40 |
+| Astra | +744.76 | +3,642.53 | +1,489.53 | +4,387.29 | +2,234.29 | +5,132.06 |
+
+Luna's shortfall versus fully invested has p 0.032, 0.017, and 0.020 at 25%, 50%, and 75%. The grid's shortfall has p 0.035 at 50% and 0.025 at 75%. Astra's dollar lead over its falling benchmark has p 0.57, 0.50, and 0.43 at those three utilizations.
+
+At 100%, the first slices of this test were:
+
+| Model | First 30 days | First 90 days | First 365 days |
+|---|---:|---:|---:|
+| Luna | +2,668.05 | +8,234.21 | +15,710.51 |
+| Opus 5.5 | +1,289.77 | +3,726.21 | +7,535.48 |
+| Sonnet 5.5 | +1,178.75 | +3,088.95 | +6,286.35 |
+| Grid | +652.35 | +3,494.82 | +7,382.33 |
+| Mini | -229.62 | -1,090.06 | +2,978.07 |
+| Sol | 0 | 0 | +1,251.17 |
+| Astra | -2,839.29 | +4,504.11 | +1,994.01 |
+
+Luna's fully invested mix made +$2,736.99, +$8,341.57, and +$17,911.26 on those three slices. Astra's fully invested SOL mix made -$500.31, +$9,835.12, and +$8,547.72. The 30-day slices have no p-value. On the first 365 days, holding only 25% was significantly behind the fully invested mix for Opus (p 0.036), Sonnet (p 0.038), the grid (p 0.009), and Luna (p 0.013).
 
 ## Production model study
 
