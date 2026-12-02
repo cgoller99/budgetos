@@ -15,8 +15,8 @@ export function selectJarvisModel(kind: JarvisTaskKind, env: Record<string, stri
     routine: "JARVIS_ROUTINE_MODEL",
   };
   const defaults: Record<JarvisTaskKind, string> = {
-    coding: "anthropic/claude-sonnet-5.5",
-    research: "anthropic/claude-sonnet-5.5",
+    coding: "anthropic/claude-opus-5.5",
+    research: "anthropic/claude-opus-5.5",
     business: "openai/gpt-6.2-sol",
     routine: "openai/gpt-6.2-sol",
   };

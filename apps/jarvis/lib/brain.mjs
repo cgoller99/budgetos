@@ -1,5 +1,5 @@
 import { gatewayHeaders } from "./gatewayAuth.mjs";
-import { classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
+import { classifyJarvisTask, estimateSpendCents, formatSpendDollars, modelSupportsTemperature, recordSpendAlerts, routeJarvisTurn, spendCap, spendCeiling, SPEND_CALL_HOLD_CENTS } from "./routing.mjs";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
 
 const SYSTEM = [
@@ -103,7 +103,7 @@ export function connectionFor(env, usage, now = new Date(), headers) {
   if (!cap.authorized) return { connected: false, reason: cap.reason, cap, requests, ceiling, spent, auth: credential.source };
   if (!ceiling.ok) return { connected: false, reason: ceiling.reason, cap, requests, ceiling, spent, auth: credential.source };
   if (requests >= cap.cap) return { connected: false, reason: `The daily model cap of ${cap.cap} is already used.`, cap, requests, ceiling, spent, auth: credential.source };
-  if (spent + 25 > ceiling.cents) return { connected: false, reason: "The $5 daily spending ceiling is reached. Model calls are paused until tomorrow.", cap, requests, ceiling, spent, auth: credential.source };
+  if (spent + SPEND_CALL_HOLD_CENTS > ceiling.cents) return { connected: false, reason: `The ${formatSpendDollars(ceiling.cents)} daily spending ceiling is reached. Model calls are paused until tomorrow.`, cap, requests, ceiling, spent, auth: credential.source };
   return { connected: true, reason: "", cap, requests, ceiling, spent, auth: credential.source };
 }
 
@@ -199,8 +199,9 @@ export async function think({
     text,
     mode,
     env,
+    kind: mode === "task" ? kind : undefined,
     spentCents: Number(context.usage.spendCents) || 0,
-    ceilingCents: context.connection.ceiling?.cents || 500,
+    ceilingCents: context.connection.ceiling?.ok ? context.connection.ceiling.cents : 0,
   });
   context.kind = routed.kind;
   if (kind && ["coding", "business", "research", "routine"].includes(kind) && mode === "task") context.kind = kind;
@@ -244,7 +245,7 @@ export async function think({
 
   for (const model of routed.models) {
     if (usage.requests >= context.connection.cap.cap) break;
-    if ((Number(usage.spendCents) || 0) + 25 > context.connection.ceiling.cents) break;
+    if ((Number(usage.spendCents) || 0) + SPEND_CALL_HOLD_CENTS > context.connection.ceiling.cents) break;
     base.attempted.push(model);
     const roundMessages = messages.map(item => ({ ...item }));
     const seenCalls = new Set();
@@ -253,6 +254,11 @@ export async function think({
     for (let round = 0; round <= style.rounds; round += 1) {
       if (usage.requests >= context.connection.cap.cap) {
         lastError = `The daily model cap of ${context.connection.cap.cap} is already used.`;
+        modelFailed = true;
+        break;
+      }
+      if ((Number(usage.spendCents) || 0) + SPEND_CALL_HOLD_CENTS > context.connection.ceiling.cents) {
+        lastError = `The ${formatSpendDollars(context.connection.ceiling.cents)} daily spending ceiling is reached. Model calls are paused until tomorrow.`;
         modelFailed = true;
         break;
       }
@@ -274,6 +280,7 @@ export async function think({
         usage.promptTokens += result.tokens.prompt;
         usage.completionTokens += result.tokens.completion;
         usage.spendCents = (Number(usage.spendCents) || 0) + estimateSpendCents(result.tokens);
+        recordSpendAlerts(usage, context.connection.ceiling.cents, now);
 
         if (result.toolCalls.length && tools && toolCtx) {
           roundMessages.push({

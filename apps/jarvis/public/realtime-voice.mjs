@@ -24,62 +24,170 @@ function usageOf(event) {
   return event?.usage || event?.response?.usage || null;
 }
 
-export function createRealtimeClient({ session, openSocket, now = () => Date.now(), play, capture, onEvent, onStop }) {
+export function createRealtimeClient({
+  session,
+  openSocket,
+  now = () => Date.now(),
+  play,
+  capture,
+  onEvent,
+  onStop,
+  onSegment,
+  schedule = setTimeout,
+  cancel = clearTimeout,
+}) {
   let socket = null;
   let closed = false;
   let timer = null;
   let assistant = "";
   let user = "";
   let usage = null;
-  const started = now();
+  let segmentStarted = now();
+  let active = session;
+  let capturing = false;
+  let assistantSpeaking = false;
+  let renewRequested = false;
+  let renewHolds = 0;
+  let generation = 0;
+  let quickCloses = 0;
+  let segments = 0;
+
   const summary = reason => ({
     reason,
-    id: session?.id || "",
-    durationMs: Math.max(0, now() - started),
+    id: active?.id || "",
+    durationMs: Math.max(0, now() - segmentStarted),
     userText: user.trim().slice(0, 2000),
     assistantText: assistant.trim().slice(0, 4000),
     usage,
   });
-  return {
-    start() {
-      socket = openSocket(session.url, session.protocols);
-      socket.onopen = () => {
-        socket.send(JSON.stringify({ type: "session-update", config: session.sessionConfig }));
-        capture?.(chunk => {
-          if (!closed) socket.send(JSON.stringify({ type: "input-audio-append", audio: chunk }));
+
+  function arm() {
+    if (timer) cancel(timer);
+    const maxMs = Number(active?.maxMs) || 120000;
+    timer = schedule(() => requestRenew(), Math.max(20000, maxMs - 8000));
+  }
+
+  function requestRenew() {
+    if (closed) return;
+    renewRequested = true;
+    renewHolds = 0;
+    pumpRenew();
+  }
+
+  function pumpRenew() {
+    if (closed || !renewRequested) return;
+    if (assistantSpeaking && renewHolds < 3) {
+      renewHolds += 1;
+      timer = schedule(() => pumpRenew(), 4000);
+      return;
+    }
+    renewRequested = false;
+    const result = summary("renew");
+    generation += 1;
+    const previous = socket;
+    socket = null;
+    try { previous?.close(); } catch { /* already closed */ }
+    Promise.resolve(typeof onSegment === "function" ? onSegment(result) : null).then(next => {
+      if (closed) return;
+      if (!next?.url || !next?.sessionConfig) {
+        finish("ceiling");
+        return;
+      }
+      assistant = "";
+      user = "";
+      usage = null;
+      assistantSpeaking = false;
+      segmentStarted = now();
+      active = next;
+      connect();
+    }).catch(() => {
+      if (!closed) finish("renew-failed");
+    });
+  }
+
+  function connect() {
+    if (segments >= 40) {
+      finish("ceiling");
+      return;
+    }
+    segments += 1;
+    const token = ++generation;
+    socket = openSocket(active.url, active.protocols);
+    socket.onopen = () => {
+      if (closed || token !== generation) return;
+      socket.send(JSON.stringify({ type: "session-update", config: active.sessionConfig }));
+      if (!capturing && capture) {
+        capturing = true;
+        capture(chunk => {
+          if (!closed && socket) socket.send(JSON.stringify({ type: "input-audio-append", audio: chunk }));
         });
-      };
-      socket.onmessage = event => {
-        let parsed;
-        try {
-          parsed = JSON.parse(typeof event.data === "string" ? event.data : "");
-        } catch {
+      }
+    };
+    socket.onmessage = event => {
+      if (closed || token !== generation) return;
+      let parsed;
+      try {
+        parsed = JSON.parse(typeof event.data === "string" ? event.data : "");
+      } catch {
+        return;
+      }
+      const events = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of events) {
+        if (!item || typeof item !== "object") continue;
+        if ((item.type === "audio-delta" || item.type === "response.audio.delta") && item.delta) {
+          assistantSpeaking = true;
+          play?.(item.delta);
+        }
+        if (item.type === "audio-transcript-delta" || item.type === "response.audio_transcript.delta") assistant += item.delta || "";
+        if (item.type === "input-transcription-completed" && item.transcript) user = item.transcript;
+        if (item.type === "conversation.item.input_audio_transcription.completed" && item.transcript) user = item.transcript;
+        if (item.type === "response-done" || item.type === "response.done" || item.type === "output-audio-done") {
+          assistantSpeaking = false;
+          pumpRenew();
+        }
+        if (item.type === "speech-started") {
+          assistantSpeaking = false;
+          play?.stop?.();
+        }
+        const found = usageOf(item);
+        if (found) usage = found;
+        onEvent?.(item);
+      }
+    };
+    socket.onclose = () => {
+      if (closed || token !== generation) return;
+      if (now() - segmentStarted < 3000) {
+        quickCloses += 1;
+        if (quickCloses >= 2) {
+          finish("renew-failed");
           return;
         }
-        const events = Array.isArray(parsed) ? parsed : [parsed];
-        for (const item of events) {
-          if (!item || typeof item !== "object") continue;
-          if (item.type === "audio-delta" && item.delta) play?.(item.delta);
-          if (item.type === "audio-transcript-delta") assistant += item.delta || "";
-          if (item.type === "input-transcription-completed" && item.transcript) user = item.transcript;
-          if (item.type === "speech-started") play?.stop?.();
-          const found = usageOf(item);
-          if (found) usage = found;
-          onEvent?.(item);
-        }
-      };
-      timer = setTimeout(() => this.stop("cap"), Number(session.maxMs) || 45000);
-    },
-    stop(reason = "stop") {
-      if (closed) return summary(reason);
-      closed = true;
-      clearTimeout(timer);
-      try { socket?.close(); } catch { /* already closed */ }
-      play?.stop?.();
-      const result = summary(reason);
-      onStop?.(result);
-      return result;
-    },
+      } else {
+        quickCloses = 0;
+      }
+      requestRenew();
+    };
+    arm();
+  }
+
+  function finish(reason) {
+    if (closed) return summary(reason);
+    closed = true;
+    renewRequested = false;
+    if (timer) cancel(timer);
+    timer = null;
+    generation += 1;
+    try { socket?.close(); } catch { /* already closed */ }
+    socket = null;
+    play?.stop?.();
+    const result = summary(reason);
+    onStop?.(result);
+    return result;
+  }
+
+  return {
+    start() { connect(); },
+    stop(reason = "stop") { return finish(reason); },
   };
 }
 
@@ -114,7 +222,7 @@ function player(context) {
   };
 }
 
-export async function openBrowserRealtime(session, { onEvent, onStop } = {}) {
+export async function openBrowserRealtime(session, { onEvent, onStop, onSegment } = {}) {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
   const context = new AudioCtx();
   const output = player(context);
@@ -122,10 +230,23 @@ export async function openBrowserRealtime(session, { onEvent, onStop } = {}) {
   play.stop = () => output.stop();
   let processor = null;
   let stream = null;
+  const release = () => {
+    processor?.disconnect();
+    processor = null;
+    stream?.getTracks().forEach(track => track.stop());
+    stream = null;
+    output.stop();
+    context.close?.();
+  };
   const client = createRealtimeClient({
     session,
     openSocket: (url, protocols) => new WebSocket(url, protocols),
     play,
+    onSegment,
+    onStop(summary) {
+      release();
+      onStop?.(summary);
+    },
     capture(send) {
       const sink = context.createGain();
       sink.gain.value = 0;
@@ -143,20 +264,11 @@ export async function openBrowserRealtime(session, { onEvent, onStop } = {}) {
         sink.connect(context.destination);
       }).catch(error => onEvent?.({ type: "error", message: error?.message || "Microphone did not open." }));
     },
-    onStop,
     onEvent(event) {
       if (event.type === "speech-started") output.stop();
       onEvent?.(event);
     },
   });
-  const original = client.stop.bind(client);
-  client.stop = reason => {
-    processor?.disconnect();
-    stream?.getTracks().forEach(track => track.stop());
-    output.stop();
-    context.close?.();
-    return original(reason);
-  };
   client.start();
   return client;
 }

@@ -13,7 +13,7 @@ const MODEL_ID = /^[a-z0-9][a-z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 export const MODEL_CATALOG = {
   conversation: "openai/gpt-6.2-sol",
   reasoning: "openai/gpt-6.2-astra",
-  analysis: "anthropic/claude-sonnet-5.5",
+  analysis: "anthropic/claude-opus-5.5",
   background: "openai/gpt-6-luna",
   fallback: "openai/gpt-4o",
   cheap: "openai/gpt-4o-mini",
@@ -26,6 +26,11 @@ const DEFAULT_BY_KIND = {
   routine: MODEL_CATALOG.conversation,
 };
 
+export const DAILY_SPEND_CEILING_CENTS = 1000;
+export const SPEND_ALERT_CENTS = [500, 800, 900];
+export const SPEND_CALL_HOLD_CENTS = 25;
+const REASONING_ROOM_CENTS = 100;
+
 const NO_TEMPERATURE = new Set([
   MODEL_CATALOG.conversation,
   MODEL_CATALOG.reasoning,
@@ -36,8 +41,8 @@ const NO_TEMPERATURE = new Set([
 
 // Used only after the selected model fails. GPT-4o stays in every chain.
 const FALLBACKS = {
-  coding: [MODEL_CATALOG.conversation, MODEL_CATALOG.fallback, MODEL_CATALOG.cheap],
-  research: [MODEL_CATALOG.conversation, "google/gemini-3.8-flash", MODEL_CATALOG.fallback],
+  coding: ["anthropic/claude-sonnet-5.5", MODEL_CATALOG.conversation, MODEL_CATALOG.fallback, MODEL_CATALOG.cheap],
+  research: ["anthropic/claude-sonnet-5.5", MODEL_CATALOG.conversation, "google/gemini-3.8-flash", MODEL_CATALOG.fallback],
   business: [MODEL_CATALOG.fallback, MODEL_CATALOG.cheap, "google/gemini-3.8-flash"],
   routine: [MODEL_CATALOG.fallback, MODEL_CATALOG.background, MODEL_CATALOG.cheap],
 };
@@ -83,9 +88,33 @@ function uniqueModels(models) {
   return chain;
 }
 
-/** Pick a model chain from the task, the mode, and the remaining $5 ceiling. */
-export function routeJarvisTurn({ text = "", mode = "chat", env = {}, spentCents = 0, ceilingCents = 500 } = {}) {
-  const kind = classifyJarvisTask(text);
+export function formatSpendDollars(cents) {
+  const dollars = Math.max(0, Number(cents) || 0) / 100;
+  return `$${Number.isInteger(dollars) ? dollars.toFixed(0) : dollars.toFixed(2)}`;
+}
+
+/** Thresholds already crossed, excluding the hard cutoff itself. */
+export function crossedSpendAlerts(spentCents, ceilingCents = DAILY_SPEND_CEILING_CENTS) {
+  const spent = Math.max(0, Number(spentCents) || 0);
+  const ceiling = Number(ceilingCents) || 0;
+  return SPEND_ALERT_CENTS.filter(cents => cents < ceiling && spent >= cents);
+}
+
+/** Record each $5, $8, and $9 crossing once. Returns the new thresholds. */
+export function recordSpendAlerts(usage, ceilingCents = DAILY_SPEND_CEILING_CENTS, now = new Date()) {
+  if (!usage || typeof usage !== "object") return [];
+  const seen = new Set((Array.isArray(usage.spendAlerts) ? usage.spendAlerts : []).map(item => Number(item?.cents)));
+  const fresh = crossedSpendAlerts(usage.spendCents, ceilingCents).filter(cents => !seen.has(cents));
+  if (!fresh.length) return [];
+  const at = now instanceof Date ? now.toISOString() : new Date(now).toISOString();
+  usage.spendAlerts = [...(usage.spendAlerts || []), ...fresh.map(cents => ({ cents, at }))].slice(-6);
+  return fresh;
+}
+
+/** Pick a model chain from the task, the mode, and the remaining daily ceiling. */
+export function routeJarvisTurn({ text = "", mode = "chat", env = {}, spentCents = 0, ceilingCents = DAILY_SPEND_CEILING_CENTS, kind: requestedKind } = {}) {
+  const classified = classifyJarvisTask(text);
+  const kind = ["coding", "business", "research", "routine"].includes(requestedKind) ? requestedKind : classified;
   const configured = env[MODEL_ENV_KEYS[kind]]?.trim() || env.JARVIS_CHAT_MODEL?.trim();
   if (configured) {
     if (!isValidJarvisModel(configured)) throw new Error("Invalid Jarvis model identifier");
@@ -93,12 +122,15 @@ export function routeJarvisTurn({ text = "", mode = "chat", env = {}, spentCents
   }
   const tail = [MODEL_CATALOG.fallback, MODEL_CATALOG.background, MODEL_CATALOG.cheap];
   if (mode === "task") {
-    return { kind, role: "background", models: uniqueModels([MODEL_CATALOG.background, ...tail]) };
+    if (kind === "coding" || kind === "research") {
+      return { kind, role: "analysis", models: uniqueModels([MODEL_CATALOG.analysis, "anthropic/claude-sonnet-5.5", MODEL_CATALOG.conversation, MODEL_CATALOG.background, ...tail]) };
+    }
+    return { kind, role: "background", models: uniqueModels([MODEL_CATALOG.background, MODEL_CATALOG.cheap, MODEL_CATALOG.fallback]) };
   }
   const hard = /\b(decide|decision|trade-?off|architecture|critically|which option)\b/i.test(text);
-  const roomForReasoning = Number(spentCents) + 80 <= Number(ceilingCents);
+  const roomForReasoning = Number(spentCents) + REASONING_ROOM_CENTS <= Number(ceilingCents);
   if ((kind === "coding" || kind === "research") && mode !== "voice") {
-    return { kind, role: "analysis", models: uniqueModels([MODEL_CATALOG.analysis, MODEL_CATALOG.conversation, ...tail]) };
+    return { kind, role: "analysis", models: uniqueModels([MODEL_CATALOG.analysis, "anthropic/claude-sonnet-5.5", MODEL_CATALOG.conversation, ...tail]) };
   }
   if (hard && mode !== "voice" && roomForReasoning) {
     return { kind, role: "reasoning", models: uniqueModels([MODEL_CATALOG.reasoning, MODEL_CATALOG.conversation, ...tail]) };
@@ -130,11 +162,11 @@ export function estimateSpendCents(tokens) {
 
 export function spendCeiling(env = process.env) {
   const raw = env.JARVIS_DAILY_SPEND_CENTS;
-  const cents = raw == null || String(raw).trim() === "" ? 500 : Number(raw);
-  if (!Number.isInteger(cents) || cents < 1 || cents > 500) {
-    return { ok: false, cents: 0, reason: "The spending ceiling is $5. JARVIS_DAILY_SPEND_CENTS must be an integer from 1 to 500." };
+  const cents = raw == null || String(raw).trim() === "" ? DAILY_SPEND_CEILING_CENTS : Number(raw);
+  if (!Number.isInteger(cents) || cents < 1 || cents > DAILY_SPEND_CEILING_CENTS) {
+    return { ok: false, cents: 0, reason: "The spending ceiling is $10. JARVIS_DAILY_SPEND_CENTS must be an integer from 1 to 1000." };
   }
-  return { ok: true, cents, reason: "" };
+  return { ok: true, cents, alerts: SPEND_ALERT_CENTS.filter(level => level < cents), reason: "" };
 }
 
 export function riskFor(text) {

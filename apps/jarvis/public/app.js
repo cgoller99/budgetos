@@ -450,32 +450,52 @@ function closeRealtime(reason) {
   client?.stop(reason);
 }
 async function startRealtimeConversation() {
-  const session = await api("/api/voice/realtime", { method: "POST", body: {}, timeoutMs: 20000 });
+  let prior = { userText: "", assistantText: "" };
+  const session = await api("/api/voice/realtime", { method: "POST", body: { context: prior }, timeoutMs: 20000 });
   if (session.sessionConfig?.turnDetection?.type !== "semantic-vad") throw new Error("Live voice did not enable semantic turn detection.");
   let assistant = "";
-  let user = "";
   const client = await openBrowserRealtime(session, {
+    async onSegment(summary) {
+      prior = {
+        userText: `${prior.userText} ${summary.userText || ""}`.trim().slice(-900),
+        assistantText: `${prior.assistantText} ${summary.assistantText || ""}`.trim().slice(-900),
+      };
+      await api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 });
+      if (state.muted) return null;
+      try {
+        const next = await api("/api/voice/realtime", { method: "POST", body: { context: prior }, timeoutMs: 20000 });
+        if (next.sessionConfig?.turnDetection?.type !== "semantic-vad") return null;
+        return next;
+      } catch (error) {
+        state.handsFree = false;
+        state.notice = error?.message || "Live voice paused at the daily AI ceiling.";
+        setOrb("idle");
+        render();
+        return null;
+      }
+    },
     onStop(summary) {
       realtimeClient = null;
-      if (summary.reason === "cap") {
+      if (summary.reason !== "renew") {
+        api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 }).catch(() => {});
+      }
+      if (summary.reason === "ceiling" || summary.reason === "renew-failed") {
         state.handsFree = false;
-        state.notice = "Live voice stopped at the session limit so the $5 ceiling holds. Tap Talk for another short session.";
+        state.notice = state.notice || "Live voice paused at the daily AI ceiling. Typed chat still works.";
         setOrb("idle");
       }
-      api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 }).catch(() => {});
       render();
     },
     onEvent(event) {
       if (state.muted) return;
       if (event.type === "speech-started") setOrb("listening");
-      if (event.type === "audio-delta") setOrb("speaking");
-      if (event.type === "audio-transcript-delta") assistant += event.delta || "";
-      if (event.type === "input-transcription-completed" && event.transcript) {
-        user = event.transcript;
+      if (event.type === "audio-delta" || event.type === "response.audio.delta") setOrb("speaking");
+      if (event.type === "audio-transcript-delta" || event.type === "response.audio_transcript.delta") assistant += event.delta || "";
+      if ((event.type === "input-transcription-completed" || event.type === "conversation.item.input_audio_transcription.completed") && event.transcript) {
         state.messages = [...(state.messages || []), { id: `live-user-${Date.now()}`, role: "user", content: event.transcript, source: "realtime" }];
         render();
       }
-      if (event.type === "response-done" && assistant.trim()) {
+      if ((event.type === "response-done" || event.type === "response.done") && assistant.trim()) {
         state.messages = [...(state.messages || []), { id: `live-assistant-${Date.now()}`, role: "assistant", content: assistant.trim(), source: "realtime", model: session.model }];
         state.lastSpoken = assistant.trim();
         assistant = "";
@@ -659,16 +679,27 @@ function deskWait() {
 function connectionText() {
   const ai = state.services?.aiGateway;
   const link = state.status?.connection;
-  const ceiling = state.services?.spendCeiling?.note || "Model spend stops at $5 per day.";
+  const ceiling = state.services?.spendCeiling?.note || "Model spend stops at $10 per day. Alerts at $5, $8, and $9.";
   const persist = state.services?.persistence?.note || "";
   const statusText = link?.connected || ai?.connected
     ? `AI connected via ${link?.auth || ai?.auth || "gateway"}. ${ai?.spendNote || "The model router can answer."}`
     : (link?.reason || ai?.spendNote || "AI engine is disabled until a gateway credential and daily cap are present.");
   return `${statusText} ${ceiling} ${persist}`.trim();
 }
+function spendAlertText() {
+  const ceiling = state.services?.spendCeiling;
+  const spent = Number(state.status?.usage?.spendCents);
+  if (!ceiling?.ok || !Number.isFinite(spent)) return "";
+  const cutoff = Number(ceiling.cents) || 1000;
+  if (spent + 25 > cutoff) return `AI spend is at the $${cutoff % 100 === 0 ? cutoff / 100 : (cutoff / 100).toFixed(2)} hard cutoff. Model calls are paused until tomorrow.`;
+  const level = [...(ceiling.alerts || [500, 800, 900])].reverse().find(item => spent >= item);
+  if (!level) return "";
+  const cap = cutoff % 100 === 0 ? cutoff / 100 : (cutoff / 100).toFixed(2);
+  return `AI spend reached $${level / 100} of the $${cap} daily ceiling.`;
+}
 function routeText() {
   const routes = state.services?.aiGateway?.routes || {};
-  const parts = ["routine", "coding", "research", "business"].map(kind => routes[kind]?.[0] ? `${kind}: ${routes[kind][0]}` : "").filter(Boolean);
+  const parts = ["conversation", "reasoning", "coding", "research", "background"].map(kind => routes[kind]?.[0] ? `${kind}: ${routes[kind][0]}` : "").filter(Boolean);
   return parts.length ? parts.join(" · ") : "Model routes are unavailable.";
 }
 function queueText() {
@@ -946,10 +977,11 @@ function modelRouterPanel() {
   const connected = link.connected === true;
   const usage = state.status?.usage || {};
   const kinds = [
-    ["Routine", "routine"],
-    ["Business", "business"],
+    ["Conversation", "conversation"],
+    ["Reasoning", "reasoning"],
     ["Coding", "coding"],
     ["Research", "research"],
+    ["Background", "background"],
   ];
   return el("aside", { class: "router panel" }, [
     el("p", { class: "kicker" }, ["AI Model Router"]),
@@ -962,7 +994,8 @@ function modelRouterPanel() {
         el("p", { class: "muted" }, [model || "Route unset"]),
       ]);
     })),
-    el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $5`]),
+    el("p", { class: "muted" }, [`Usage today: ${usage.requests ?? 0} requests · est. ${usage.spendCents != null ? `$${(Number(usage.spendCents) / 100).toFixed(2)}` : "n/a"} · cap $${((state.services?.spendCeiling?.cents || 1000) / 100).toFixed(0)}`]),
+    spendAlertText() ? el("p", { class: "danger" }, [spendAlertText()]) : null,
     el("p", { class: "muted" }, [`Speech: ${state.services?.speech?.neural ? "neural British (fable)" : "device British fallback"}`]),
     state.status?.lastError ? el("p", { class: "error" }, [`${state.status.lastError.model || "model"}: ${state.status.lastError.message}`]) : null,
   ]);
@@ -1589,7 +1622,7 @@ function renderPanel() {
       el("h2", {}, ["Status"]),
       el("p", { class: state.status?.connection?.connected ? "ok" : "meta" }, [connectionText()]),
       el("p", { class: "muted" }, [`Memory store: ${serviceLabel("persistence", state.services?.persistence || {})}. ${state.services?.persistence?.note || ""}`]),
-      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. Cap stays at $5/day.`]),
+      el("p", { class: "muted" }, [`AI auth: ${state.services?.aiGateway?.auth || state.status?.connection?.auth || "none"}. ${state.services?.spendCeiling?.note || "The AI ceiling is $10 per day."}`]),
       el("p", { class: "muted" }, [state.services?.inbox?.reason || state.services?.inbox?.replyRoute || "The inbox check runs with the daily cron and when you open Jarvis."]),
       el("p", {}, [el("a", { href: `${base}/trading` }, ["Open Trading Intelligence"]), " · paper-only, isolated from Buxme funds."]),
       el("h2", {}, ["Voice"]),
@@ -1601,7 +1634,7 @@ function renderPanel() {
       (state.desk?.memory || []).slice(-4).reverse().map(item => el("p", { class: "muted" }, [item.text])),
       el("h3", {}, ["Owner authorization still required"]),
       el("ol", { class: "setup-list" }, [
-        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat + neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). Never raise spend above $5. Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is default-on)."]),
+        el("li", {}, [link("Vercel env vars", "https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables"), " — confirm AI Gateway / OIDC for Production so chat and neural fable voice come online. Optional JARVIS_DAILY_REQUEST_CAP (defaults to 40). The AI ceiling is $10, with alerts at $5, $8, and $9. Leave JARVIS_DAILY_SPEND_CENTS unset unless a lower cap is intentional, and never set it above 1000. Leave JARVIS_ENABLE_NEURAL_SPEECH unset."]),
         el("li", {}, [link("GitHub Actions secrets", "https://github.com/cgoller99/budgetos/settings/secrets/actions"), " — set CRON_SECRET to the Production value, then ", link("Run jarvis-autonomy-tick", "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml"), " once."]),
         el("li", {}, ["Guided setup for postal, Composio/inbox, Shopify+cost, Twilio — paste one field at a time on iPhone."]),
       ]),

@@ -1,6 +1,6 @@
 /**
  * Live conversation check. Spends from the AI Gateway only when a credential is already present.
- * Stops before the script's own 35 cent estimate, which is inside the $5 daily ceiling.
+ * Stops before the script's own 35 cent estimate, inside the $10 daily ceiling.
  * Prints replies and costs. Does not print credentials.
  */
 import { getVercelOidcToken } from "@vercel/oidc";
@@ -53,7 +53,7 @@ let state = {
 const cases = [
   { name: "humor", text: "That meeting could have been an email. Give me one dry line and stop.", tools: false },
   { name: "memory", text: "I was joking about that meeting. How should you answer me?", tools: false },
-  { name: "reasoning", text: "Decide which option is better when four cents remain under a five dollar ceiling: a long reasoning pass or a short answer. Four sentences.", tools: false },
+  { name: "reasoning", text: "Decide which option is better when four cents remain under a ten dollar ceiling: a long reasoning pass or a short answer. Four sentences.", tools: false },
   { name: "research", text: "Research what semantic turn detection means for a voice assistant and compare sources. Cite the page title.", tools: true },
 ];
 
