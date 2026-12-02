@@ -14,8 +14,14 @@ export function selectJarvisModel(kind: JarvisTaskKind, env: Record<string, stri
     research: "JARVIS_RESEARCH_MODEL",
     routine: "JARVIS_ROUTINE_MODEL",
   };
+  const defaults: Record<JarvisTaskKind, string> = {
+    coding: "anthropic/claude-opus-5.5",
+    research: "anthropic/claude-opus-5.5",
+    business: "openai/gpt-6.2-sol",
+    routine: "openai/gpt-6.2-sol",
+  };
   const configured = env[keys[kind]]?.trim();
-  const fallback = env.JARVIS_CHAT_MODEL?.trim() || "openai/gpt-4o-mini";
+  const fallback = env.JARVIS_CHAT_MODEL?.trim() || defaults[kind];
   const model = configured || fallback;
   if (!/^[a-z0-9][a-z0-9-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(model)) throw new Error("Invalid Jarvis model identifier");
   return { kind, model, configured: Boolean(configured) };

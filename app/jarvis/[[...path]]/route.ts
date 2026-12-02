@@ -1,4 +1,4 @@
-import { getVercelOidcTokenSync } from "@vercel/oidc";
+import { getVercelOidcToken, getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../apps/jarvis/lib/app.mjs";
 import { dashboardAssets, mountJarvis } from "../../../apps/jarvis/lib/mount.mjs";
 import { verifyJarvisAdmin } from "../../../lib/jarvis/buxmeAdmin";
@@ -15,12 +15,21 @@ const jarvis = createApp({
 
 const SHARE_PATH = /^\/jarvis\/share\/([A-Za-z0-9_-]{43})$/;
 /** Shell assets must load even when the session cookie is delayed in iOS WebView. */
-const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|hologram\.mjs|silence\.wav|trading\.js|trading\.css)$/;
+const PUBLIC_ASSET = /^\/jarvis\/(app\.js|app\.css|voice-commands\.mjs|realtime-voice\.mjs|hologram\.mjs|silence\.wav|trading\.js|trading\.css)$/;
 /** HTML shell must load without admin auth so boot can show diagnostics instead of a blank redirect. */
 const PUBLIC_SHELL = /^\/jarvis\/?(index\.html|trading(?:\.html)?)?$/;
 const SOFT_SESSION = /^\/jarvis\/api\/(session|health)$/;
 
-function refreshOidc() {
+async function refreshOidc() {
+  try {
+    const token = (await getVercelOidcToken())?.trim();
+    if (token) {
+      process.env.VERCEL_OIDC_TOKEN = token;
+      return;
+    }
+  } catch {
+    /* Fall through to a token the platform already placed on the process. */
+  }
   try {
     const token = getVercelOidcTokenSync()?.trim();
     if (token) process.env.VERCEL_OIDC_TOKEN = token;
@@ -43,7 +52,7 @@ async function adminWithin(ms = 8000) {
 }
 
 async function handle(request: Request) {
-  refreshOidc();
+  await refreshOidc();
   const pathname = new URL(request.url).pathname;
   const method = request.method.toUpperCase();
   if (SHARE_PATH.test(pathname) && (method === "GET" || method === "HEAD")) {

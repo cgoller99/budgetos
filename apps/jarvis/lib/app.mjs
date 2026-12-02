@@ -13,7 +13,19 @@ import {
   sessionCookie,
   sessionSecret,
 } from "./auth.mjs";
-import { commandFrom, connectionFor, gatewayCredential, think } from "./brain.mjs";
+import { commandFrom, connectionFor, gatewayCredential, memoriesForPrompt, think } from "./brain.mjs";
+import { gatewayHeaders } from "./gatewayAuth.mjs";
+import {
+  REALTIME_MODEL,
+  estimateRealtimeCents,
+  mintRealtimeClientSecret,
+  realtimeInstructions,
+  realtimeProtocols,
+  realtimeSocketUrl,
+  semanticSessionConfig,
+  sessionAllowance,
+  usageFromRealtimeEvent,
+} from "./realtimeVoice.mjs";
 import { inboxConnection, pickupDelay, pullAgencyInbox } from "./inbox.mjs";
 import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProviderStatus } from "./calls.mjs";
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
@@ -23,7 +35,7 @@ import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, pro
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
-import { modelChain, spendCeiling } from "./routing.mjs";
+import { modelChain, recordSpendAlerts, routeJarvisTurn, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
 import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
 import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
@@ -50,6 +62,12 @@ function modelRoutes(env) {
     try { routes[kind] = modelChain(kind, env); }
     catch { routes[kind] = []; }
   }
+  try { routes.conversation = routeJarvisTurn({ text: "How are you", mode: "chat", env, ceilingCents: 1000 }).models; }
+  catch { routes.conversation = []; }
+  try { routes.reasoning = routeJarvisTurn({ text: "Decide the architecture", mode: "chat", env, spentCents: 0, ceilingCents: 1000 }).models; }
+  catch { routes.reasoning = []; }
+  try { routes.background = routeJarvisTurn({ text: "Draft the weekly note", mode: "task", env, kind: "routine" }).models; }
+  catch { routes.background = []; }
   return routes;
 }
 
@@ -119,8 +137,9 @@ function services(env, headers, storeMode = "file") {
     speech: {
       browser: true,
       neural: neuralSpeechAllowed(env, cred, link),
+      realtime: neuralSpeechAllowed(env, cred, link),
       note: neuralSpeechAllowed(env, cred, link)
-        ? "Neural British voice (fable) uses the existing AI Gateway under the $5 daily ceiling."
+        ? "Neural British voice (fable) speaks typed replies. Live conversation uses semantic turn detection, renews its own session, and stops at the daily AI ceiling."
         : "Neural voice needs AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY). Device British speech is the fallback. Set JARVIS_ENABLE_NEURAL_SPEECH=0 only to force browser speech.",
     },
     repository: {
@@ -149,7 +168,14 @@ function services(env, headers, storeMode = "file") {
     inbox: { ...inboxConnection(env), ...pickupDelay(new Date()), requiredEnv: ["RESEND_API_KEY", "JARVIS_AGENCY_INBOX"] },
     spendCeiling: (() => {
       const ceiling = spendCeiling(env);
-      return { cents: ceiling.cents, ok: ceiling.ok, note: ceiling.ok ? `Model spend stops at $${ceiling.cents / 100} per day.` : ceiling.reason };
+      const dollars = ceiling.cents % 100 === 0 ? String(ceiling.cents / 100) : (ceiling.cents / 100).toFixed(2);
+      const alerts = (ceiling.alerts || []).map(cents => `$${cents / 100}`).join(", ");
+      return {
+        cents: ceiling.cents,
+        ok: ceiling.ok,
+        alerts: ceiling.alerts || [],
+        note: ceiling.ok ? `Model spend stops at $${dollars} per day.${alerts ? ` Alerts at ${alerts}.` : ""}` : ceiling.reason,
+      };
     })(),
     persistence: storeMode === "supabase"
       ? { mode: "supabase", configured: true, requiredEnv: ["NEXT_PUBLIC_SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"], note: "Conversations, tasks, approvals, research, and memory are stored in the existing BudgetOS database and survive restarts." }
@@ -363,7 +389,7 @@ export function createApp(options = {}) {
     });
   }
 
-  async function converse(state, text) {
+  async function converse(state, text, { voice = false } = {}) {
     const clean = String(text ?? "").trim();
     if (!clean || clean.length > 2000) throw Object.assign(new Error("Message must be 1 to 2000 characters."), { status: 400 });
     state.messages.push({ id: randomUUID(), role: "user", content: clean, at: new Date(nowFn()).toISOString() });
@@ -392,6 +418,7 @@ export function createApp(options = {}) {
         fetchImpl,
         now: new Date(nowFn()),
         headers: requestHeaders,
+        mode: voice ? "voice" : "chat",
         toolCtx: {
           state,
           env,
@@ -671,6 +698,7 @@ export function createApp(options = {}) {
             tickLockUntil: state.settings?.tickLockUntil ?? null,
             research,
             hostedSeen: Boolean(nextTickAt || lastAutonomy),
+            hostedWorker: state.settings?.lastHostedTick ?? null,
             note: nextTickAt || lastAutonomy
               ? "Hosted or Work now ticks have written autonomy state."
               : "No hosted tick has written nextTickAt yet. Set GitHub Actions CRON_SECRET and run Jarvis autonomy tick once.",
@@ -699,7 +727,7 @@ export function createApp(options = {}) {
         }
         const day = dayKey(new Date(nowFn()));
         const working = await store.read(day);
-        await converse(working, text);
+        await converse(working, text, { voice: path === "/api/voice/turn" });
         const result = await store.update(day, current => {
           for (const key of [
             "messages", "tasks", "leads", "drafts", "logs", "usage", "settings", "vault",
@@ -766,6 +794,148 @@ export function createApp(options = {}) {
         });
         return json({ memory: saved.memory });
       }
+      if (request.method === "POST" && path === "/api/voice/realtime") {
+        const cred = gatewayCredential(env, request.headers);
+        const day = dayKey(new Date(nowFn()));
+        const before = await store.read(day);
+        const priorUsage = before.usage?.day === day ? before.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+        const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
+        if (!neuralSpeechAllowed(env, cred, link)) {
+          return json({ error: link.reason || "Live voice needs the AI Gateway under the daily ceiling.", fallback: "browser" }, 503);
+        }
+        const body = await readJson(request);
+        const clientContext = body.context && typeof body.context === "object" ? body.context : {};
+        const stored = (before.messages || []).filter(item => item?.content && (item.role === "user" || item.role === "assistant")).slice(-4);
+        const context = String(clientContext.userText || clientContext.assistantText || "").trim()
+          ? clientContext
+          : {
+            userText: stored.filter(item => item.role === "user").map(item => item.content).join(" "),
+            assistantText: stored.filter(item => item.role === "assistant").map(item => item.content).join(" "),
+          };
+        let reservation = null;
+        await store.update(day, current => {
+          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+          const staleBefore = nowFn() - 180_000;
+          for (const item of current.voiceSessions || []) {
+            if (!item.settled && Date.parse(item.at) <= staleBefore) {
+              item.settled = true;
+              item.actualCents = item.reservedCents;
+              item.stale = true;
+            }
+          }
+          const open = (current.voiceSessions || []).find(item => !item.settled);
+          if (open) {
+            reservation = { error: "A live voice session is already open." };
+            return;
+          }
+          const allowance = sessionAllowance(Number(usage.spendCents) || 0, link.ceiling?.cents);
+          if (!allowance.ok) {
+            reservation = { error: allowance.reason };
+            return;
+          }
+          if (usage.requests >= link.cap.cap) {
+            reservation = { error: "Daily model cap is used, so live voice is paused." };
+            return;
+          }
+          usage.requests += 1;
+          usage.spendCents = (Number(usage.spendCents) || 0) + allowance.reserveCents;
+          current.usage = usage;
+          const row = {
+            id: randomUUID(),
+            at: new Date(nowFn()).toISOString(),
+            reservedCents: allowance.reserveCents,
+            maxMs: allowance.maxMs,
+            settled: false,
+            model: REALTIME_MODEL,
+          };
+          current.voiceSessions = [...(current.voiceSessions || []).slice(-12), row];
+          reservation = row;
+        });
+        if (!reservation?.id) return json({ error: reservation?.error || "Live voice is paused.", fallback: "browser" }, 429);
+        const release = async (error) => {
+          await store.update(day, current => {
+            const row = (current.voiceSessions || []).find(item => item.id === reservation.id);
+            if (!row || row.settled) return;
+            if (current.usage?.requests > 0) current.usage.requests -= 1;
+            if (current.usage) current.usage.spendCents = Math.max(0, (Number(current.usage.spendCents) || 0) - row.reservedCents);
+            row.settled = true;
+            row.error = String(error).slice(0, 180);
+          });
+        };
+        try {
+          const minted = await mintRealtimeClientSecret({
+            credential: cred,
+            fetchImpl,
+            expiresIn: Math.min(600, Math.ceil(reservation.maxMs / 1000) + 30),
+          });
+          const notes = memoriesForPrompt(before.memory, "", 6).map(item => String(item.text).replace(/\s+/g, " ").trim().slice(0, 180));
+          const instructions = realtimeInstructions({ notes, userText: context.userText, assistantText: context.assistantText });
+          return json({
+            id: reservation.id,
+            token: minted.token,
+            expiresAt: minted.expiresAt,
+            url: realtimeSocketUrl(minted.model),
+            protocols: realtimeProtocols(minted.token),
+            sessionConfig: semanticSessionConfig(instructions),
+            maxMs: reservation.maxMs,
+            renew: true,
+            model: minted.model,
+            reservedCents: reservation.reservedCents,
+          });
+        } catch (error) {
+          await release(error.message || error);
+          return json({ error: "Live voice did not open. Device speech still works.", fallback: "browser" }, error.status === 401 ? 503 : 502);
+        }
+      }
+      if (request.method === "POST" && path === "/api/voice/realtime/settle") {
+        const body = await readJson(request);
+        const day = dayKey(new Date(nowFn()));
+        const id = String(body.id ?? "");
+        const measured = usageFromRealtimeEvent(body.usage ? { usage: body.usage } : body) || {};
+        let result = null;
+        await store.update(day, current => {
+          const row = (current.voiceSessions || []).find(item => item.id === id);
+          if (!row) {
+            result = { missing: true };
+            return;
+          }
+          if (row.settled) {
+            result = { settled: true, duplicate: true, cents: row.actualCents ?? 0 };
+            return;
+          }
+          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, spendCents: 0 };
+          const spentWithout = Math.max(0, (Number(usage.spendCents) || 0) - row.reservedCents);
+          const ceiling = spendCeiling(env);
+          const limit = ceiling.ok ? ceiling.cents : 0;
+          let actual = estimateRealtimeCents({ ...measured, durationMs: Number(body.durationMs) || 0 });
+          if (spentWithout + actual > limit) actual = Math.max(0, limit - spentWithout);
+          usage.spendCents = spentWithout + actual;
+          recordSpendAlerts(usage, limit, new Date(nowFn()));
+          current.usage = usage;
+          row.settled = true;
+          row.actualCents = actual;
+          row.durationMs = Math.max(0, Number(body.durationMs) || 0);
+          const userText = String(body.userText ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+          const assistantText = String(body.assistantText ?? "").replace(/\s+/g, " ").trim().slice(0, 4000);
+          current.messages ??= [];
+          if (userText) current.messages.push({ id: randomUUID(), role: "user", content: userText, at: new Date(nowFn()).toISOString(), source: "realtime" });
+          if (assistantText) {
+            current.messages.push({
+              id: randomUUID(),
+              role: "assistant",
+              content: assistantText,
+              at: new Date(nowFn()).toISOString(),
+              source: "realtime",
+              provider: "gateway",
+              model: row.model,
+            });
+          }
+          if (current.messages.length > 80) current.messages.splice(0, current.messages.length - 80);
+          result = { settled: true, cents: actual, refundedCents: row.reservedCents - actual, spendCents: usage.spendCents, alerts: usage.spendAlerts || [] };
+        });
+        if (result?.missing) return json({ error: "That voice session is not open." }, 404);
+        return json(result);
+      }
       if (request.method === "POST" && path === "/api/speech") {
         const cred = gatewayCredential(env, request.headers);
         const day = dayKey(new Date(nowFn()));
@@ -774,7 +944,7 @@ export function createApp(options = {}) {
         const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
         if (!neuralSpeechAllowed(env, cred, link)) {
           const capped = link.cap?.authorized === true && priorUsage.requests >= link.cap.cap;
-          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the $5 cap. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
+          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the daily ceiling. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
         }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
@@ -805,13 +975,13 @@ export function createApp(options = {}) {
         try {
           response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
             method: "POST",
-            headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
+            headers: gatewayHeaders(cred),
             body: JSON.stringify({
               model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
               voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
               input: transcript,
               speed,
-              instructions: "A composed, confident British male AI operations assistant. Warm low baritone, refined English accent, measured pace, crisp articulation. Natural conversational delivery. Do not imitate a specific actor or character.",
+              instructions: "You are Jarvis, Christian's chief of staff. British male baritone, refined accent, unhurried pace, and expression that follows the sentence. Dry when he is joking. Do not rush, do not sound like a call centre, and do not imitate a named actor.",
               response_format: "mp3",
             }),
             signal: AbortSignal.timeout(20000),
@@ -1336,7 +1506,7 @@ export function createApp(options = {}) {
     };
   }
 
-  async function runDayTick({ force = false } = {}) {
+  async function runDayTick({ force = false, trigger = "" } = {}) {
     const now = new Date(nowFn());
     const today = dayKey(now);
     let gate = { action: "run" };
@@ -1358,6 +1528,9 @@ export function createApp(options = {}) {
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
       state.settings.tickStartedAt = now.toISOString();
+      if (trigger === "cron-secret" || trigger === "github-oidc") {
+        state.settings.lastHostedTick = { at: now.toISOString(), via: trigger };
+      }
       if (force) state.settings.lastForcedTickAt = now.toISOString();
     });
     if (gate.action === "skip") {
@@ -1465,7 +1638,7 @@ async function serveStatic(path) {
         "Content-Type": type,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
+        "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' wss://ai-gateway.vercel.sh; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; form-action 'self'",
       },
     });
   } catch {

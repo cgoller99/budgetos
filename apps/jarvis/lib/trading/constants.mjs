@@ -28,7 +28,7 @@ export const STRATEGY_IDS = [
 ];
 
 export const ISOLATION_NOTE =
-  "Trading Intelligence is paper-only and isolated from Buxme customer data, banking, and business funds. Real-money trading is disabled. Paper ticks use public market data only and do not spend the $5 AI ceiling.";
+  "Trading Intelligence is paper-only and isolated from Buxme customer data, banking, and business funds. Real-money trading is disabled. Paper ticks use public market data only and do not spend the $10 AI ceiling.";
 
 /** Separate simulated books. Each starts at $1,000. Neither can borrow or touch business funds. */
 export const BOOK_CASH = 1000;
