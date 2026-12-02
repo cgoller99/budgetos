@@ -29,6 +29,8 @@ test("tool definitions cover the operational agent surface", () => {
     "get_system_health",
     "list_records",
     "propose_task",
+    "recall_memory",
+    "remember_fact",
     "research_customers",
     "review_inbox",
     "review_task",
@@ -36,6 +38,20 @@ test("tool definitions cover the operational agent surface", () => {
     "save_draft",
     "suggest_workload",
   ].sort());
+});
+
+test("memory tools store and recall durable owner instructions", async () => {
+  const state = baseState();
+  const saved = JSON.parse(await executeTool("remember_fact", JSON.stringify({
+    text: "Generating website agency revenue is the highest business priority.",
+    kind: "priority",
+  }), { state, env: {}, now: new Date() }));
+  assert.equal(saved.ok, true);
+  assert.equal(saved.saved, true);
+  assert.equal(state.memory.length, 1);
+  const recalled = JSON.parse(await executeTool("recall_memory", JSON.stringify({ query: "agency revenue" }), { state, env: {}, now: new Date() }));
+  assert.equal(recalled.count, 1);
+  assert.match(recalled.rows[0].text, /agency revenue/i);
 });
 
 test("read tools return live desk and integration facts without secrets", async () => {

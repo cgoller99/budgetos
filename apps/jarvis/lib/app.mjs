@@ -631,7 +631,14 @@ export function createApp(options = {}) {
         const response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
           method: "POST",
           headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts", voice: "onyx", input: transcript, response_format: "mp3" }),
+          body: JSON.stringify({
+            model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
+            // Authorized OpenAI TTS voice with a refined British delivery (not an actor clone).
+            voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
+            input: transcript,
+            instructions: "A composed, confident British male AI operations assistant. Warm low baritone, refined English accent, measured pace, crisp articulation. Natural conversational delivery. Do not imitate a specific actor or character.",
+            response_format: "mp3",
+          }),
           signal: AbortSignal.timeout(20000),
         });
         if (!response.ok) return json({ error: "Neural voice did not answer. Device speech will be used.", fallback: "browser" }, 502);
