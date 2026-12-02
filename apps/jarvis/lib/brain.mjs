@@ -1,5 +1,5 @@
 import { gatewayHeaders } from "./gatewayAuth.mjs";
-import { classifyJarvisTask, estimateSpendCents, formatSpendDollars, modelSupportsTemperature, recordSpendAlerts, routeJarvisTurn, spendCap, spendCeiling, SPEND_CALL_HOLD_CENTS } from "./routing.mjs";
+import { budgetStop, classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, openUsage, overSpendTarget, recordSpend, recordSpendAlerts, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
 
 const SYSTEM = [
@@ -63,10 +63,6 @@ export function redact(value) {
     .slice(0, 300);
 }
 
-function dayKey(now) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(now);
-}
-
 function headerToken(headers) {
   if (!headers) return "";
   if (typeof headers.get === "function") return String(headers.get("x-vercel-oidc-token") ?? "").trim();
@@ -94,24 +90,24 @@ export function connectionFor(env, usage, now = new Date(), headers) {
   const credential = gatewayCredential(env, headers);
   const cap = authorizeCap(env, credential);
   const ceiling = spendCeiling(env);
-  const day = dayKey(now);
-  const requests = usage?.day === day ? Number(usage.requests) || 0 : 0;
-  const spent = usage?.day === day ? Number(usage.spendCents) || 0 : 0;
+  const view = openUsage(usage, now);
+  const requests = Number(view.requests) || 0;
+  const spent = Number(view.spendCents) || 0;
+  const monthSpent = Number(view.monthSpendCents) || 0;
+  const base = { cap, requests, ceiling, spent, monthSpent, auth: credential.source };
   if (!credential.token) {
-    return { connected: false, reason: "Model calls are off. On Vercel, AI Gateway can use project OIDC without AI_GATEWAY_API_KEY. A key is only needed outside Vercel.", cap, requests, ceiling, spent, auth: credential.source };
+    return { connected: false, reason: "Model calls are off. On Vercel, AI Gateway can use project OIDC without AI_GATEWAY_API_KEY. A key is only needed outside Vercel.", ...base };
   }
-  if (!cap.authorized) return { connected: false, reason: cap.reason, cap, requests, ceiling, spent, auth: credential.source };
-  if (!ceiling.ok) return { connected: false, reason: ceiling.reason, cap, requests, ceiling, spent, auth: credential.source };
-  if (requests >= cap.cap) return { connected: false, reason: `The daily model cap of ${cap.cap} is already used.`, cap, requests, ceiling, spent, auth: credential.source };
-  if (spent + SPEND_CALL_HOLD_CENTS > ceiling.cents) return { connected: false, reason: `The ${formatSpendDollars(ceiling.cents)} daily spending ceiling is reached. Model calls are paused until tomorrow.`, cap, requests, ceiling, spent, auth: credential.source };
-  return { connected: true, reason: "", cap, requests, ceiling, spent, auth: credential.source };
+  if (!cap.authorized) return { connected: false, reason: cap.reason, ...base };
+  const stop = budgetStop(spent, monthSpent, ceiling);
+  if (stop.blocked) return { connected: false, reason: stop.reason, ...base };
+  if (requests >= cap.cap) return { connected: false, reason: `The daily model cap of ${cap.cap} is already used.`, ...base };
+  return { connected: true, reason: "", ...base };
 }
 
 function contextFrom(text, state, env, now, headers) {
-  const day = dayKey(now);
-  const usage = state.usage?.day === day
-    ? state.usage
-    : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+  const usage = openUsage(state.usage, now);
+  state.usage = usage;
   const connection = connectionFor(env, usage, now, headers);
   return {
     modelNote: connection.connected
@@ -120,10 +116,16 @@ function contextFrom(text, state, env, now, headers) {
     connection,
     taskCount: state.tasks?.length ?? 0,
     tasks: (state.tasks ?? []).slice(-6).map(task => `${task.status}: ${task.title}`).join("; ") || "none",
-    day,
+    day: usage.day,
     kind: classifyJarvisTask(text),
     usage,
   };
+}
+
+function ledgerSource(mode, kind) {
+  if (kind === "research") return "research";
+  if (mode === "task") return "background";
+  return "model";
 }
 
 async function callGateway({ model, messages, token, authSource = "api-key", fetchImpl, signal, tools, temperature, maxTokens }) {
@@ -199,9 +201,12 @@ export async function think({
     text,
     mode,
     env,
+    now,
     kind: mode === "task" ? kind : undefined,
     spentCents: Number(context.usage.spendCents) || 0,
+    monthSpentCents: Number(context.usage.monthSpendCents) || 0,
     ceilingCents: context.connection.ceiling?.ok ? context.connection.ceiling.cents : 0,
+    monthCeilingCents: context.connection.ceiling?.ok ? context.connection.ceiling.monthlyCents : 0,
   });
   context.kind = routed.kind;
   if (kind && ["coding", "business", "research", "routine"].includes(kind) && mode === "task") context.kind = kind;
@@ -227,9 +232,31 @@ export async function think({
         : context.connection.reason,
     };
   }
-  const history = (state.messages ?? []).slice(-style.history)
+  const cacheKey = `${context.kind}:${String(text).slice(0, 400)}`;
+  const cached = usage.taskCache;
+  const cacheAge = cached ? now.getTime() - Date.parse(cached.at) : Number.POSITIVE_INFINITY;
+  if (mode === "task" && cached?.key === cacheKey && cached.reply && cacheAge >= 0 && cacheAge < 15 * 60 * 1000) {
+    return {
+      ...base,
+      provider: "gateway",
+      source: "cache",
+      model: cached.model || "",
+      reply: cached.reply,
+      connected: true,
+      error: null,
+    };
+  }
+  const economy = overSpendTarget({
+    spentCents: usage.spendCents,
+    monthSpentCents: usage.monthSpendCents,
+    now,
+  });
+  const historyCount = economy ? Math.min(style.history, 8) : style.history;
+  const clip = economy ? 600 : 1200;
+  const maxTokens = economy && mode === "chat" ? Math.min(style.maxTokens, 700) : style.maxTokens;
+  const history = (state.messages ?? []).slice(-historyCount)
     .filter(message => (message.role === "user" || message.role === "assistant") && message.content)
-    .map(message => ({ role: message.role, content: String(message.content).slice(0, 1200) }));
+    .map(message => ({ role: message.role, content: String(message.content).slice(0, clip) }));
   if (history.at(-1)?.role === "user" && history.at(-1).content === text) history.pop();
   const messages = [
     {
@@ -245,7 +272,8 @@ export async function think({
 
   for (const model of routed.models) {
     if (usage.requests >= context.connection.cap.cap) break;
-    if ((Number(usage.spendCents) || 0) + SPEND_CALL_HOLD_CENTS > context.connection.ceiling.cents) break;
+    const beforeRound = budgetStop(usage.spendCents, usage.monthSpendCents, context.connection.ceiling);
+    if (beforeRound.blocked) break;
     base.attempted.push(model);
     const roundMessages = messages.map(item => ({ ...item }));
     const seenCalls = new Set();
@@ -257,8 +285,9 @@ export async function think({
         modelFailed = true;
         break;
       }
-      if ((Number(usage.spendCents) || 0) + SPEND_CALL_HOLD_CENTS > context.connection.ceiling.cents) {
-        lastError = `The ${formatSpendDollars(context.connection.ceiling.cents)} daily spending ceiling is reached. Model calls are paused until tomorrow.`;
+      const roundStop = budgetStop(usage.spendCents, usage.monthSpendCents, context.connection.ceiling);
+      if (roundStop.blocked) {
+        lastError = roundStop.reason;
         modelFailed = true;
         break;
       }
@@ -275,12 +304,12 @@ export async function think({
           signal: AbortSignal.timeout(25000),
           tools: tools && round < style.rounds ? tools : undefined,
           temperature: modelSupportsTemperature(model) ? style.temperature : undefined,
-          maxTokens: style.maxTokens,
+          maxTokens,
         });
         usage.promptTokens += result.tokens.prompt;
         usage.completionTokens += result.tokens.completion;
-        usage.spendCents = (Number(usage.spendCents) || 0) + estimateSpendCents(result.tokens);
-        recordSpendAlerts(usage, context.connection.ceiling.cents, now);
+        recordSpend(usage, estimateSpendCents(result.tokens, model), ledgerSource(mode, context.kind));
+        recordSpendAlerts(usage, context.connection.ceiling.monthlyCents, now);
 
         if (result.toolCalls.length && tools && toolCtx) {
           roundMessages.push({
@@ -319,6 +348,7 @@ export async function think({
           modelFailed = true;
           break;
         }
+        if (mode === "task") usage.taskCache = { key: cacheKey, reply: result.reply, model, at: now.toISOString() };
         return {
           ...base,
           provider: "gateway",

@@ -138,13 +138,12 @@ export function connectionGuide(env = {}, vault = {}) {
     actionsSecrets: "https://github.com/cgoller99/budgetos/settings/secrets/actions",
     workflow: "https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml",
     steps: [
-      "On Vercel Environment Variables, confirm AI Gateway / OIDC is linked for Production so chat, neural British speech (fable), and the model router come online. Do not buy a new plan. The AI ceiling is $10, with alerts at $5, $8, and $9.",
+      "On Vercel Environment Variables, confirm AI Gateway / OIDC is linked for Production so chat, neural British speech (fable), and the model router come online. Do not buy a new plan. The approved AI ceilings are $3 per day and $30 per month. Monthly alerts are $15, $25, and $28. Leave JARVIS_DAILY_SPEND_CENTS and JARVIS_MONTHLY_SPEND_CENTS unset. A higher value is ignored.",
       "Optional: set JARVIS_DAILY_REQUEST_CAP (defaults to 40 when a credential exists). Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is on when the gateway is connected; set 0 only to force device voice).",
-      "Reveal Production CRON_SECRET on the Vercel budgetos Environment Variables page.",
-      "Create GitHub Actions repository secret CRON_SECRET with the same value. Do not paste it into chat.",
+      "Optional: reveal Production CRON_SECRET and copy it to the GitHub Actions secret of the same name. The 12:02 PM ET schedule succeeded without it, using this repository's OIDC token. Do not paste the secret into chat.",
       "Optional: Actions secret JARVIS_TICK_URL = https://buxme.co/api/cron/jarvis-priorities",
-      "Open Jarvis autonomy tick → Run workflow → Branch main → Run workflow.",
-      "Confirm the run log shows status=200. Schedule stays at minutes 5, 20, 35, 50.",
+      "Open Jarvis autonomy tick only if a scheduled run has not already succeeded. The 2 Dec 2026 12:02 PM ET run logged status=200 via=github-oidc.",
+      "Leave the cron line unchanged unless later scheduled runs stop. A manual edit is not required for the schedule that already fired.",
     ],
   };
   return { ready, steps, missing, links: LINKS, activation };

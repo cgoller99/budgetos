@@ -18,7 +18,7 @@ export function selectJarvisModel(kind: JarvisTaskKind, env: Record<string, stri
     coding: "anthropic/claude-opus-5.5",
     research: "anthropic/claude-opus-5.5",
     business: "openai/gpt-6.2-sol",
-    routine: "openai/gpt-6.2-sol",
+    routine: "openai/gpt-6-luna",
   };
   const configured = env[keys[kind]]?.trim();
   const fallback = env.JARVIS_CHAT_MODEL?.trim() || defaults[kind];

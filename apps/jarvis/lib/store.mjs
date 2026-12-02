@@ -1,4 +1,5 @@
 import { mkdir, open, readFile, rename, unlink, writeFile, stat } from "node:fs/promises";
+import { openUsage } from "./routing.mjs";
 import { dirname, join } from "node:path";
 
 export const BUSINESSES = {
@@ -32,7 +33,7 @@ export function normalizeState(parsed, day) {
   parsed.runs ??= [];
   parsed.calls ??= [];
   parsed.quotes ??= [];
-  parsed.usage ??= emptyState(day).usage;
+  parsed.usage = openUsage(parsed.usage ?? emptyState(day).usage, new Date());
   return parsed;
 }
 
@@ -50,7 +51,7 @@ export function emptyState(day) {
     calls: [],
     quotes: [],
     settings: { gates: defaultGates() },
-    usage: { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {} },
+    usage: { day, month: String(day).slice(0, 7), requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, bySource: {}, spendCents: 0, monthSpendCents: 0, spendAlerts: [] },
   };
 }
 

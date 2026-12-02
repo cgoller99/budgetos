@@ -35,7 +35,7 @@ import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, pro
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
-import { modelChain, recordSpendAlerts, routeJarvisTurn, spendCeiling } from "./routing.mjs";
+import { estimateSpeechCents, modelChain, openUsage, recordSpend, recordSpendAlerts, releaseSpend, routeJarvisTurn, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
 import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
 import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
@@ -62,9 +62,10 @@ function modelRoutes(env) {
     try { routes[kind] = modelChain(kind, env); }
     catch { routes[kind] = []; }
   }
-  try { routes.conversation = routeJarvisTurn({ text: "How are you", mode: "chat", env, ceilingCents: 1000 }).models; }
+  const ceiling = spendCeiling(env);
+  try { routes.conversation = routeJarvisTurn({ text: "How are you", mode: "chat", env, ceilingCents: ceiling.cents, monthCeilingCents: ceiling.monthlyCents }).models; }
   catch { routes.conversation = []; }
-  try { routes.reasoning = routeJarvisTurn({ text: "Decide the architecture", mode: "chat", env, spentCents: 0, ceilingCents: 1000 }).models; }
+  try { routes.reasoning = routeJarvisTurn({ text: "Decide the architecture", mode: "chat", env, spentCents: 0, ceilingCents: ceiling.cents, monthCeilingCents: ceiling.monthlyCents }).models; }
   catch { routes.reasoning = []; }
   try { routes.background = routeJarvisTurn({ text: "Draft the weekly note", mode: "task", env, kind: "routine" }).models; }
   catch { routes.background = []; }
@@ -139,7 +140,7 @@ function services(env, headers, storeMode = "file") {
       neural: neuralSpeechAllowed(env, cred, link),
       realtime: neuralSpeechAllowed(env, cred, link),
       note: neuralSpeechAllowed(env, cred, link)
-        ? "Neural British voice (fable) speaks typed replies. Live conversation uses semantic turn detection, renews its own session, and stops at the daily AI ceiling."
+        ? "Neural British voice (fable) speaks typed replies. Live conversation uses semantic turn detection, renews its own session, and stops at the daily and monthly AI ceilings."
         : "Neural voice needs AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY). Device British speech is the fallback. Set JARVIS_ENABLE_NEURAL_SPEECH=0 only to force browser speech.",
     },
     repository: {
@@ -168,13 +169,17 @@ function services(env, headers, storeMode = "file") {
     inbox: { ...inboxConnection(env), ...pickupDelay(new Date()), requiredEnv: ["RESEND_API_KEY", "JARVIS_AGENCY_INBOX"] },
     spendCeiling: (() => {
       const ceiling = spendCeiling(env);
-      const dollars = ceiling.cents % 100 === 0 ? String(ceiling.cents / 100) : (ceiling.cents / 100).toFixed(2);
+      const dollars = (cents) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2));
       const alerts = (ceiling.alerts || []).map(cents => `$${cents / 100}`).join(", ");
+      const note = `AI spend stops at $${dollars(ceiling.cents)} per day and $${dollars(ceiling.monthlyCents)} per month. Target $${dollars(ceiling.targetCents)} per day.${alerts ? ` Monthly alerts at ${alerts}.` : ""}${ceiling.reason ? ` ${ceiling.reason}` : ""}`;
       return {
         cents: ceiling.cents,
+        monthlyCents: ceiling.monthlyCents,
+        targetCents: ceiling.targetCents,
         ok: ceiling.ok,
+        ignored: ceiling.ignored === true,
         alerts: ceiling.alerts || [],
-        note: ceiling.ok ? `Model spend stops at $${dollars} per day.${alerts ? ` Alerts at ${alerts}.` : ""}` : ceiling.reason,
+        note,
       };
     })(),
     persistence: storeMode === "supabase"
@@ -688,7 +693,7 @@ export function createApp(options = {}) {
             waiting: state.drafts.filter(draft => draft.status === "needs-christian").length,
           },
           connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers),
-          usage: state.usage,
+          usage: openUsage(state.usage, new Date(nowFn())),
           gates: state.settings.gates,
           lastError: state.usage?.errors?.at(-1) ?? null,
           persistence: store.mode,
@@ -742,7 +747,7 @@ export function createApp(options = {}) {
         const day = dayKey(new Date(nowFn()));
         const current = await store.read(day);
         const cred = gatewayCredential(env, request.headers);
-        const usage = current.usage?.day === day ? current.usage : { day, requests: 0, spendCents: 0 };
+        const usage = openUsage(current.usage, new Date(nowFn()));
         const link = connectionFor(env, usage, new Date(nowFn()), request.headers);
         return json({
           neural: neuralSpeechAllowed(env, cred, link),
@@ -798,10 +803,10 @@ export function createApp(options = {}) {
         const cred = gatewayCredential(env, request.headers);
         const day = dayKey(new Date(nowFn()));
         const before = await store.read(day);
-        const priorUsage = before.usage?.day === day ? before.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+        const priorUsage = openUsage(before.usage, new Date(nowFn()));
         const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
         if (!neuralSpeechAllowed(env, cred, link)) {
-          return json({ error: link.reason || "Live voice needs the AI Gateway under the daily ceiling.", fallback: "browser" }, 503);
+          return json({ error: link.reason || "Live voice needs the AI Gateway under the daily and monthly ceilings.", fallback: "browser" }, 503);
         }
         const body = await readJson(request);
         const clientContext = body.context && typeof body.context === "object" ? body.context : {};
@@ -814,7 +819,8 @@ export function createApp(options = {}) {
           };
         let reservation = null;
         await store.update(day, current => {
-          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+          const usage = openUsage(current.usage, new Date(nowFn()));
+          current.usage = usage;
           const staleBefore = nowFn() - 180_000;
           for (const item of current.voiceSessions || []) {
             if (!item.settled && Date.parse(item.at) <= staleBefore) {
@@ -828,7 +834,7 @@ export function createApp(options = {}) {
             reservation = { error: "A live voice session is already open." };
             return;
           }
-          const allowance = sessionAllowance(Number(usage.spendCents) || 0, link.ceiling?.cents);
+          const allowance = sessionAllowance(Number(usage.spendCents) || 0, link.ceiling?.cents, Number(usage.monthSpendCents) || 0, link.ceiling?.monthlyCents);
           if (!allowance.ok) {
             reservation = { error: allowance.reason };
             return;
@@ -838,8 +844,7 @@ export function createApp(options = {}) {
             return;
           }
           usage.requests += 1;
-          usage.spendCents = (Number(usage.spendCents) || 0) + allowance.reserveCents;
-          current.usage = usage;
+          recordSpend(usage, allowance.reserveCents, "voice");
           const row = {
             id: randomUUID(),
             at: new Date(nowFn()).toISOString(),
@@ -857,7 +862,7 @@ export function createApp(options = {}) {
             const row = (current.voiceSessions || []).find(item => item.id === reservation.id);
             if (!row || row.settled) return;
             if (current.usage?.requests > 0) current.usage.requests -= 1;
-            if (current.usage) current.usage.spendCents = Math.max(0, (Number(current.usage.spendCents) || 0) - row.reservedCents);
+            if (current.usage) releaseSpend(current.usage, row.reservedCents, "voice");
             row.settled = true;
             row.error = String(error).slice(0, 180);
           });
@@ -903,15 +908,16 @@ export function createApp(options = {}) {
             result = { settled: true, duplicate: true, cents: row.actualCents ?? 0 };
             return;
           }
-          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, spendCents: 0 };
-          const spentWithout = Math.max(0, (Number(usage.spendCents) || 0) - row.reservedCents);
-          const ceiling = spendCeiling(env);
-          const limit = ceiling.ok ? ceiling.cents : 0;
-          let actual = estimateRealtimeCents({ ...measured, durationMs: Number(body.durationMs) || 0 });
-          if (spentWithout + actual > limit) actual = Math.max(0, limit - spentWithout);
-          usage.spendCents = spentWithout + actual;
-          recordSpendAlerts(usage, limit, new Date(nowFn()));
+          const usage = openUsage(current.usage, new Date(nowFn()));
           current.usage = usage;
+          releaseSpend(usage, row.reservedCents, "voice");
+          const ceiling = spendCeiling(env);
+          let actual = estimateRealtimeCents({ ...measured, durationMs: Number(body.durationMs) || 0 });
+          const dailyRoom = Math.max(0, ceiling.cents - (Number(usage.spendCents) || 0));
+          const monthRoom = Math.max(0, ceiling.monthlyCents - (Number(usage.monthSpendCents) || 0));
+          actual = Math.min(actual, dailyRoom, monthRoom);
+          recordSpend(usage, actual, "voice");
+          recordSpendAlerts(usage, ceiling.monthlyCents, new Date(nowFn()));
           row.settled = true;
           row.actualCents = actual;
           row.durationMs = Math.max(0, Number(body.durationMs) || 0);
@@ -931,7 +937,7 @@ export function createApp(options = {}) {
             });
           }
           if (current.messages.length > 80) current.messages.splice(0, current.messages.length - 80);
-          result = { settled: true, cents: actual, refundedCents: row.reservedCents - actual, spendCents: usage.spendCents, alerts: usage.spendAlerts || [] };
+          result = { settled: true, cents: actual, refundedCents: row.reservedCents - actual, spendCents: usage.spendCents, monthSpendCents: usage.monthSpendCents, alerts: usage.spendAlerts || [] };
         });
         if (result?.missing) return json({ error: "That voice session is not open." }, 404);
         return json(result);
@@ -940,11 +946,11 @@ export function createApp(options = {}) {
         const cred = gatewayCredential(env, request.headers);
         const day = dayKey(new Date(nowFn()));
         const before = await store.read(day);
-        const priorUsage = before.usage?.day === day ? before.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+        const priorUsage = openUsage(before.usage, new Date(nowFn()));
         const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
         if (!neuralSpeechAllowed(env, cred, link)) {
           const capped = link.cap?.authorized === true && priorUsage.requests >= link.cap.cap;
-          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the daily ceiling. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
+          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the daily and monthly ceilings. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
         }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
@@ -952,16 +958,25 @@ export function createApp(options = {}) {
         const speed = Math.max(0.75, Math.min(1.25, Number(body.speed) || 1));
         let reserved = false;
         await store.update(day, current => {
-          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
-          if (usage.requests >= link.cap.cap) return;
-          usage.requests += 1;
+          const usage = openUsage(current.usage, new Date(nowFn()));
           current.usage = usage;
+          const quote = estimateSpeechCents(transcript.length);
+          const dailyRoom = (link.ceiling?.cents || 0) - (Number(usage.spendCents) || 0);
+          const monthRoom = (link.ceiling?.monthlyCents || 0) - (Number(usage.monthSpendCents) || 0);
+          if (usage.requests >= link.cap.cap || quote > dailyRoom || quote > monthRoom) return;
+          usage.requests += 1;
+          recordSpend(usage, quote, "voice");
+          usage.speechHoldCents = quote;
           reserved = true;
         });
         if (!reserved) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
         const release = async (error) => {
           await store.update(day, current => {
             if (current.usage?.requests > 0) current.usage.requests -= 1;
+            if (current.usage?.speechHoldCents) {
+              releaseSpend(current.usage, current.usage.speechHoldCents, "voice");
+              current.usage.speechHoldCents = 0;
+            }
             current.voiceDiagnostics = {
               at: new Date(nowFn()).toISOString(),
               ok: false,
@@ -997,6 +1012,10 @@ export function createApp(options = {}) {
           return json({ error: "Neural voice did not return audio. Device speech will be used.", fallback: "browser" }, 502);
         }
         await store.update(day, current => {
+          if (current.usage) {
+            current.usage.speechHoldCents = 0;
+            recordSpendAlerts(current.usage, spendCeiling(env).monthlyCents, new Date(nowFn()));
+          }
           current.voiceDiagnostics = {
             at: new Date(nowFn()).toISOString(),
             ok: true,
