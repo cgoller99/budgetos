@@ -69,6 +69,15 @@ function speechEngine(env, headers) {
   return neuralSpeechAllowed(env, cred, link) ? "neural" : "browser";
 }
 
+function memoryNote(value) {
+  const text = String(value ?? "").replace(/\s+/g, " ").trim();
+  if (!text || text.length > 500) return { error: "Memory must be 1 to 500 characters." };
+  if (/(sk-|api[_ -]?key|secret|password|bearer |private key|service_role)/i.test(text)) {
+    return { error: "That note looks like a credential. Jarvis will not store it." };
+  }
+  return { text };
+}
+
 function json(body, status = 200, extra = {}) {
   return new Response(JSON.stringify(body), {
     status,
@@ -683,38 +692,140 @@ export function createApp(options = {}) {
         });
         return json(spoken(result.messages));
       }
+      if (request.method === "GET" && path === "/api/voice/diagnostics") {
+        const day = dayKey(new Date(nowFn()));
+        const current = await store.read(day);
+        const cred = gatewayCredential(env, request.headers);
+        const usage = current.usage?.day === day ? current.usage : { day, requests: 0, spendCents: 0 };
+        const link = connectionFor(env, usage, new Date(nowFn()), request.headers);
+        return json({
+          neural: neuralSpeechAllowed(env, cred, link),
+          auth: cred.source || "none",
+          connected: link.connected === true,
+          reason: link.connected ? "" : link.reason,
+          requests: usage.requests || 0,
+          cap: link.cap?.cap ?? null,
+          last: current.voiceDiagnostics || null,
+          note: "This report does not generate audio and does not spend the daily cap.",
+        });
+      }
+      if (request.method === "GET" && path === "/api/memory") {
+        const current = await store.read(dayKey(new Date(nowFn())));
+        return json({ memory: Array.isArray(current.memory) ? current.memory : [] });
+      }
+      if (request.method === "POST" && path === "/api/memory") {
+        const body = await readJson(request);
+        const note = memoryNote(body.text);
+        if (note.error) return json({ error: note.error }, 400);
+        const saved = await store.update(dayKey(new Date(nowFn())), current => {
+          current.memory ??= [];
+          current.memory.push({
+            id: randomUUID(),
+            at: new Date(nowFn()).toISOString(),
+            text: note.text,
+            kind: ["preference", "priority", "decision", "business", "instruction"].includes(body.kind) ? body.kind : "instruction",
+          });
+          if (current.memory.length > 80) current.memory.splice(0, current.memory.length - 80);
+        });
+        return json({ memory: saved.memory }, 201);
+      }
+      const memoryItem = path.match(/^\/api\/memory\/([0-9a-f-]{36})$/);
+      if (memoryItem && request.method === "POST") {
+        const body = await readJson(request);
+        const note = memoryNote(body.text);
+        if (note.error) return json({ error: note.error }, 400);
+        const saved = await store.update(dayKey(new Date(nowFn())), current => {
+          const row = (current.memory || []).find(item => item.id === memoryItem[1]);
+          if (!row) throw Object.assign(new Error("That memory is not stored."), { status: 404 });
+          row.text = note.text;
+          row.editedAt = new Date(nowFn()).toISOString();
+        });
+        return json({ memory: saved.memory });
+      }
+      if (memoryItem && request.method === "DELETE") {
+        const saved = await store.update(dayKey(new Date(nowFn())), current => {
+          current.memory = (current.memory || []).filter(item => item.id !== memoryItem[1]);
+        });
+        return json({ memory: saved.memory });
+      }
       if (request.method === "POST" && path === "/api/speech") {
         const cred = gatewayCredential(env, request.headers);
-        const link = connectionFor(env, {}, new Date(nowFn()), request.headers);
-        const enabled = neuralSpeechAllowed(env, cred, link);
-        if (!enabled) {
-          return json({ error: "Neural voice unavailable. Connect AI Gateway (OIDC on Vercel or AI_GATEWAY_API_KEY) under the $5 cap. Device speech still works.", fallback: "browser" }, 503);
+        const day = dayKey(new Date(nowFn()));
+        const before = await store.read(day);
+        const priorUsage = before.usage?.day === day ? before.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+        const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
+        if (!neuralSpeechAllowed(env, cred, link)) {
+          const capped = link.cap?.authorized === true && priorUsage.requests >= link.cap.cap;
+          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the $5 cap. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
         }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
         if (!transcript || transcript.length > 2400) return json({ error: "Speech text must be 1 to 2400 characters.", fallback: "browser" }, 400);
-        const state = await store.read(dayKey(new Date(nowFn())));
-        const usage = state.usage?.day === dayKey(new Date(nowFn())) ? state.usage : { day: dayKey(new Date(nowFn())), requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {} };
-        if (usage.requests >= link.cap.cap) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
-        const response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({
-            model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
-            // Authorized OpenAI TTS voice with a refined British delivery (not an actor clone).
-            voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
-            input: transcript,
-            instructions: "A composed, confident British male AI operations assistant. Warm low baritone, refined English accent, measured pace, crisp articulation. Natural conversational delivery. Do not imitate a specific actor or character.",
-            response_format: "mp3",
-          }),
-          signal: AbortSignal.timeout(20000),
-        });
-        if (!response.ok) return json({ error: "Neural voice did not answer. Device speech will be used.", fallback: "browser" }, 502);
-        await store.update(dayKey(new Date(nowFn())), current => {
+        const speed = Math.max(0.75, Math.min(1.25, Number(body.speed) || 1));
+        let reserved = false;
+        await store.update(day, current => {
+          const usage = current.usage?.day === day ? current.usage : { day, requests: 0, promptTokens: 0, completionTokens: 0, errors: [], byModel: {}, spendCents: 0 };
+          if (usage.requests >= link.cap.cap) return;
+          usage.requests += 1;
           current.usage = usage;
-          current.usage.requests += 1;
+          reserved = true;
         });
-        return new Response(await response.arrayBuffer(), { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+        if (!reserved) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
+        const release = async (error) => {
+          await store.update(day, current => {
+            if (current.usage?.requests > 0) current.usage.requests -= 1;
+            current.voiceDiagnostics = {
+              at: new Date(nowFn()).toISOString(),
+              ok: false,
+              engine: "neural",
+              bytes: 0,
+              error: String(error).slice(0, 180),
+            };
+          });
+        };
+        let response;
+        try {
+          response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${cred.token}`, "Content-Type": "application/json" },
+            body: JSON.stringify({
+              model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
+              voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
+              input: transcript,
+              speed,
+              instructions: "A composed, confident British male AI operations assistant. Warm low baritone, refined English accent, measured pace, crisp articulation. Natural conversational delivery. Do not imitate a specific actor or character.",
+              response_format: "mp3",
+            }),
+            signal: AbortSignal.timeout(20000),
+          });
+        } catch (error) {
+          await release(error.message || error);
+          return json({ error: "Neural voice did not answer. Device speech will be used.", fallback: "browser" }, 502);
+        }
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        const type = response.headers.get("content-type") || "";
+        if (!response.ok || !type.includes("audio") || bytes.length < 64) {
+          await release(`Provider returned ${response.status} ${type || "no content type"}.`);
+          return json({ error: "Neural voice did not return audio. Device speech will be used.", fallback: "browser" }, 502);
+        }
+        await store.update(day, current => {
+          current.voiceDiagnostics = {
+            at: new Date(nowFn()).toISOString(),
+            ok: true,
+            engine: "neural",
+            voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
+            bytes: bytes.length,
+            error: "",
+          };
+        });
+        return new Response(bytes, {
+          headers: {
+            "Content-Type": "audio/mpeg",
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+            "X-Jarvis-Audio-Bytes": String(bytes.length),
+          },
+        });
       }
       if (request.method === "GET" && path === "/api/tasks") {
         const state = await store.read(dayKey(new Date(nowFn())));

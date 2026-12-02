@@ -9,6 +9,8 @@ const STATES = {
   executing: { spin: 1.45, pulse: 1.05, glow: 1.02, rings: 8, particles: 84, spokes: 18 },
   waiting: { spin: 0.26, pulse: 0.58, glow: 0.68, rings: 5, particles: 36, spokes: 10 },
   offline: { spin: 0.08, pulse: 0.18, glow: 0.3, rings: 3, particles: 16, spokes: 6 },
+  warning: { spin: 0.55, pulse: 1.15, glow: 0.72, rings: 5, particles: 40, spokes: 10, rgb: "228, 194, 122" },
+  error: { spin: 0.22, pulse: 1.35, glow: 0.55, rings: 4, particles: 28, spokes: 8, rgb: "255, 140, 140" },
 };
 
 export function createHologram(canvas) {
@@ -69,7 +71,8 @@ export function createHologram(canvas) {
 
     // deep atmospheric wash
     const wash = ctx.createRadialGradient(cx, cy, radius * 0.08, cx, cy, size * 0.7);
-    wash.addColorStop(0, `rgba(140, 220, 255, ${0.22 * cfg.glow})`);
+    const rgb = cfg.rgb || "140, 220, 255";
+    wash.addColorStop(0, `rgba(${rgb}, ${0.22 * cfg.glow})`);
     wash.addColorStop(0.35, `rgba(40, 140, 210, ${0.14 * cfg.glow})`);
     wash.addColorStop(0.7, `rgba(20, 70, 120, ${0.06 * cfg.glow})`);
     wash.addColorStop(1, "rgba(3, 10, 18, 0)");

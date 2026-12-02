@@ -1,26 +1,32 @@
 # JARVIS status
 
-Production (`https://buxme.co/jarvis`) currently runs through the load-fix + tool-agent line (#195–#197).
+Production (`https://buxme.co/jarvis`) includes #197 through #200. As of 8:34 PM ET on Dec 1, 2026, `https://buxme.co/jarvis/hologram.mjs` returns JavaScript. JARVIS is not complete.
 
-## Open PRs
+## Merged
 
-- **#198** Trading Intelligence (paper-only) — owner approved prepare-for-merge; CI/Vercel green; security/isolation confirmed.
-- **#199** Command-center redesign — includes Trading Intelligence nav (branch already contains #198). Prefer merging #198 then #199, or #199 alone if it supersedes.
+- **#197** tool agent and load path
+- **#198** paper-only crypto Trading Intelligence
+- **#199** command center, hologram, British voice default, memory tools
+- **#200** public hologram module so the command center can boot
 
-## Command-center + trading (this line)
+## Open and in progress
 
-- Desktop OS shell + enlarged canvas hologram + mobile Command dock
-- Trading Intelligence sidebar section (paper-only APIs; full desk `/jarvis/trading`)
-- British **fable** neural TTS default-on when AI Gateway is connected (`JARVIS_ENABLE_NEURAL_SPEECH=0` forces device voice)
-- Work Now / `run_work_tick` force a business pass (metrics, research, worker, demos, paper tick)
-- 15s polling; memory + trading status tools; metrics/router/agents from live data or Unavailable
+- **#201** separate $1,000 US stock and ETF paper book (Nasdaq public data, session rules, dividends, splits, benchmarks). Not merged. Do not start a second copy of that work.
+- Voice playback fix, Memory tab, and Testing diagnostics are the next branch. Neural audio still requires the production AI Gateway. This environment has no gateway credential, so production speech was not played here.
 
-## Owner blockers (personal authorization only)
+## What is actually true
 
-1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm AI Gateway / OIDC on Production (chat + neural voice). Optional `JARVIS_DAILY_REQUEST_CAP`. Keep $5 ceiling. Do not buy a plan.
-2. [GitHub Actions secrets](https://github.com/cgoller99/budgetos/settings/secrets/actions) — set `CRON_SECRET` to the Production Vercel value, then [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) once.
-3. Guided setup inside Jarvis Settings: postal, inbox/Composio, Shopify + supplier cost, Twilio ×4.
-4. Prove acceptance chat + tool commands on production after #199 deploy (signed-in owner session).
-5. No real-money trading / leverage / paid market data without a new explicit request.
+- Work Now runs a business pass when the owner is signed in. Drafts are not sent mail.
+- Memory survives a new process when the store directory or Supabase `jarvis_state` is the same. A local disk store does not survive a production restart.
+- The 15-minute GitHub Actions worker has not recorded a successful hosted run. It returns 403 until `CRON_SECRET` is copied into Actions.
+- Outreach, Buxme publishing, DriveNest publishing, and phone calls stay blocked until the owner completes Guided setup.
+- Trading remains paper-only. Real money is forced off.
 
-Buy nothing.
+## Owner steps
+
+1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm AI Gateway / OIDC for Production. Leave `JARVIS_ENABLE_NEURAL_SPEECH` unset. Do not raise the $5 ceiling.
+2. [GitHub Actions secrets](https://github.com/cgoller99/budgetos/settings/secrets/actions) — set `CRON_SECRET` to the Production value, then [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) once. A log line `status=200` is the proof.
+3. Guided setup inside Jarvis Settings: postal address, inbox or Composio, Shopify token plus supplier cost, Twilio SID, token, from-number, and verified phone.
+4. Sign in on production and use Preview voice. The diagnostics panel must show playback Finished, or the exact error.
+
+Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.
