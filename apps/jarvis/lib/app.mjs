@@ -794,6 +794,7 @@ export function createApp(options = {}) {
             research,
             hostedSeen: Boolean(state.settings?.lastHostedTick || lastAutonomy),
             hostedWorker: state.settings?.lastHostedTick ?? null,
+            hostedResult: state.settings?.lastHostedResult ?? null,
             schedule: "Planned, not a recorded run: Vercel calls the hosted tick about every 15 minutes. GitHub Actions at minutes 5, 20, 35, and 50 is only a backup.",
             note: state.settings?.lastHostedTick
               ? "A hosted tick is recorded. Later clock times are the plan, not extra completed runs."
@@ -1734,6 +1735,21 @@ export function createApp(options = {}) {
     } catch (error) {
       trading = { ...(trading || {}), error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false, durable: false };
     }
+    const finishedAt = new Date(nowFn()).toISOString();
+    await store.update(today, state => {
+      state.settings ??= {};
+      state.settings.lastHostedResult = {
+        at: finishedAt,
+        via: trigger || (force ? "forced" : "dashboard"),
+        finished: true,
+        durationMs: Math.max(0, Date.parse(finishedAt) - now.getTime()),
+        researchExamined: research?.examined ?? null,
+        workerCompleted: worker?.completed?.length || 0,
+        workerFailed: worker?.failed?.length || 0,
+        tradingError: trading?.error ? String(trading.error).slice(0, 200) : null,
+        sent: false,
+      };
+    });
     const saved = await store.read(today);
     return {
       skipped: false,

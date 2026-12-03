@@ -186,6 +186,10 @@ test("status exposes autonomy health and an independent tick completes tasks", a
   const after = await (await app.handle(new Request("http://127.0.0.1/api/status"), access)).json();
   assert.equal(after.autonomy.hostedSeen, true);
   assert.equal(after.autonomy.hostedWorker, null);
+  assert.equal(after.autonomy.hostedResult.finished, true);
+  assert.equal(after.autonomy.hostedResult.sent, false);
+  assert.equal(after.autonomy.hostedResult.via, "dashboard");
+  assert.equal(Number.isFinite(after.autonomy.hostedResult.durationMs), true);
   assert.match(after.autonomy.nextTickLabel, /not itself a completed run/);
   assert.match(after.autonomy.schedule, /Planned, not a recorded run/);
   assert.ok(after.autonomy.nextTickAt);
