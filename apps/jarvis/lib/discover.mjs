@@ -50,11 +50,12 @@ export function chooseWork(state) {
   const examined = research?.day === etDay(new Date()) ? Number(research.examined) || 0 : 0;
   const drive = state.settings?.sources?.drivenest?.reason || "DriveNest stays held until a supplier cost is on file.";
   const growth = state.settings?.sources?.buxme?.reason || "Buxme stays held until the subscription source answers.";
+  const verdict = research?.successful === true ? "" : " The last saved pass is not a successful research result.";
   if (examined >= DAILY_RESEARCH_TARGET) {
-    return { business: "website-agency", reason: `Listing search is paused after ${examined} public listings. The next work is an unsent offer for a saved prospect. ${drive} ${growth} Nothing will be sent.` };
+    return { business: "website-agency", reason: `Listing search is paused after ${examined} public listings. The next work is an unsent offer for a saved prospect.${verdict} ${drive} ${growth} Nothing will be sent.` };
   }
   const route = nextResearch(state);
-  return { business: "website-agency", reason: `Next lookup is ${route.places[0]}, then ${route.next}. Research covers the United States, starting in Georgia, and is not limited to one city. ${drive} ${growth} No prospect was invented.` };
+  return { business: "website-agency", reason: `Next lookup is ${route.places[0]}, then ${route.next}. Research covers the United States, starting in Georgia, and is not limited to one city.${verdict} ${drive} ${growth} No prospect was invented.` };
 }
 export function pageEvidence(html) {
   const text = String(html ?? "").slice(0, 500000);
