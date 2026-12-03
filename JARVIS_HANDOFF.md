@@ -29,7 +29,8 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
-- Active branch: `cursor/jarvis-vexora-row-f8a2`, from `origin/main` at `445f366` (merge of #229).
+- Active branch: `cursor/jarvis-vexora-note-f8a2`, from `origin/main` at `65d9211` (merge of #230).
+- #230 merged at 2:52 PM ET. Its production deploy is not confirmed yet.
 - Production: #229 `445f366` deployed to budgetos at 2:47 PM ET. At 2:49 PM ET `https://buxme.co/jarvis` returned 200 and an unsigned worker call returned 401. The hosted time-budget change is server-side, so it is not in the public script. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
 - Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
 - #225 `f5aed01` lets a cron or OIDC tick ignore `nextTickAt`, skips a finished 15-minute slot, reruns an unfinished slot, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count.
@@ -37,7 +38,8 @@ Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `
 - #227 `b28883c` shows the stored open-order count as Open orders. Device speech is Finished only when the browser reports the end. A timeout is Unconfirmed and does not start the microphone. That copy is on production. Neural playback is still unproven until a signed-in Preview voice shows Finished.
 - #228 `cf56a5c` tells the next-action line that a saved research pass is not successful unless usable evidence was stored. The subscription count is labeled Subscriptions. That deploy is live.
 - #229 keeps the 15-minute route from running the long listing search and the day tick's listing search in the same invocation. The hosted paper check uses an 8 second breadth budget so the finish can be stored inside the 60 second function limit. The frozen books and the 80 percent coverage rule are unchanged.
-- This branch stores Vexora evidence separately. Customer acquisition says Usable evidence only when that Vexora flag is true. A DriveNest sourcing result no longer lights that row.
+- #230 stores Vexora evidence separately. Customer acquisition says Usable evidence only when that Vexora flag is true. A DriveNest sourcing result no longer lights that row.
+- This branch stops that row from repeating the combined research note. The detail says a checked Vexora prospect is recorded, or that none is, and that nothing was contacted.
 - Paper books stay frozen. No fill is recorded for an incomplete session. The Dec 3 bar is complete only after 4:00 PM ET.
 - Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. A new `lastHostedTick` after 2 Dec is not yet observed. Mail, calls, Shopify publish, and video publish stay off. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished. Supplier availability, shipping, and a Buxme source URL are not invented.
 
