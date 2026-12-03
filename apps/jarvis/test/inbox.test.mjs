@@ -198,7 +198,7 @@ test("the cron routes accept a bearer GET and do not send", async () => {
   assert.match(inbox, /export async function GET/);
   assert.match(inbox, /Bearer \$\{secret\}/);
   assert.match(inbox, /collectInbox/);
-  assert.match(priorities, /collectInbox/);
+  assert.match(priorities, /collectInbox\("hosted"\)/);
   assert.match(priorities, /authorizeJarvisCron/);
   assert.doesNotMatch(inbox, /api\.resend\.com\/emails"/);
 });

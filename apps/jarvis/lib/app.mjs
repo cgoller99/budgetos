@@ -31,7 +31,7 @@ import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProvider
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
 import { applyDiscovery, chooseWork, clearRetry, dueRetries, prepareUnsentOffers, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
 import { nextResearch } from "./places.mjs";
-import { hostedDecision } from "./hostedTick.mjs";
+import { HOSTED_BREADTH_BUDGET_MS, hostedDecision } from "./hostedTick.mjs";
 import { assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
@@ -1550,14 +1550,14 @@ export function createApp(options = {}) {
     }
     const prior = current.settings?.sources?.research;
     const priorExamined = prior?.day === today ? Number(prior.examined) || 0 : 0;
-    const routeDue = priorExamined < DAILY_RESEARCH_TARGET;
+    const routeDue = trigger !== "hosted" && priorExamined < DAILY_RESEARCH_TARGET;
     const plan = nextResearch(current, routeDue ? 6 : 1);
     const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
     const retries = dueRetries(current, now, 2);
     const routeDeadline = Date.now() + 25000;
-    const retryFound = retries.length ? await searchRoute({ areas: retries, now, fetchImpl, deadline: Date.now() + 10000, prefer }) : null;
+    const retryFound = trigger !== "hosted" && retries.length ? await searchRoute({ areas: retries, now, fetchImpl, deadline: Date.now() + 10000, prefer }) : null;
     let found = null;
-    if (routeDue && Date.now() < routeDeadline) found = await searchRoute({ areas: plan.places, now, fetchImpl, deadline: routeDeadline, prefer });
+    if (trigger !== "hosted" && routeDue && Date.now() < routeDeadline) found = await searchRoute({ areas: plan.places, now, fetchImpl, deadline: routeDeadline, prefer });
     const [shop, growth, redis, phone, mail] = await Promise.all([
       readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl),
     ]);
@@ -1764,7 +1764,7 @@ export function createApp(options = {}) {
           current.breadthForward = preferBreadth(current.breadthForward, chosen);
         });
       }
-      trading = await runPaperTick({ store: tradingStore, fetchImpl, now });
+      trading = await runPaperTick({ store: tradingStore, fetchImpl, now, breadthBudgetMs: gate.hosted ? HOSTED_BREADTH_BUDGET_MS : undefined });
       const after = await tradingStore.read();
       const slim = durableBreadth(after.breadthForward);
       if (slim && JSON.stringify(slim).length < 400_000) {
