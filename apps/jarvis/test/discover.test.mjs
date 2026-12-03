@@ -110,12 +110,14 @@ test("a saved city stores only evidenced businesses and an unpriced offer", asyn
   assert.equal(saved.leads.some(lead => lead.name === "Blank Map Dental" || lead.name === "Reynolds and Sons Automotive"), false);
   assert.equal(saved.reports.at(-1).pipeline.revenueCents, 0);
   assert.equal(saved.reports.at(-1).pipeline.discovered, 1);
-  assert.equal(saved.drafts.length, 1);
-  assert.match(saved.drafts[0].title, /Gap Dental/);
+  const offers = saved.drafts.filter(draft => draft.kind === "offer");
+  assert.equal(offers.length, 1);
+  assert.match(offers[0].title, /Gap Dental/);
+  assert.equal(saved.drafts.every(draft => draft.status === "draft" && draft.externalAction === "not_performed"), true);
   assert.doesNotMatch(saved.drafts.map(draft => draft.title).join(" "), /Decatur/);
-  assert.match(saved.drafts[0].body, /not been contacted/);
-  assert.match(saved.drafts[0].body, /not revenue/);
-  assert.doesNotMatch(saved.drafts[0].body, /\$\s?\d/);
+  assert.match(offers[0].body, /not been contacted/);
+  assert.match(offers[0].body, /not revenue/);
+  assert.doesNotMatch(offers[0].body, /\$\s?\d/);
   assert.match(saved.logs.map(entry => entry.message).join(" "), /exclusion list/);
   assert.match(saved.reports.at(-1).blocked.join(" "), /No campaign was ranked/);
   assert.match(saved.reports.at(-1).blocked.join(" "), /No DriveNest product was recommended/);
@@ -226,7 +228,8 @@ test("saved prospects become separate unsent offers and listing search pauses at
   const state = {
     leads: [
       { id: "a", business: "website-agency", source: "openstreetmap", name: "Gap Dental", stage: "discovered", industry: "dental", evidence: "No website matched Gap Dental.", sourceUrl: "https://www.openstreetmap.org/node/1", contacted: false },
-      { id: "b", business: "website-agency", source: "openstreetmap", name: "Second Dental", stage: "discovered", industry: "dental", evidence: "The page says it is unfinished or for sale.", sourceUrl: "https://www.openstreetmap.org/node/2", contacted: false },
+      { id: "b", business: "website-agency", source: "openstreetmap", name: "Second Dental", stage: "discovered", industry: "dental", evidence: "The page says it is unfinished or for sale. The page matches the name and address.", sourceUrl: "https://www.openstreetmap.org/node/2", contacted: false },
+      { id: "thin", business: "website-agency", source: "openstreetmap", name: "Scanned Only", stage: "discovered", industry: "dental", evidence: "A public listing was scanned.", sourceUrl: "https://example.com/listing", contacted: false },
       { id: "c", business: "website-agency", source: "openstreetmap", name: "Atlanta Auto Diesel", stage: "discovered", industry: "automotive", evidence: "No website matched.", sourceUrl: "https://www.openstreetmap.org/node/3", contacted: false },
       { id: "d", business: "website-agency", source: "openstreetmap", name: "Has A Site", stage: "checked", industry: "dental", evidence: "The page matches the name and address.", contacted: false },
     ],
@@ -236,6 +239,7 @@ test("saved prospects become separate unsent offers and listing search pauses at
   };
   const names = prepareUnsentOffers(state, new Date("2026-12-02T21:00:00Z"), 3);
   assert.deepEqual(names, ["Gap Dental", "Second Dental"]);
+  assert.equal(state.drafts.some(draft => draft.leadId === "thin"), false);
   assert.equal(state.drafts.length, 2);
   assert.equal(state.drafts.every(draft => draft.status === "draft" && draft.externalAction === "not_performed" && /Nothing was sent/.test(draft.body)), true);
   assert.equal(prepareUnsentOffers(state, new Date("2026-12-02T21:00:00Z"), 3).length, 0);

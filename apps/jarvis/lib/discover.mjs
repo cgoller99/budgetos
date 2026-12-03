@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { nextResearch } from "./places.mjs";
 import { EXCLUSIONS, etDay } from "./operator.mjs";
-import { DAILY_RESEARCH_TARGET } from "./sources.mjs";
+import { DAILY_RESEARCH_TARGET, usableProspect } from "./sources.mjs";
 const UA = "Jarvis/1.0 (https://buxme.co)";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
 const PLACE_KINDS = new Set(["city", "town", "village", "suburb", "municipality", "borough", "hamlet"]);
@@ -329,6 +329,7 @@ export function prepareUnsentOffers(state, now = new Date(), limit = 3) {
     if (names.length >= limit) break;
     if (lead.business !== "website-agency" || lead.source !== "openstreetmap") continue;
     if (lead.stage !== "discovered" || lead.contacted === true) continue;
+    if (!usableProspect(lead)) continue;
     if (EXCLUSIONS.some(rule => rule.test.test(lead.name || ""))) continue;
     if (state.drafts.some(draft => draft.leadId === lead.id && draft.kind === "offer")) continue;
     state.drafts.push({

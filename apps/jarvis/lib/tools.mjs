@@ -129,7 +129,7 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "research_customers",
-      description: "Run a bounded OpenStreetMap business research slice for a US city/area and record prospects. Does not contact anyone.",
+      description: "Run a bounded OpenStreetMap business research slice for a US city/area and record prospects. A scanned count is not a successful result. Does not contact anyone.",
       parameters: {
         type: "object",
         properties: {
@@ -144,7 +144,7 @@ export const TOOL_DEFINITIONS = [
     type: "function",
     function: {
       name: "run_work_tick",
-      description: "Run one autonomy Work-now tick: bounded research plus worker for approved tasks. Does not send outreach or spend money unless already authorized gates allow.",
+      description: "Run one autonomy Work-now tick: bounded research plus worker for approved tasks. Research is successful only with usable evidence. Does not send outreach or spend money unless already authorized gates allow.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },
