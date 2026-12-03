@@ -65,6 +65,8 @@ test("an approval outranks an unpriced offer", () => {
   const waiting = chooseWork({ drafts: [{ status: "needs-christian", title: "Reply to Northline Dental", business: "website-agency" }, { kind: "offer", status: "draft", title: "Offer for Example Dental" }] });
   assert.match(waiting.reason, /Reply to Northline Dental/);
   assert.match(chooseWork({}).reason, /No prospect was invented/);
+  assert.match(chooseWork({}).reason, /not a successful research result/);
+  assert.doesNotMatch(chooseWork({ settings: { sources: { research: { successful: true } } } }).reason, /not a successful research result/);
   assert.match(chooseWork({}).reason, /not limited to one city/);
   assert.match(chooseWork({}).reason, /Georgia/);
 });

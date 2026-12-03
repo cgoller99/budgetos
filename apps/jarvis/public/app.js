@@ -1043,7 +1043,7 @@ function renderHome() {
   return el("section", { class: "command-grid" }, [
     el("aside", { class: "metrics panel" }, [
       el("p", { class: "kicker" }, ["Performance"]),
-      metricCard("Buxme", liveMetric("buxmeUsers")),
+      metricCard("Subscriptions", liveMetric("buxmeUsers")),
       metricCard("MRR", liveMetric("mrr")),
       metricCard("Prospects", liveMetric("prospects")),
       metricCard("Replies", liveMetric("replies")),
