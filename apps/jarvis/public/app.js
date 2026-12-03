@@ -981,7 +981,7 @@ function agentRows() {
     else if (hit?.status === "blocked") status = "Blocked";
     else if (hit?.status === "failed") status = "Failed";
     else if (hit?.status === "completed") status = "Completed";
-    else if (name === "Customer acquisition" && research) status = research.successful ? "Usable evidence" : "No usable evidence";
+    else if (name === "Customer acquisition" && research) status = research.vexora === true ? "Usable evidence" : "No usable evidence";
     else if (name === "Marketing" && state.desk?.sources?.buxme) status = "No video posted";
     else if (name === "Product research" && state.desk?.sources?.drivenest) status = state.desk.sources.drivenest.successful ? "Sourcing evidence" : "Evidence missing";
     else if (name === "Task scheduling" && autonomy?.hostedWorker?.at) status = "Last run recorded";

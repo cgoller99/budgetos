@@ -260,6 +260,7 @@ export function rememberSources(state, snapshot, now = new Date()) {
       prospects: Number.isInteger(snapshot.research?.prospects) ? snapshot.research.prospects : 0,
       discovered: Number.isInteger(snapshot.research?.discovered) ? snapshot.research.discovered : 0,
       successful: snapshot.research?.successful === true,
+      vexora: snapshot.research?.vexora === true,
       note: clip(snapshot.research?.note),
     },
   };

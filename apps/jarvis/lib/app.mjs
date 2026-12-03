@@ -398,6 +398,7 @@ export function createApp(options = {}) {
             prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
             discovered,
             successful: evidence.successful,
+            vexora: evidence.vexora.ok === true,
             note: researchNote(examined, found?.areas || areas, nextPlace, evidence),
           },
           gmail: state.settings?.connections?.gmail,
@@ -1596,6 +1597,7 @@ export function createApp(options = {}) {
           prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
           discovered,
           successful: kept ? prior?.successful === true : evidence.successful,
+          vexora: kept ? prior?.vexora === true : evidence.vexora.ok === true,
           note: (() => {
             const base = kept && prior?.note
               ? prior.note
@@ -1732,6 +1734,7 @@ export function createApp(options = {}) {
             prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
             discovered,
             successful: evidence.successful,
+            vexora: evidence.vexora.ok === true,
             note: researchNote(examined, found?.areas || areas, nextPlace, evidence),
           },
           gmail: state.settings?.connections?.gmail,

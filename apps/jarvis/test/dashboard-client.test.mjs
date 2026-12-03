@@ -43,7 +43,7 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /Loading your command session/);
   assert.match(script, /supplierCost/);
   assert.match(script, /shippingCost/);
-  assert.match(script, /No usable evidence/);
+  assert.match(script, /research\.vexora === true \? "Usable evidence" : "No usable evidence"/);
   assert.match(script, /No video posted/);
   assert.match(script, /Evidence missing/);
   assert.match(script, /Open orders/);
