@@ -140,10 +140,9 @@ export function connectionGuide(env = {}, vault = {}) {
     steps: [
       "On Vercel Environment Variables, confirm AI Gateway / OIDC is linked for Production so chat, neural British speech (fable), and the model router come online. Do not buy a new plan. The approved AI ceilings are $3 per day and $30 per month. Monthly alerts are $15, $25, and $28. Leave JARVIS_DAILY_SPEND_CENTS and JARVIS_MONTHLY_SPEND_CENTS unset. A higher value is ignored.",
       "Optional: set JARVIS_DAILY_REQUEST_CAP (defaults to 40 when a credential exists). Leave JARVIS_ENABLE_NEURAL_SPEECH unset (neural is on when the gateway is connected; set 0 only to force device voice).",
-      "Optional: reveal Production CRON_SECRET and copy it to the GitHub Actions secret of the same name. The 12:02 PM ET schedule succeeded without it, using this repository's OIDC token. Do not paste the secret into chat.",
+      "On the same Vercel page, confirm Production CRON_SECRET exists. The hosted tick sends it as a bearer token. Do not reveal it and do not paste it into chat. Copying it to the GitHub Actions secret of the same name is optional. The public GitHub schedule is only a backup and has not been firing every 15 minutes.",
       "Optional: Actions secret JARVIS_TICK_URL = https://buxme.co/api/cron/jarvis-priorities",
-      "Open Jarvis autonomy tick only if a scheduled run has not already succeeded. The 2 Dec 2026 12:02 PM ET run logged status=200 via=github-oidc.",
-      "Leave the cron line unchanged unless later scheduled runs stop. A manual edit is not required for the schedule that already fired.",
+      "A manual Run workflow on Jarvis autonomy tick is optional. One successful GitHub run does not keep the assistant running.",
     ],
   };
   return { ready, steps, missing, links: LINKS, activation };

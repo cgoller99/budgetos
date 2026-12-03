@@ -66,6 +66,30 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   const costRaw = String(env.JARVIS_DRIVENEST_COST ?? "").trim();
   const cost = /^\d+(\.\d{1,2})?$/.test(costRaw) ? Number(costRaw) : null;
   const price = scanner?.price && /^\d+(\.\d{1,2})?$/.test(scanner.price) ? Number(scanner.price) : null;
+  let openOrders = [];
+  let ordersNote = "Open orders were not read. Nothing was purchased or fulfilled.";
+  try {
+    const ordersResponse = await fetchImpl(`https://${shop}/admin/api/2024-10/orders.json?status=open&limit=20`, {
+      headers: { "X-Shopify-Access-Token": token, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (ordersResponse?.ok && typeof ordersResponse.json === "function") {
+      const orderBody = await ordersResponse.json();
+      openOrders = (Array.isArray(orderBody?.orders) ? orderBody.orders : []).slice(0, 20).map(order => ({
+        name: clip(order?.name).slice(0, 20),
+        financial: clip(order?.financial_status).slice(0, 20),
+        fulfillment: clip(order?.fulfillment_status || "unfulfilled").slice(0, 20),
+      })).filter(order => order.name);
+      const waiting = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
+      ordersNote = openOrders.length
+        ? `${openOrders.length} open order${openOrders.length === 1 ? "" : "s"} on file, ${waiting} unfulfilled. Customer details were not stored. Nothing was purchased or fulfilled.`
+        : "Shopify returned no open orders. Nothing was purchased or fulfilled.";
+    } else {
+      ordersNote = `Open orders were not readable (${ordersResponse?.status || "no status"}). Nothing was purchased or fulfilled.`;
+    }
+  } catch {
+    ordersNote = "Open orders did not respond. Nothing was purchased or fulfilled.";
+  }
   let reason;
   if (scanner && price != null && cost != null) {
     const margin = Math.round((price - cost) * 100) / 100;
@@ -75,7 +99,17 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   } else {
     reason = `Shopify returned ${products.length} product${products.length === 1 ? "" : "s"}. The red V410 supplier cost ${cost != null ? `is recorded as ${costRaw}, but the listing was not found` : "is not recorded"}, so margin is unknown. Nothing was published.`;
   }
-  return { connected: true, shop, products, cost, price, reason };
+  const unfulfilled = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
+  return {
+    connected: true,
+    shop,
+    products,
+    cost,
+    price,
+    openOrders: openOrders.length,
+    unfulfilled,
+    reason: `${reason} ${ordersNote}`,
+  };
 }
 
 export async function readBuxme(env = {}, fetchImpl = fetch) {

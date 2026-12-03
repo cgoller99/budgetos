@@ -193,6 +193,7 @@ export async function think({
   headers,
   toolCtx = null,
   enableTools = true,
+  toolAllow = null,
   mode = "chat",
 }) {
   const style = MODES[mode] || MODES.chat;
@@ -266,7 +267,10 @@ export async function think({
     ...history,
     { role: "user", content: text },
   ];
-  const tools = enableTools && toolCtx ? TOOL_DEFINITIONS : null;
+  const allow = Array.isArray(toolAllow) ? new Set(toolAllow) : null;
+  const tools = enableTools && toolCtx
+    ? TOOL_DEFINITIONS.filter(tool => !allow || allow.has(tool.function.name))
+    : null;
   let lastError = "No model responded.";
   const toolsUsed = [];
 
@@ -322,18 +326,21 @@ export async function think({
             const name = toolName(call);
             const id = toolCallId(call, i);
             const signature = `${name}:${toolArgs(call)}`;
-            const output = seenCalls.has(signature)
-              ? JSON.stringify({ ok: false, error: "That tool was already called with these arguments. Use the earlier result." })
-              : await executeTool(name, toolArgs(call), {
-                ...toolCtx,
-                state,
-                env,
-                fetchImpl,
-                now,
-                headers,
-              });
+            const allowed = !allow || allow.has(name);
+            const output = !allowed
+              ? JSON.stringify({ ok: false, error: "That tool is not available for this task. Search or read a public page, then answer from what it returned." })
+              : seenCalls.has(signature)
+                ? JSON.stringify({ ok: false, error: "That tool was already called with these arguments. Use the earlier result." })
+                : await executeTool(name, toolArgs(call), {
+                  ...toolCtx,
+                  state,
+                  env,
+                  fetchImpl,
+                  now,
+                  headers,
+                });
             seenCalls.add(signature);
-            toolsUsed.push(name);
+            if (allowed) toolsUsed.push(name);
             roundMessages.push({
               role: "tool",
               tool_call_id: id,
