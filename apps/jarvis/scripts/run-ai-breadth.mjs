@@ -16,6 +16,8 @@ import {
 import { parseBreadthSpec } from "../lib/trading/breadthEngine.mjs";
 
 const VERSION = 1;
+const STUDY_KEY = "aiPaperBreadthRevision";
+const SPEND_SOURCE = "ai_paper_v5";
 const RUN_CAP_CENTS = 140;
 const GATEWAY = "https://ai-gateway.vercel.sh/v1/chat/completions";
 const MODELS = [
@@ -27,17 +29,18 @@ const MODELS = [
   "openai/gpt-6.2-astra",
 ];
 const PROMPT = [
-  "Design one cross-sectional paper-trading rule. You do not choose tickers and you do not submit a buy-and-hold of one name.",
-  "The engine ranks a broad universe at each rebalance and holds the top names. Markets are stocks, etf, or crypto.",
-  "The stock universe mixes large, mid, and small companies, sector and commodity ETFs, former index members, and names whose own pre-2024 history shows a deep decline. Many delisted names have no free history and are simply absent.",
-  "Allowed ranks, computed only from prices and volume already printed: momentum, breakout, volume, volatility, relative_strength, sector_rotation.",
-  "News, sentiment, and point-in-time earnings are not in the data. If your rule needs them, reply {\"unavailable\":\"news\"} and do not invent a substitute rule.",
-  "No leverage and no shorting. invested is 0.25, 0.5, 0.75, or 1. lookback is 5, 10, 20, 60, or 120. holdBars is 1, 5, 20, or 60. names is 3, 5, 10, or 20.",
-  "regime is any, risk_on, or risk_off. liquidity is any, liquid, or very_liquid. cap is any, large, mid, or small and applies only to stocks.",
-  "stopLoss is 0, 0.05, 0.1, or 0.15. minScore is 0, 0.02, 0.05, or 0.1.",
-  "Training ends before 2024. The later test is hidden. Do not design a rule that depends on one famous winner.",
-  "Reply with one JSON object and no markdown:",
-  "{\"market\":\"stocks\",\"rank\":\"relative_strength\",\"lookback\":20,\"holdBars\":20,\"names\":10,\"regime\":\"any\",\"liquidity\":\"liquid\",\"cap\":\"any\",\"stopLoss\":0.1,\"minScore\":0.02,\"invested\":1,\"note\":\"why this combination\"}",
+  "Revise your paper rule using only these training results. Training ends before 2024. The later test is hidden. Do not name a ticker.",
+  "The same engine ranks the universe and holds the top names. Stocks under $5 and bars under $1,000,000 of dollar volume are skipped. No leverage.",
+  "Your previous rule's training result, on $10,000:",
+  "luna relative_strength lookback 60 hold 20 names 20 invested 0.75: net +6926, max drawdown 36.7%, win rate 41%, profit factor 1.21, costs 1182, positive months 38 of 78, Sharpe 0.41.",
+  "mini relative_strength lookback 20 hold 20 names 10 invested 1: net +2292, max drawdown 41.5%, win rate 42%, profit factor 1.06, costs 1807, positive months 35 of 78, Sharpe 0.18.",
+  "sol relative_strength lookback 120 hold 20 names 20 invested 0.75: net +32474, max drawdown 36.7%, win rate 51%, profit factor 1.82, positive months 49 of 78, Sharpe 0.81.",
+  "astra momentum lookback 120 hold 20 names 20 invested 1: net +51328, max drawdown 41.7%, win rate 54%, profit factor 1.95, positive months 51 of 78, Sharpe 0.87.",
+  "sonnet momentum lookback 60 hold 20 names 20 risk_on invested 0.75: net +8349, max drawdown 30.1%, win rate 47%, profit factor 1.31, positive months 40 of 78, Sharpe 0.44.",
+  "opus momentum lookback 120 hold 20 names 20 large cap risk_on invested 1: net +19533, max drawdown 27.1%, win rate 52%, profit factor 1.82, positive months 42 of 78, Sharpe 0.76.",
+  "Shared weakness: every rule still had a large training drawdown, and none was positive in every month. High turnover spent more on costs than it gained for the weaker rules.",
+  "Reply with one revised JSON object and no markdown. If you need news or earnings, reply {\"unavailable\":\"news\"}.",
+  "{\"market\":\"stocks\",\"rank\":\"momentum\",\"lookback\":120,\"holdBars\":60,\"names\":10,\"regime\":\"any\",\"liquidity\":\"liquid\",\"cap\":\"any\",\"stopLoss\":0.1,\"minScore\":0,\"invested\":1,\"note\":\"what you changed\"}",
 ].join("\n");
 
 export function shouldRun(env = process.env) {
@@ -54,7 +57,7 @@ async function complete(credential, model, content) {
   const response = await fetch(GATEWAY, {
     method: "POST",
     headers: gatewayHeaders(credential),
-    body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: 500 }),
+    body: JSON.stringify({ model, messages: [{ role: "user", content }], max_tokens: 700 }),
     signal: AbortSignal.timeout(45000),
   });
   const text = await response.text();
@@ -99,7 +102,7 @@ export async function runBreadth(env = process.env) {
   const store = createSupabaseStore({ url, key });
   const day = new Date().toISOString().slice(0, 10);
   const existing = await store.read(day);
-  const prior = existing.settings?.aiPaperBreadth;
+  const prior = existing.settings?.aiPaperBreadthRevision;
   const fresh = prior?.version === VERSION && prior?.status === "running" && Date.now() - Date.parse(prior.startedAt) < 20 * 60 * 1000;
   if (prior?.version === VERSION && (prior.status === "complete" || fresh || (prior.attempts || 0) >= 2)) {
     console.log("ai breadth study skipped: already recorded");
@@ -108,11 +111,11 @@ export async function runBreadth(env = process.env) {
   const token = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let claimed = false;
   await store.update(day, state => {
-    const current = state.settings?.aiPaperBreadth;
+    const current = state.settings?.aiPaperBreadthRevision;
     const same = current?.version === VERSION;
     const running = same && current?.status === "running" && Date.now() - Date.parse(current.startedAt) < 20 * 60 * 1000;
     if (same && (current?.status === "complete" || running || (current?.attempts || 0) >= 2)) return;
-    state.settings.aiPaperBreadth = {
+    state.settings.aiPaperBreadthRevision = {
       status: "running",
       version: VERSION,
       token,
@@ -129,7 +132,7 @@ export async function runBreadth(env = process.env) {
     claimed = true;
   });
   const after = await store.read(day);
-  if (!claimed || after.settings?.aiPaperBreadth?.token !== token) return { ok: false, reason: "locked" };
+  if (!claimed || after.settings?.aiPaperBreadthRevision?.token !== token) return { ok: false, reason: "locked" };
   const study = {
     kind: "paper_ai_breadth",
     version: VERSION,
@@ -141,12 +144,12 @@ export async function runBreadth(env = process.env) {
     startingCash: 10000,
     startedAt: new Date().toISOString(),
     ceilings: { dailyCents: DAILY_SPEND_CEILING_CENTS, monthlyCents: MONTHLY_SPEND_CEILING_CENTS, runCents: RUN_CAP_CENTS },
-    calls: Array.isArray(after.settings?.aiPaperBreadth?.resume?.calls) ? after.settings.aiPaperBreadth.resume.calls : [],
-    specs: Array.isArray(after.settings?.aiPaperBreadth?.resume?.specs) ? after.settings.aiPaperBreadth.resume.specs : [],
-    misses: Array.isArray(after.settings?.aiPaperBreadth?.resume?.misses) ? after.settings.aiPaperBreadth.resume.misses : [],
-    spendCents: Number(after.settings?.aiPaperBreadth?.resume?.spendCents) || 0,
+    calls: Array.isArray(after.settings?.aiPaperBreadthRevision?.resume?.calls) ? after.settings.aiPaperBreadthRevision.resume.calls : [],
+    specs: Array.isArray(after.settings?.aiPaperBreadthRevision?.resume?.specs) ? after.settings.aiPaperBreadthRevision.resume.specs : [],
+    misses: Array.isArray(after.settings?.aiPaperBreadthRevision?.resume?.misses) ? after.settings.aiPaperBreadthRevision.resume.misses : [],
+    spendCents: Number(after.settings?.aiPaperBreadthRevision?.resume?.spendCents) || 0,
     errors: [],
-    preserved: ["settings.aiPaperStudy", "settings.aiPaperDesign"],
+    preserved: ["settings.aiPaperStudy", "settings.aiPaperDesign", "settings.aiPaperBreadth"],
     note: "Model specs only. The deterministic search and the untouched test are scored outside this build.",
   };
   const usage = openUsage(after.usage, new Date());
@@ -157,9 +160,9 @@ export async function runBreadth(env = process.env) {
     study.status = status;
     study.updatedAt = new Date().toISOString();
     await store.update(day, state => {
-      state.settings.aiPaperBreadth = study;
+      state.settings.aiPaperBreadthRevision = study;
       const live = openUsage(state.usage, new Date());
-      const source = "ai_paper_v4";
+      const source = SPEND_SOURCE;
       const already = Number(live.bySource?.[source]) || 0;
       const delta = study.spendCents - already;
       if (delta > 0) recordSpend(live, delta, source);

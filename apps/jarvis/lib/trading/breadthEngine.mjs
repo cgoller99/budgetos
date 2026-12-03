@@ -265,6 +265,7 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
   const markTimes = [];
   const tradeLog = [];
   const stop = Math.min(end, T);
+  const minDollar = minimumDollar(panel);
 
   function equityNow() {
     let invested = 0;
@@ -312,6 +313,8 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
       if (!(score > gate)) break;
       if (capCode && panel.cap[id] !== capCode) continue;
       if (!(panel.close[id][signal] > 0) || !(open[id][signal + 1] > 0)) continue;
+      if (panel.assetClass !== "crypto" && panel.close[id][signal] < 5) continue;
+      if (!(panel.dollar[id][signal] >= minDollar)) continue;
       const percentile = n > 1 ? liqRank[id * T + signal] / (n - 1) : 0;
       if (spec.liquidity === "liquid" && percentile > 0.5) continue;
       if (spec.liquidity === "very_liquid" && percentile > 0.2) continue;
@@ -405,6 +408,14 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
     tradeLog,
     spec: { ...spec },
   };
+}
+
+function minimumDollar(panel) {
+  const gaps = [];
+  for (let t = 1; t < Math.min(panel.T, 40); t += 1) gaps.push(panel.time[t] - panel.time[t - 1]);
+  gaps.sort((a, b) => a - b);
+  const typical = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 86400000;
+  return 1_000_000 * Math.min(1, Math.max(typical, 60_000) / 86400000);
 }
 
 function arrayHas(list, value) {
@@ -657,16 +668,27 @@ export function parseBreadthSpec(text) {
     if (source[i] === "{") depth += 1;
     else if (source[i] === "}") {
       depth -= 1;
-      if (depth === 0) {
-        try {
-      const raw = JSON.parse(source.slice(start, i + 1));
-      if (raw?.unavailable || raw?.requiresNews || raw?.requiresEarnings) return { unavailable: String(raw.unavailable || raw.requiresNews || raw.requiresEarnings) };
-      return snapBreadthSpec(raw);
-    } catch { return null; }
-      }
+      if (depth === 0) return accept(source.slice(start, i + 1));
     }
   }
-  return null;
+  return accept(salvage(source.slice(start)));
+}
+
+function accept(fragment) {
+  try {
+    const raw = JSON.parse(fragment);
+    if (raw?.unavailable || raw?.requiresNews || raw?.requiresEarnings) return { unavailable: String(raw.unavailable || raw.requiresNews || raw.requiresEarnings) };
+    return snapBreadthSpec(raw);
+  } catch {
+    return null;
+  }
+}
+
+function salvage(fragment) {
+  let text = String(fragment || "").trim().replace(/,\s*$/, "");
+  if (!text) return "";
+  if ((text.match(/"/g) || []).length % 2 === 1) text += '"';
+  return `${text}}`;
 }
 
 export function snapBreadthSpec(raw) {

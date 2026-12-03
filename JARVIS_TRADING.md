@@ -72,6 +72,43 @@ There are two untouched comparisons. One buys and holds the same mix with 100% o
 
 `apps/jarvis/scripts/run-ai-live.mjs` runs only on the production build of the `budgetos` Vercel project, where the gateway login exists. Other projects, preview builds, and local builds skip it. One build claims a lock in `jarvis_state`. It calls `openai/gpt-6-luna`, `openai/gpt-4o-mini`, and the stronger catalog models only while the next call still fits under a $2 run cap and the $3 and $30 ceilings. Choices for the 2025 test are made from bars through June 30, 2024. A separate choice for the three-year test is made only from bars before 2024. The test prices are not in the prompt. Replies, token counts, costs, and paper results are written to `settings.aiPaperStudy`. A failure exits 0 so the site build continues. No order is placed. Automatic credit reloading is not changed. The first production pass on December 2 connected all six models and spent $0.52, but the choice text was cut off before it could be scored. The next pass parses every complete choice and scores it. The first pass stays on the study record.
 
+## Broad universe, December 2, 2026
+
+Paper only. No leverage and no orders. The search was trained on prices before January 1, 2024 and scored once from that date through December 2, 2026. That span is two years and eleven months, not a completed third year. Starting cash is $10,000 on every book. Complete trades are in `apps/jarvis/lib/trading/simulation-breadth.json`.
+
+The universe that loaded is 1,535 equity series (502 large, 397 mid, 567 small, 27 broad and sector ETFs, 8 commodity ETFs, 21 names with a pre-2024 decline of at least 70%, and 13 other former index names) plus 135 crypto pairs, of which 54 existed before the test. Yahoo had no history for 245 removed tickers, so the stock list is still tilted toward companies that survived. News and point-in-time earnings were not available. A first pass with no minimum price turned sub-penny prints, especially FRCB and CPWR, into six-figure paper profits. Those fills are not tradeable. The numbers below require a stock price of at least $5 and $1,000,000 of daily dollar volume, scaled down for shorter bars. Those floors were added after the bad pass, not by hunting for the cutoff with the best test result. The bad pass is stored with the report as `rejectedNoPriceFloor`.
+
+417,596 simulations ran: 276,660 stock, 69,304 crypto, 69,304 ETF, 2,116 intraday, and 212 training revisions of the model rules. Twenty-four locked books were scored on the test. Significance uses that family. A raw p-value under 0.05 is not treated as a finding unless the Bonferroni and Benjamini-Hochberg values are also under 0.05. The approximate training-trial haircut is 5.09.
+
+SPY buy-and-hold made $5,629.24. An equal-weight hold of the stock panel made $4,698.05. Bitcoin made $3,937.99.
+
+The stock rule with the strongest adjusted result buys the five strongest 120-day large-cap momentum names and holds them about 60 trading days. It ended at $147,880.94, up $137,880.94. Maximum drawdown was 54.1%. Win rate 60.6%, profit factor 5.51, costs $734.77, Sharpe 1.71, Sortino 1.81. Twenty-three of 35 months were positive, and the worst month was about -22%. The raw p-value versus equal weight was 0.0018. Bonferroni was 0.043 and Benjamini-Hochberg was 0.040. Four trades, SNDK, LITE, BE, and MRNA, account for about $131,000 of the gain. SNDK did not exist in the training window; its series starts February 13, 2025. The first 30 days made $255.92, the first 90 days $4,558.66, and the first year $14,149.77. The latest 30 and 90 days lost $525.60 and $531.44. A 54% drawdown and twelve losing months is not a smooth monthly edge.
+
+The other stock horizons made $34,032.15 (20-day hold, drawdown 40.4%, p 0.074), $29,916.97 (5-day, drawdown 52.4%, p 0.129), and $14,486.47 (1-day, drawdown 39.3%, p 0.293). None stayed significant after the family correction.
+
+The six model rules, before any local rewrite, all finished ahead of SPY in dollars and none cleared the family correction:
+
+| Model | Ending | Net | Max drawdown | Win rate | Profit factor | Costs | Up months | Sharpe | Sortino | p vs equal weight |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Opus 5.5 | $35,247.23 | $25,247.23 | 33.1% | 51.4% | 2.71 | $273.39 | 21/35 | 1.13 | 1.14 | 0.077 |
+| Astra | $34,249.69 | $24,249.69 | 44.4% | 48.8% | 2.34 | $467.67 | 21/35 | 0.98 | 0.96 | 0.091 |
+| Sol | $29,393.76 | $19,393.76 | 40.2% | 47.7% | 2.22 | $434.11 | 23/35 | 0.94 | 0.92 | 0.114 |
+| Luna | $28,200.41 | $18,200.41 | 28.4% | 38.2% | 1.92 | $578.04 | 20/35 | 1.11 | 1.10 | 0.093 |
+| Sonnet 5.5 | $19,436.48 | $9,436.48 | 22.0% | 42.9% | 1.54 | $446.86 | 20/35 | 0.75 | 0.78 | 0.403 |
+| GPT-4o Mini | $16,062.97 | $6,062.97 | 37.7% | 40.4% | 1.23 | $788.92 | 16/35 | 0.51 | 0.47 | 0.666 |
+
+An equal-weight blend of those six original books ended at $27,450.02, up $17,450.02, with a 29.3% maximum drawdown. That blend was not in the 24-book significance family. Sonnet and Opus replies were cut off by the token limit; the rule fields were intact and the notes were not. The gateway spend for the six calls was $0.07. The day total is $1.48 and the month total is $1.48, inside the $3 and $30 ceilings.
+
+A one-pass neighborhood search on training data, not a second model call, then raised several books by moving them toward the same long momentum rule. The revised Opus book made $87,588.54 (Bonferroni 0.079). Those rewrites are labeled training-neighborhood in the result file. They are not independent model discoveries, and they concentrate in the same handful of names.
+
+Crypto did not beat bitcoin. The best crypto book made $2,143.67 against bitcoin's $3,937.99, with a 51.7% drawdown. The other three crypto books lost money. ETF momentum held for 60 days made $8,929.69 against SPY's $5,629.24, drawdown 21.7%, 25 of 35 months up, p 0.273. The other ETF books were closer to the ETF equal-weight gain of $4,546.64 and were not significant.
+
+Intraday samples are short and sit inside the same years already used for daily tests. Five-minute stock bars cover about 3,242 bars and lost $90.42. Fifteen-minute lost $76.28. Hourly lost $483.41 while the same basket's passive hold made $1,298.80. Crypto 5-minute, 15-minute, and 1-hour books all lost money. No scalping or day-trading rule showed a significant edge.
+
+One series, STI, jumps from $5.04 to $22.71 on June 4, 2026 with an implausible dollar-volume print. It is a reused ticker, not the old SunTrust listing. A five-day momentum book lost $6,150.54 on it. That print is a remaining data defect.
+
+Consistent positive months without a large drawdown did not show up. The only family-adjusted stock win gave back more than half the account on the way up and was negative over the latest 90 days. The smoother ETF book did not clear a statistical test against the market.
+
 ## Security / isolation
 
 - `realMoneyEnabled` forced false; emergency stop / pause controls
@@ -90,5 +127,5 @@ Owner has approved continued paper-trading R&D and preparing this PR for merge. 
 ## Local check
 
 ```bash
-node --test apps/jarvis/test/trading.test.mjs apps/jarvis/test/spec-engine.test.mjs apps/jarvis/test/ai-design.test.mjs
+node --test apps/jarvis/test/trading.test.mjs apps/jarvis/test/spec-engine.test.mjs apps/jarvis/test/ai-design.test.mjs apps/jarvis/test/breadth-engine.test.mjs apps/jarvis/test/ai-breadth.test.mjs
 ```
