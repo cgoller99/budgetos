@@ -86,6 +86,26 @@ test("the search counts the full grid and locks a training rule", () => {
   assert.ok(found.winner.trades >= 8);
 });
 
+test("a sub-five-dollar spike is left alone and a cut-off reply still parses", () => {
+  const start = Date.parse("2018-01-01T00:00:00Z");
+  const prices = [];
+  let price = 0.4;
+  for (let i = 0; i < 160; i += 1) {
+    price *= 1.01;
+    prices.push(price);
+  }
+  const prepared = precompute(buildPanel([
+    { symbol: "PENNY", sector: "Other", cap: "small", asset: "stock", bars: bars(start, prices, 20_000_000) },
+    { symbol: "FAST", sector: "Tech", cap: "large", asset: "stock", bars: bars(start, prices.map((_, index) => 20 * (1 + index / 1000)), 2_000_000) },
+    { symbol: "SPY", sector: "Index", cap: "etf", asset: "etf", bars: bars(start, prices.map(() => 100), 5_000_000) },
+  ]));
+  const result = simulate(prepared, { signal: "momentum", lookback: 20, hold: 5, topK: 1, regime: "any", liquidity: "any", cap: "any", stopPct: 0, minScore: 0, gross: 1 }, 30, 140, { recordTrades: true });
+  assert.equal(result.tradeLog.some(trade => trade.symbol === "PENNY"), false);
+  const cutOff = parseBreadthSpec('{"market":"stocks","rank":"momentum","lookback":60,"holdBars":20,"names":20,"regime":"risk_on","liquidity":"liquid","cap":"any","stopLoss":0.15,"minScore":0.05,"invested":0.75,"note":"cut off');
+  assert.equal(cutOff.signal, "momentum");
+  assert.equal(cutOff.gross, 0.75);
+});
+
 test("parsers, passive exposure, and multiple testing stay defined", () => {
   const spec = parseBreadthSpec('note {"market":"stocks","rank":"relative_strength","lookback":18,"holdBars":7,"names":6,"regime":"risk_on","liquidity":"very_liquid","cap":"small","stopLoss":0.07,"minScore":0.04,"invested":0.6,"note":"rising names"}');
   assert.equal(spec.signal, "relative_strength");

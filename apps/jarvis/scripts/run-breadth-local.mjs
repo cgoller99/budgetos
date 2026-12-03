@@ -6,7 +6,8 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { spawn } from "node:child_process";
 import {
   buildPanel, precompute, simulate, searchTraining, indexAt, passiveHold, scaleCurve,
-  performanceRatios, excessTest, benjaminiHochberg, bonferroni,
+  performanceRatios, excessTest, benjaminiHochberg, bonferroni, selectionScore,
+  SIGNALS, LOOKBACKS, HOLDS, TOPS, REGIMES, LIQS, CAPS, STOPS, THRESHOLDS, GROSS_LEVELS,
 } from "../lib/trading/breadthEngine.mjs";
 
 const CACHE = process.env.BREADTH_CACHE || "/tmp/jarvis-breadth";
@@ -218,7 +219,10 @@ function runMarket(rawRows, assetClass, searchOptions, rates) {
     locked.push(scored);
     console.log(`${assetClass} locked ${scored.id} train ${scored.train.net} test ${scored.windows.full.net}`);
   }
-  const collaborativeCurve = blend(locked);
+  if (assetClass === "equity") {
+    for (const row of modelBooks(prepared, trainStart, cut)) locked.push(row);
+  }
+  const collaborativeCurve = blend(locked.filter(book => !book.model));
   return {
     symbols: panel.n,
     bars: panel.T,
@@ -231,6 +235,77 @@ function runMarket(rawRows, assetClass, searchOptions, rates) {
     collaborativeCurve,
     perYear: barsPerYear(panel.time),
   };
+}
+
+const MODEL_SPECS = [
+  ["openai/gpt-6-luna", { market: "stocks", signal: "relative_strength", lookback: 60, hold: 20, topK: 20, regime: "any", liquidity: "liquid", cap: "any", stopPct: 0.1, minScore: 0.02, gross: 0.75, allocation: "equal" }],
+  ["openai/gpt-4o-mini", { market: "stocks", signal: "relative_strength", lookback: 20, hold: 20, topK: 10, regime: "any", liquidity: "liquid", cap: "any", stopPct: 0.1, minScore: 0.02, gross: 1, allocation: "equal" }],
+  ["openai/gpt-6.2-sol", { market: "stocks", signal: "relative_strength", lookback: 120, hold: 20, topK: 20, regime: "any", liquidity: "liquid", cap: "any", stopPct: 0, minScore: 0, gross: 0.75, allocation: "equal" }],
+  ["openai/gpt-6.2-astra", { market: "stocks", signal: "momentum", lookback: 120, hold: 20, topK: 20, regime: "any", liquidity: "liquid", cap: "any", stopPct: 0, minScore: 0, gross: 1, allocation: "equal" }],
+  ["anthropic/claude-sonnet-5.5", { market: "stocks", signal: "momentum", lookback: 60, hold: 20, topK: 20, regime: "risk_on", liquidity: "liquid", cap: "any", stopPct: 0.15, minScore: 0.05, gross: 0.75, allocation: "equal" }],
+  ["anthropic/claude-opus-5.5", { market: "stocks", signal: "momentum", lookback: 120, hold: 20, topK: 20, regime: "risk_on", liquidity: "liquid", cap: "large", stopPct: 0.15, minScore: 0.05, gross: 1, allocation: "equal" }],
+];
+
+function improveSpec(prepared, spec, start, end) {
+  let best = { ...spec };
+  let bestScore = selectionScore(simulate(prepared, best, start, end));
+  let simulations = 1;
+  const axes = { signal: SIGNALS, lookback: LOOKBACKS, hold: HOLDS, topK: TOPS, regime: REGIMES, liquidity: LIQS, cap: CAPS, stopPct: STOPS, minScore: THRESHOLDS, gross: GROSS_LEVELS };
+  for (const [key, values] of Object.entries(axes)) {
+    for (const value of values) {
+      if (best[key] === value) continue;
+      const next = { ...best, [key]: value };
+      const score = selectionScore(simulate(prepared, next, start, end));
+      simulations += 1;
+      if (score > bestScore) {
+        bestScore = score;
+        best = next;
+      }
+    }
+  }
+  return { spec: best, score: bestScore, simulations };
+}
+
+function modelBooks(prepared, trainStart, cut) {
+  const books = [];
+  for (const [model, spec] of MODEL_SPECS) {
+    const original = scoreLocked(prepared, spec, trainStart, cut);
+    original.id = `${model}-original`;
+    original.market = "equity";
+    original.model = model;
+    original.revision = "model";
+    original.fullCurve = simulate(prepared, spec, Math.max(0, cut - 1), prepared.panel.T, { recordTrades: true }).curve;
+    const improved = improveSpec(prepared, spec, trainStart, cut);
+    const revised = scoreLocked(prepared, improved.spec, trainStart, cut);
+    revised.id = `${model}-revised`;
+    revised.market = "equity";
+    revised.model = model;
+    revised.revision = "training-neighborhood";
+    revised.trainSelection = { score: ratio(improved.score), simulations: improved.simulations };
+    revised.fullCurve = simulate(prepared, improved.spec, Math.max(0, cut - 1), prepared.panel.T, { recordTrades: true }).curve;
+    books.push(original, revised);
+    console.log(`${model} original test ${original.windows.full.net} revised test ${revised.windows.full.net}`);
+  }
+  return books;
+}
+
+function rejectedPass() {
+  try {
+    const old = JSON.parse(readFileSync(`${CACHE}/unfiltered-report.json`, "utf8"));
+    return {
+      reason: "This pass had no minimum price. Its large profits came from sub-penny prints, notably FRCB and CPWR. A $10,000 account cannot trade those prints. The pass below requires a $5 price on stocks and $1,000,000 of average daily dollar volume, scaled down for intraday bars. The thresholds were set after this failure, not by scanning the test for the most profitable cutoff.",
+      simulations: old.simulations,
+      books: (old.books || []).map(book => ({
+        id: book.id,
+        net: book.windows?.full?.net,
+        maxDrawdown: book.windows?.full?.maxDrawdown,
+        pValue: book.versus?.equalWeight?.pValue,
+        anchorNet: book.versus?.anchor?.benchmarkNet,
+      })),
+    };
+  } catch {
+    return null;
+  }
 }
 
 function curveStats(curve) {
@@ -253,6 +328,10 @@ function publicBook(book) {
 async function main() {
   mkdirSync(CACHE, { recursive: true });
   const intradayFetch = spawn(process.execPath, ["apps/jarvis/scripts/fetch-intraday.mjs"], { stdio: "inherit" });
+  const intradayDone = new Promise(resolve => {
+    if (intradayFetch.exitCode != null) resolve();
+    else intradayFetch.on("close", resolve);
+  });
   const raw = JSON.parse(readFileSync(`${CACHE}/panel.json`, "utf8"));
   const rates = raw.rates || [];
   const equity = runMarket(raw.equity, "equity", {}, rates);
@@ -268,9 +347,10 @@ async function main() {
     book.versus.equalWeight.bonferroni = ratio(bonferroni(book.versus.equalWeight.pValue, family.filter(value => value != null).length));
     book.versus.equalWeight.benjaminiHochberg = ratio(adjusted[index]);
   });
-  await new Promise(resolve => intradayFetch.on("close", resolve));
+  await intradayDone;
   const intraday = scoreIntraday();
-  const totalSims = equity.simulations + crypto.simulations + etf.simulations + intraday.simulations;
+  const modelSims = books.filter(book => book.revision === "training-neighborhood").reduce((sum, book) => sum + (book.trainSelection?.simulations || 0), 0);
+  const totalSims = equity.simulations + crypto.simulations + etf.simulations + intraday.simulations + modelSims;
   const report = {
     generatedAt: new Date().toISOString(),
     realMoney: false,
@@ -281,7 +361,7 @@ async function main() {
     trainCut: "2024-01-01",
     testThrough: equity.last,
     primaryEndpoint: "Full test window, gross locked on pre-2024 training, excess versus equal-weight buy-and-hold of the same panel.",
-    simulations: { equity: equity.simulations, crypto: crypto.simulations, etf: etf.simulations, intraday: intraday.simulations, total: totalSims, grid: "6 signals x 5 lookbacks x 4 holds x 4 breadths x 3 regimes x 3 liquidity filters x 4 cap filters x 4 stops x 4 score gates. Crypto and ETF panels use one cap filter. Intraday uses a smaller pre-registered grid because the free samples are short." },
+    simulations: { equity: equity.simulations, crypto: crypto.simulations, etf: etf.simulations, intraday: intraday.simulations, modelNeighborhood: modelSims, total: totalSims, grid: "6 signals x 5 lookbacks x 4 holds x 4 breadths x 3 regimes x 3 liquidity filters x 4 cap filters x 4 stops x 4 score gates. Crypto and ETF panels use one cap filter. Intraday uses a smaller pre-registered grid because the free samples are short." },
     trainingHaircut: ratio(Math.sqrt(2 * Math.log(Math.max(2, totalSims)))),
     universe: raw.counts,
     coverage: {
@@ -289,12 +369,18 @@ async function main() {
       crypto: { symbols: crypto.symbols, first: crypto.first, last: crypto.last, trainBars: crypto.trainBars, listedBeforeTest: cryptoRows.length, listedInFeed: raw.crypto.length },
       etf: { symbols: etf.symbols, first: etf.first, last: etf.last },
     },
+    rejectedNoPriceFloor: rejectedPass(),
+    liquidityFloor: { minStockPrice: 5, minDailyDollarVolume: 1000000, note: "Intraday bars use the same dollar floor scaled by bar length." },
     collaborative: [equity, crypto, etf].map(market => ({
       market: market.locked[0]?.market || "",
       books: market.locked.length,
       label: "Equal-weight of this panel's training-locked books. Not a model and not used to choose those books.",
       ...curveStats(market.collaborativeCurve),
     })),
+    modelCollaborative: {
+      label: "Equal-weight of the six training-revised model books. Weights were not chosen on the test.",
+      ...curveStats(blend(equity.locked.filter(book => book.revision === "training-neighborhood"))),
+    },
     intraday: intraday.panels,
     books: books.map(publicBook),
     multipleTesting: {
@@ -308,6 +394,8 @@ async function main() {
       "News, sentiment, and point-in-time earnings were not available, so no rule uses them.",
       `${(raw.failures || []).length} requested series did not load. ${(raw.failures || []).filter(row => row.error === "no daily history").length} equity symbols had no Yahoo history.`,
       `Unsuccessful pre-2024 paths kept in the stock panel: ${raw.equity.filter(row => row.asset === "unsuccessful").map(row => row.symbol).join(", ") || "none"}.`,
+      "Stocks priced under $5, and bars with less than $1,000,000 of dollar volume scaled to the bar length, are not bought. The first pass without that floor is preserved under rejectedNoPriceFloor.",
+      "Sonnet 5.5 and Opus 5.5 replies were cut off by the token limit. The rule fields were intact and were salvaged. Their notes are incomplete.",
       "Signals use the close. Orders fill at the next open. There is no leverage.",
     ],
   };
@@ -317,7 +405,7 @@ async function main() {
 
 function scoreIntraday() {
   let file = null;
-  try { file = JSON.parse(readIntraday(`${CACHE}/intraday.json`, "utf8")); } catch { file = null; }
+  try { file = JSON.parse(readFileSync(`${CACHE}/intraday.json`, "utf8")); } catch { file = null; }
   if (!file?.panels?.length) return { simulations: 0, panels: [], error: "Intraday history was not available when the daily search finished." };
   const panels = [];
   let simulations = 0;

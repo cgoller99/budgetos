@@ -18,7 +18,8 @@ test("the breadth study stays inside the remaining allowance and does not place 
   assert.equal(source.includes("aiPaperDesign"), true);
   assert.equal(source.includes("aiPaperStudy"), true);
   assert.equal(source.includes("RUN_CAP_CENTS = 140"), true);
-  assert.equal(source.includes("ai_paper_v4"), true);
+  assert.equal(source.includes("ai_paper_v5"), true);
+  assert.equal(source.includes("aiPaperBreadthRevision"), true);
   assert.equal(source.includes("43.74"), false);
   assert.equal(source.includes("18168"), false);
   assert.equal(build.includes("run-ai-breadth.mjs"), true);
