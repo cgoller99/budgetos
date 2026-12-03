@@ -48,6 +48,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /maybeOwnerAlert/);
   assert.match(script, /Next field/);
   assert.match(script, /No hosted worker run is recorded/);
+  assert.match(script, /its finish is not stored/);
+  assert.match(script, /Hosted pass finished/);
   assert.match(script, /Planned next run/);
   assert.match(script, /No failed or blocked task is stored/);
   assert.match(script, /No rejected decision is stored/);

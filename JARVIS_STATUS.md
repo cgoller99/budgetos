@@ -32,15 +32,15 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 
 - Work Now runs a business pass when the owner is signed in. Drafts are not sent mail.
 - Memory survives a new process when the store directory or Supabase `jarvis_state` is the same. A local disk store does not survive a production restart.
-- The GitHub Actions schedule for `jarvis-autonomy-tick` is owned by `cursor[bot]` and has one recorded success: 2 Dec 2026 at 12:02 PM ET. The human-owned proposal schedule also does not deliver every 15 minutes on this public repository. The hosted tick is now a Vercel Schedule, `jarvis-priorities`, at `*/15 * * * *`, using the same GET route and `CRON_SECRET`. Paychecks stay once a day at 06:00 UTC. A run is recorded only after `lastHostedTick` is stored.
+- GitHub Actions `jarvis-autonomy-tick` is owned by `cursor[bot]` and has one recorded success: 2 Dec 2026 at 12:02 PM ET. The human-owned proposal schedule also does not deliver every 15 minutes. The hosted clock is the Vercel Schedule `jarvis-priorities` at `*/15 * * * *`, on production since the budgetos deploy at 1:46 PM ET on 3 Dec 2026. An unsigned call returned 401 at 1:53 PM ET. A start is `lastHostedTick`. A pass that returns stores `lastHostedResult.finished`. A start without that finish did not complete. No new production `lastHostedTick` after 2 Dec had been read by 1:56 PM ET.
 - Outreach, Buxme publishing, DriveNest publishing, and phone calls stay blocked until the owner completes Guided setup.
 - Trading remains paper-only. Real money is forced off.
 
 ## Owner steps
 
-1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm AI Gateway / OIDC for Production. Leave `JARVIS_ENABLE_NEURAL_SPEECH` unset. Leave `JARVIS_DAILY_SPEND_CENTS` and `JARVIS_MONTHLY_SPEND_CENTS` unset. A stored value above 300 or 3000 is ignored. It does not raise the ceiling.
-2. [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) from the Actions page. The repository token can authenticate. A log line `status=200` is the proof. The schedule fired once, on 2 Dec 2026 at 12:02 PM ET, and had not fired again by 12:06 PM ET on 3 Dec 2026.
-3. Guided setup inside Jarvis Settings: postal address, inbox or Composio, Shopify token plus supplier cost, Twilio SID, token, from-number, and verified phone.
-4. Sign in on production and use Preview voice. The diagnostics panel must show playback Finished, or the exact error.
+1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm Production `CRON_SECRET` exists and AI Gateway / OIDC is linked. Do not paste either value into chat. Leave `JARVIS_ENABLE_NEURAL_SPEECH`, `JARVIS_DAILY_SPEND_CENTS`, and `JARVIS_MONTHLY_SPEND_CENTS` unset. A stored spend value above 300 or 3000 is ignored.
+2. After this branch is on production, a signed-in Automations view should show a finished pass once `lastHostedTick` and `lastHostedResult` are both stored. One GitHub run is not that proof. Until this branch deploys, only `lastHostedTick` can appear.
+3. Guided setup inside Jarvis Settings: postal address, inbox or [Composio](https://app.composio.dev/auth_apps), Shopify admin token for `unungx-1m` plus the delivered cost already paid, and Twilio only if that account already exists.
+4. Sign in on production, send one chat, and open Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 
 Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.

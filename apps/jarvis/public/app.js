@@ -1598,7 +1598,7 @@ function renderPanel() {
     return el("section", { class: "section-body" }, [
       el("h2", {}, ["Automations"]),
       el("p", {}, [autonomy.note || "Autonomy status unavailable."]),
-      el("p", {}, [autonomy.hostedWorker?.at ? `Recorded hosted run ${formatTime(autonomy.hostedWorker.at)}${autonomy.hostedWorker.via ? ` via ${autonomy.hostedWorker.via}` : ""}.` : "No hosted worker run is recorded."]),
+      el("p", {}, [hostedLine(autonomy)]),
       el("p", { class: "muted" }, [autonomy.nextTickAt ? `Planned next run ${formatTime(autonomy.nextTickAt)}. ${autonomy.nextTickLabel || "This time is not a completed run."}` : "No next run is recorded."]),
       el("p", { class: "muted" }, [autonomy.schedule || "The GitHub and Vercel schedules are plans until a run is recorded."]),
       el("div", { class: "row" }, [
@@ -1845,6 +1845,16 @@ function renderTrading() {
   ]);
 }
 
+function hostedLine(autonomy = {}) {
+  const result = autonomy.hostedResult;
+  if (result?.finished && result.at) {
+    const seconds = Number.isFinite(result.durationMs) ? ` in ${Math.max(0, Math.round(result.durationMs / 1000))}s` : "";
+    const problem = result.tradingError ? ` Trading error: ${result.tradingError}` : "";
+    return `Hosted pass finished ${formatTime(result.at)}${result.via ? ` via ${result.via}` : ""}${seconds}.${problem} Nothing was sent.`;
+  }
+  if (autonomy.hostedWorker?.at) return `Hosted run started ${formatTime(autonomy.hostedWorker.at)} and its finish is not stored.`;
+  return "No hosted worker run is recorded.";
+}
 function renderCommand() {
   const waiting = (state.desk?.waiting || []).length + (state.tasks || []).filter(task => task.status === "proposed").length;
   const decisions = (state.desk?.waiting || []).length;
@@ -1867,7 +1877,7 @@ function renderCommand() {
     decisions ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Inbox"; render(); } }, [`Needs you · ${decisions}`]) : null,
     el("div", { class: "live-strip", "aria-live": "polite" }, [
       el("p", {}, [`Done ${done} · Running ${running} · Failed ${(state.tasks || []).filter(task => task.status === "failed" || task.status === "blocked").length} · Approvals ${waiting}`]),
-      el("p", { class: "muted" }, [autonomy.hostedWorker?.at ? `Recorded hosted run ${formatTime(autonomy.hostedWorker.at)}` : "No hosted worker run is recorded"]),
+      el("p", { class: "muted" }, [hostedLine(autonomy)]),
       el("p", { class: "muted" }, [autonomy.nextTickAt ? `Planned next run ${formatTime(autonomy.nextTickAt)}` : "No next run is recorded"]),
       ...(live.length ? live.map(item => el("p", {}, [item.message])) : [el("p", { class: "muted" }, [state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"])]),
     ]),
