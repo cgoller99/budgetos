@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
 import { nextResearch } from "../lib/places.mjs";
-import { agencyArea, assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "../lib/sources.mjs";
+import { agencyArea, assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, rememberSources, researchCandidates, researchNote } from "../lib/sources.mjs";
 import { answerFromRecords, businessDesk } from "../lib/operator.mjs";
 
 const secret = "token-should-stay-out-of-urls";
@@ -199,6 +199,33 @@ test("research is successful only when a business has usable evidence", async ()
   });
   assert.equal(usable.vexora.ok, true);
   assert.equal(usable.successful, true);
+  const request = assessResearch({
+    prospects: [{
+      name: "Northside Bakehouse",
+      source: "public-request",
+      sourceUrl: "https://northside.example/hire",
+      evidence: "The public page asks for a website. We are looking for a web designer.",
+    }],
+  });
+  assert.equal(request.vexora.ok, true);
+  assert.match(request.vexora.reason, /asked for a website/);
+  const article = assessResearch({
+    prospects: [{
+      name: "How to hire a web designer",
+      source: "public-request",
+      sourceUrl: "https://en.wikipedia.org/wiki/Web_design",
+      evidence: "The public page asks for a website.",
+    }],
+  });
+  assert.equal(article.vexora.ok, false);
+  const saved = researchCandidates({
+    leads: [
+      { business: "website-agency", stage: "checked", name: "Current Site", sourceId: "node/1", contacted: false },
+      { business: "website-agency", stage: "discovered", name: "Northline Dental", sourceId: "node/2", sourceUrl: "https://www.openstreetmap.org/node/2", evidence: "The page says it is unfinished or for sale. The page matches the name and phone.", contacted: false },
+    ],
+  }, [{ name: "Northline Dental", sourceId: "node/2", sourceUrl: "https://www.openstreetmap.org/node/2", evidence: "The page says it is unfinished or for sale. The page matches the name and phone." }]);
+  assert.equal(saved.length, 1);
+  assert.equal(assessResearch({ prospects: saved }).vexora.ok, true);
   assert.match(researchNote(1, ["Decatur, Georgia"], "", usable), /Usable evidence is recorded/);
   const urls = [];
   const shop = await readShopify({

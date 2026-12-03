@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { nextResearch } from "./places.mjs";
 import { EXCLUSIONS, etDay } from "./operator.mjs";
 import { DAILY_RESEARCH_TARGET, usableProspect } from "./sources.mjs";
+import { parseReaderLinks } from "./webSearch.mjs";
 const UA = "Jarvis/1.0 (https://buxme.co)";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
 const PLACE_KINDS = new Set(["city", "town", "village", "suburb", "municipality", "borough", "hamlet"]);
@@ -260,15 +261,89 @@ export function releaseCopyrightOnly(state) {
   }
   return released;
 }
+const ASK = /(?:need|looking for|seeking|want to hire|hiring) (?:a |an )?(?:web designer|website developer|web developer|new website|website|web design)/i;
+export function intentQuote(text) {
+  const clean = String(text ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  const match = ASK.exec(clean);
+  if (!match) return "";
+  const start = Math.max(0, match.index - 40);
+  return clean.slice(start, Math.min(clean.length, match.index + match[0].length + 80)).slice(0, 180);
+}
+export function intentName(title) {
+  const name = String(title ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+  if (name.length < 2 || ASK.test(name) || /^(how|why|what|best|top|guide|reddit|quora|wikipedia)\b/i.test(name)) return "";
+  if (/duckduckgo|search results/i.test(name)) return "";
+  return name;
+}
+function requestId(url) {
+  let hash = 0;
+  for (const char of url) hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
+  return `request/${hash.toString(16)}`;
+}
+export async function searchIntentRequests({ area, fetchImpl, deadline }) {
+  const empty = { prospects: [], scanned: 0, error: "" };
+  if (Date.now() > deadline) return empty;
+  const city = String(area ?? "").split(",")[0].trim();
+  if (!city) return empty;
+  const query = `need a website ${city}`.slice(0, 160);
+  let markdown = "";
+  try {
+    const response = await fetchImpl(`https://r.jina.ai/https://html.duckduckgo.com/html/?q=${encodeURIComponent(query)}`, {
+      headers: { Accept: "text/plain", "User-Agent": UA },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response?.ok || typeof response.text !== "function") return { ...empty, error: "The request search did not respond. No prospects were invented." };
+    markdown = await response.text();
+  } catch {
+    return { ...empty, error: "The request search did not respond. No prospects were invented." };
+  }
+  const prospects = [];
+  let scanned = 0;
+  for (const link of parseReaderLinks(markdown)) {
+    if (Date.now() > deadline || prospects.length >= 2) break;
+    if (DIRECTORY.test(hostOf(link.url)) || EXCLUSIONS.some(rule => rule.test.test(link.title || ""))) continue;
+    scanned += 1;
+    let page = "";
+    try {
+      const response = await fetchImpl(`https://r.jina.ai/${link.url}`, {
+        headers: { Accept: "text/plain", "User-Agent": UA },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (response?.ok && typeof response.text === "function") page = await response.text();
+    } catch { continue; }
+    const quote = intentQuote(page);
+    const name = intentName(link.title);
+    if (!quote || !name || EXCLUSIONS.some(rule => rule.test.test(name))) continue;
+    prospects.push({
+      name,
+      sourceId: requestId(link.url),
+      sourceUrl: link.url,
+      source: "public-request",
+      industry: "website request",
+      evidence: `The public page asks for a website. ${quote}`,
+      site: "",
+      email: pageEmail(page),
+    });
+  }
+  return { prospects, scanned, error: "" };
+}
 export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = [] }) {
   const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [], advanced: 0, retry: [] };
   let consecutive = 0;
+  let intentUsed = false;
   for (const [index, area] of areas.entries()) {
     if (Date.now() > deadline) break;
     let part;
     try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index }); }
     catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
     if (part.error && /did not respond/i.test(part.error)) {
+      if (!intentUsed && Date.now() < deadline) {
+        intentUsed = true;
+        const intent = await searchIntentRequests({ area, fetchImpl, deadline });
+        merged.prospects.push(...intent.prospects);
+        merged.scanned += Number(intent.scanned) || 0;
+        if (intent.prospects.length) merged.industry = merged.industry || "website request";
+      }
       merged.retry.push(area);
       merged.error = part.error;
       merged.advanced = index + 1;
@@ -318,7 +393,7 @@ export async function searchBusinesses({ area, now, fetchImpl, prefer = [], indu
 function saveLead(state, item, at, stage) {
   state.leads.push({
     id: randomUUID(), business: "website-agency", name: item.name, url: item.site || "", note: item.evidence, stage,
-    source: "openstreetmap", sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry,
+    source: item.source === "public-request" ? "public-request" : "openstreetmap", sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry,
     evidence: item.evidence, email: item.email || "", contacted: false, createdAt: at,
   });
 }
@@ -326,9 +401,10 @@ export function prepareUnsentOffers(state, now = new Date(), limit = 3) {
   state.drafts ??= [];
   const at = new Date(now).toISOString();
   const names = [];
-  for (const lead of state.leads ?? []) {
+  const ordered = [...(state.leads ?? [])].sort((a, b) => Number(b.source === "public-request") - Number(a.source === "public-request"));
+  for (const lead of ordered) {
     if (names.length >= limit) break;
-    if (lead.business !== "website-agency" || lead.source !== "openstreetmap") continue;
+    if (lead.business !== "website-agency" || (lead.source !== "openstreetmap" && lead.source !== "public-request")) continue;
     if (lead.stage !== "discovered" || lead.contacted === true) continue;
     if (!usableProspect(lead)) continue;
     if (EXCLUSIONS.some(rule => rule.test.test(lead.name || ""))) continue;
@@ -336,7 +412,7 @@ export function prepareUnsentOffers(state, now = new Date(), limit = 3) {
     state.drafts.push({
       id: randomUUID(), business: "website-agency", leadId: lead.id, kind: "offer", status: "draft", externalAction: "not_performed", createdAt: at,
       title: `Offer for ${lead.name}`.slice(0, 120),
-      body: `${lead.name} is a ${lead.industry || "local"} business found on OpenStreetMap.\nEvidence: ${lead.evidence || "Saved from public research."}\nSource: ${lead.sourceUrl || "OpenStreetMap"}\nOffer: a simple website they can own. Price: blank until you set it.\nThis prospect has not been contacted. This is not revenue.\nNothing was sent.`,
+      body: `${lead.name} is a ${lead.industry || "local"} business found on ${lead.source === "public-request" ? "a public page" : "OpenStreetMap"}.\nEvidence: ${lead.evidence || "Saved from public research."}\nSource: ${lead.sourceUrl || "OpenStreetMap"}\nOffer: a simple website they can own. Price: blank until you set it.\nThis prospect has not been contacted. This is not revenue.\nNothing was sent.`,
     });
     names.push(lead.name);
   }
@@ -376,7 +452,7 @@ export function applyDiscovery(state, found, { area, now }) {
   const offers = prepareUnsentOffers(state, now, 3);
   const accomplished = [];
   if (found.error && !added.length && !noted.length) accomplished.push("The lookup did not finish. No prospects were invented.");
-  else if (added.length) accomplished.push(`Found ${added.length} real ${found.industry} ${added.length === 1 ? "business" : "businesses"} in ${area} on OpenStreetMap. None were contacted.`);
+  else if (added.length) accomplished.push(`Found ${added.length} real ${found.industry} ${added.length === 1 ? "business" : "businesses"} in ${area} ${found.prospects?.some(item => item.source === "public-request") ? "from a public request" : "on OpenStreetMap"}. None were contacted.`);
   else if (!noted.length) accomplished.push(`Checked ${found.scanned ?? 0} ${found.industry || "OpenStreetMap"} listings in ${area}. No new missing or outdated website was found. No prospects were invented.`);
   if (found.error && (added.length || noted.length)) accomplished.push(found.error);
   for (const line of noted.slice(0, 3)) accomplished.push(line);
