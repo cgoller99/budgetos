@@ -29,9 +29,9 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
-- Active branch: `cursor/jarvis-vexora-note-f8a2`, from `origin/main` at `65d9211` (merge of #230).
-- #230 merged at 2:52 PM ET. Its production deploy is not confirmed yet.
-- Production: #229 `445f366` deployed to budgetos at 2:47 PM ET. At 2:49 PM ET `https://buxme.co/jarvis` returned 200 and an unsigned worker call returned 401. The hosted time-budget change is server-side, so it is not in the public script. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
+- Active branch: `cursor/jarvis-vexora-note-f8a2`, pull request #231, from `origin/main` at `65d9211` (merge of #230). It is not merged. The budgetos preview was rate limited at 2:53 PM ET. No plan upgrade.
+- At 3:30 PM ET the public script `https://buxme.co/jarvis/app.js` returned 200 and contained `research.vexora === true`, "No usable evidence", "No video posted", "Evidence missing", "Subscriptions", "Open orders", "Unconfirmed", and "finished hosted". It did not contain "No checked Vexora prospect". An unsigned `GET /api/cron/jarvis-priorities` returned 401. `GET /jarvis/api/status` returned 401, so `hostedResults` was not readable.
+- GitHub Actions `jarvis-autonomy-tick` shows one run on 3 Dec, created at 1:43 PM ET and finished at 1:44 PM ET, HTTP 200 via GitHub OIDC, on commit `89c99c6`. That is before the 2:18 PM reliability deploy. No later run was in the list at 3:30 PM ET. Three consecutive hosted finishes after 2:18 PM ET are still unobserved. ChatGPT can read the Vercel logs. This environment cannot.
 - Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
 - #225 `f5aed01` lets a cron or OIDC tick ignore `nextTickAt`, skips a finished 15-minute slot, reruns an unfinished slot, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count.
 - #226 `b63ac6e` keeps an unsent Vexora offer only when the prospect has a public listing and a checked website finding. DriveNest stores the open-order count, including zero. Marketing stays "No video posted".
@@ -41,7 +41,7 @@ Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `
 - #230 stores Vexora evidence separately. Customer acquisition says Usable evidence only when that Vexora flag is true. A DriveNest sourcing result no longer lights that row.
 - This branch stops that row from repeating the combined research note. The detail says a checked Vexora prospect is recorded, or that none is, and that nothing was contacted.
 - Paper books stay frozen. No fill is recorded for an incomplete session. The Dec 3 bar is complete only after 4:00 PM ET.
-- Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. A new `lastHostedTick` after 2 Dec is not yet observed. Mail, calls, Shopify publish, and video publish stay off. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished. Supplier availability, shipping, and a Buxme source URL are not invented.
+- Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. Three stored hosted finishes after 2:18 PM ET were not visible at 3:30 PM ET. Mail, calls, Shopify publish, and video publish stay off. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished. Supplier availability, shipping, and a Buxme source URL are not invented. The free Vercel deployment cap was reached at 2:53 PM ET, so no further production deploy is being requested until a budgetos preview can complete.
 
 ## Current gap
 
