@@ -30,8 +30,7 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
 - Active branch: `cursor/jarvis-vexora-row-f8a2`, from `origin/main` at `445f366` (merge of #229).
-- #229 merged at 2:45 PM ET. Its production deploy is not confirmed yet.
-- Production confirmed through `cf56a5c` at 2:38 PM ET. At 2:40 PM ET the public script contained "Subscriptions", "Open orders", and "Unconfirmed", and an unsigned worker call returned 401. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
+- Production: #229 `445f366` deployed to budgetos at 2:47 PM ET. At 2:49 PM ET `https://buxme.co/jarvis` returned 200 and an unsigned worker call returned 401. The hosted time-budget change is server-side, so it is not in the public script. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
 - Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
 - #225 `f5aed01` lets a cron or OIDC tick ignore `nextTickAt`, skips a finished 15-minute slot, reruns an unfinished slot, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count.
 - #226 `b63ac6e` keeps an unsent Vexora offer only when the prospect has a public listing and a checked website finding. DriveNest stores the open-order count, including zero. Marketing stays "No video posted".
