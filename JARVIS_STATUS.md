@@ -39,7 +39,7 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 ## Owner steps
 
 1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm Production `CRON_SECRET` exists and AI Gateway / OIDC is linked. Do not paste either value into chat. Leave `JARVIS_ENABLE_NEURAL_SPEECH`, `JARVIS_DAILY_SPEND_CENTS`, and `JARVIS_MONTHLY_SPEND_CENTS` unset. A stored spend value above 300 or 3000 is ignored.
-2. `lastHostedResult` is on production from the 2:03 PM ET deploy. After the tick-evidence branch deploys, a signed-in Automations view should show stored finished passes. Three consecutive `hostedResults` rows are the reliability proof. One GitHub run is not that proof.
+2. #225 merged at 2:17 PM ET as `f5aed01` and deployed to budgetos at 2:18 PM ET. A signed-in Automations view should show stored finished passes. Three consecutive `hostedResults` rows are the reliability proof. One GitHub run is not that proof.
 3. Guided setup inside Jarvis Settings: postal address, inbox or [Composio](https://app.composio.dev/auth_apps), Shopify admin token for `unungx-1m`, the delivered cost and shipping already paid, a public supplier page, and a Buxme footage or screenshot URL if one already exists. Twilio only if that account already exists. Do not buy a publisher.
 4. Sign in on production, send one chat, and open Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 

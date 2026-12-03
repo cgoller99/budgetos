@@ -248,6 +248,8 @@ export function rememberSources(state, snapshot, now = new Date()) {
       supplierVerified: snapshot.drivenest?.supplierVerified === true,
       shipping: parseMoney(snapshot.drivenest?.shipping),
       cost: parseMoney(snapshot.drivenest?.cost),
+      openOrders: Number.isInteger(snapshot.drivenest?.openOrders) ? snapshot.drivenest.openOrders : null,
+      unfulfilled: Number.isInteger(snapshot.drivenest?.unfulfilled) ? snapshot.drivenest.unfulfilled : null,
       reason: clip(snapshot.drivenest?.reason),
     },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },

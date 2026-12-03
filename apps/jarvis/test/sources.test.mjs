@@ -111,6 +111,8 @@ test("the hosted check records the city, the store, and the research target with
   assert.equal(saved.settings.sources.research.target, 1000);
   assert.match(saved.settings.sources.research.note, /No prospect was invented/);
   assert.match(saved.settings.sources.drivenest.reason, /margin is unknown/);
+  assert.equal(saved.settings.sources.drivenest.openOrders, 0);
+  assert.equal(saved.settings.sources.research.successful, false);
   assert.equal(saved.settings.sources.outreach.ready, false);
   assert.equal(saved.leads.length, 0);
   assert.equal(urls.some(url => url.includes("nominatim")), true);
