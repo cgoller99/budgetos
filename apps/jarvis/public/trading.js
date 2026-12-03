@@ -159,6 +159,7 @@ function render() {
       el("div", { class: "banner" }, [
         "Two virtual accounts start at $1,000 each: crypto and US stocks/ETFs. Max 0.5% risk/trade, 3% daily loss, 10% drawdown, no leverage, no real-money execution. Stocks trade only in the regular US session.",
       ]),
+      forwardBlock(data?.breadthForward),
       el("section", { class: "panel" }, [
         el("h2", {}, ["Books versus passive benchmarks"]),
         el("p", { class: "muted" }, [data?.equityHistoryNote || ""]),
@@ -310,6 +311,61 @@ function compareBlock(compare) {
   ]);
 }
 
+function forwardBlock(report) {
+  if (!report?.books?.length) return null;
+  const summary = report.books.map(book => [
+    book.label,
+    money(book.equity),
+    signedMoney((book.daily || []).at(-1)?.pnl),
+    signedMoney((book.weeks || []).at(-1)?.pnl),
+    pct(book.maxDrawdown),
+    money(book.costs),
+    String((book.positions || []).length),
+  ]);
+  const weeks = (report.weeks || []).map(row => [
+    row.week,
+    signedMoney(row["large-cap-momentum"]),
+    signedMoney(row["luna-original"]),
+    signedMoney(row["astra-original"]),
+    signedMoney(row["etf-momentum"]),
+    signedMoney(row.SPY),
+  ]);
+  const latest = report.lastSession || report.scoredThrough;
+  const days = (report.books[0]?.daily || []).slice(-12).map(row => {
+    const cells = [row.date];
+    for (const book of report.books) {
+      const match = (book.daily || []).find(item => item.date === row.date);
+      cells.push(match ? signedMoney(match.pnl) : "—");
+    }
+    const spy = (report.benchmark?.daily || []).find(item => item.date === row.date);
+    cells.push(spy ? signedMoney(spy.pnl) : "—");
+    return cells;
+  });
+  const losses = report.books.flatMap(book => (book.losses || []).map(trade => [
+    book.label, trade.symbol, trade.entry || "—", trade.exit || "—", signedMoney(trade.pnl), trade.reason || "—",
+  ]));
+  return el("section", { class: "panel" }, [
+    el("h2", {}, ["Forward paper books"]),
+    el("p", { class: "muted" }, [
+      `${report.worker} Last check ${report.lastCheckAt ? new Date(report.lastCheckAt).toLocaleString() : "not yet"}. Last marked session ${latest}. Horizon ${report.horizonThrough}. AI cost ${money((report.aiSpendCents || 0) / 100)}.`,
+    ]),
+    el("p", {}, [report.note || ""]),
+    el("div", { class: "table-wrap" }, [
+      table(["Book", "Equity", "Latest day", "Latest week", "Max drawdown", "Costs", "Open"], summary, "No forward books."),
+    ]),
+    el("h3", {}, ["Daily results"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Session", ...report.books.map(book => book.id), "SPY"], days, "No completed session after the historical test."),
+    ]),
+    el("h3", {}, ["Weekly comparison"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Week", "Large-cap", "Luna", "Astra", "ETF", "SPY"], weeks, "No forward week has closed."),
+    ]),
+    el("h3", {}, ["Losses and closed trades"]),
+    table(["Book", "Symbol", "Entry", "Exit", "P/L", "Reason"], losses, "No closed forward trade yet."),
+  ]);
+}
+
 function simulationBlock(report) {
   if (!report?.books?.length && !report?.preserved) return null;
   const rows = [...(report.books || []), report.autonomous].filter(Boolean).map(book => {
@@ -401,7 +457,8 @@ function voiceBrief(data) {
   const summary = books.length
     ? books.map(book => `${book.label} ${money(book.portfolio?.equity)}`).join(". ")
     : `Paper trading equity ${money(data.portfolio?.equity)}`;
-  return `${summary}. Real money is disabled.`;
+  const forward = (data.breadthForward?.books || []).map(book => `${book.label} ${money(book.equity)}`).join(". ");
+  return `${summary}. Forward books ${forward || "not loaded"}. Real money is disabled.`;
 }
 
 async function refresh() {

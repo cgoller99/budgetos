@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { parse } from "acorn";
+import {
+  applyCompletedSession, breadthPublic, cardsFromSpark, commitBreadthForward,
+  newestCompletedSession, parseYahooDaily, prepareBreadthForward, seedBreadthState, selectFromCards,
+} from "../lib/trading/breadthForward.mjs";
+import { createTradingStore } from "../lib/trading/state.mjs";
+import { runPaperTick, tradingDashboardModel } from "../lib/trading/engine.mjs";
+
+function quotes(session, symbols, open, low = open - 1) {
+  const priorLow = arguments[4] ?? low;
+  const out = {};
+  for (const symbol of ["SPY", ...symbols]) {
+    out[symbol] = { open, low, close: open, priorLow };
+  }
+  return out;
+}
+
+test("a completed session after the test fills the frozen targets once", () => {
+  const state = seedBreadthState();
+  const specs = new Map(state.books.map(book => [book.id, JSON.stringify(book.spec)]));
+  const large = state.books.find(book => book.id === "large-cap-momentum");
+  const symbols = large.pendingTargets.map(target => target.symbol);
+  const first = applyCompletedSession(state, quotes("2026-12-03", symbols, 100), "2026-12-03", []);
+  assert.equal(first.applied, true);
+  assert.equal(large.positions.length, 5);
+  assert.ok(Math.abs(large.costs - 4) < 0.01);
+  assert.ok(Math.abs(large.equity - 9996) < 0.05);
+  assert.equal(large.trades.length, 5);
+  assert.equal(state.aiSpendCents, 0);
+  assert.equal(state.ordersPlaced, 0);
+  const again = applyCompletedSession(state, quotes("2026-12-03", symbols, 100), "2026-12-03", []);
+  assert.equal(again.applied, false);
+  assert.equal(large.trades.length, 5);
+  const marked = applyCompletedSession(state, quotes("2026-12-04", symbols, 110), "2026-12-04", []);
+  assert.equal(marked.applied, true);
+  assert.ok(large.equity > 10990 && large.equity < 11000);
+  assert.equal(large.daily.length, 2);
+  assert.ok(large.weeks.length >= 1);
+  assert.equal(state.benchmark.daily.length, 2);
+  for (const book of state.books) assert.equal(JSON.stringify(book.spec), specs.get(book.id));
+  const old = applyCompletedSession(state, quotes("2026-12-02", symbols, 90), "2026-12-02", []);
+  assert.equal(old.applied, false);
+});
+
+test("a stop loss stays on the book and a thin cross-section does not replace names", () => {
+  const state = seedBreadthState();
+  const book = state.books.find(item => item.id === "luna-original");
+  state.books = [book];
+  book.pendingTargets = [{ symbol: "AAA", targetWeight: 1 }];
+  book.spec = { ...book.spec, topK: 1, gross: 1, hold: 2, stopPct: 0.1 };
+  applyCompletedSession(state, {
+    SPY: { open: 100, low: 99, close: 100, priorLow: 99 },
+    AAA: { open: 100, low: 89, close: 90, priorLow: 99 },
+  }, "2026-12-03", []);
+  applyCompletedSession(state, {
+    SPY: { open: 100, low: 99, close: 100, priorLow: 99 },
+    AAA: { open: 100, low: 99, close: 100, priorLow: 89 },
+  }, "2026-12-04", []);
+  assert.equal(book.positions.length, 0);
+  assert.equal(book.trades[0].reason, "stop");
+  assert.ok(book.trades[0].pnl < 0);
+  assert.equal(book.losses ? book.trades.filter(trade => !(trade.pnl > 0)).length : 1, 1);
+  const kept = book.trades[0].pnl;
+  book.since = 1;
+  book.opened = true;
+  book.positions = [{ symbol: "AAA", entry: "2026-12-04", entryPrice: 100, lastOpen: 100, spent: 1000, dollars: 1000, priorLow: 99 }];
+  book.cash = 9000;
+  const deferred = applyCompletedSession(state, {
+    SPY: { open: 101, low: 100, close: 101, priorLow: 99 },
+    AAA: { open: 101, low: 100, close: 101, priorLow: 99 },
+  }, "2026-12-07", [{ symbol: "BBB", sector: "Health Care", cap: "large", asset: "stock" }]);
+  assert.equal(deferred.applied, true);
+  assert.equal(book.rebalanceDeferred?.reason.includes("incomplete"), true);
+  assert.equal(book.positions[0].symbol, "AAA");
+  assert.equal(book.trades[0].pnl, kept);
+});
+
+test("a complete cross-section can rebalance without changing the frozen spec", () => {
+  const state = seedBreadthState();
+  const book = state.books.find(item => item.id === "large-cap-momentum");
+  state.books = [book];
+  book.opened = true;
+  book.since = book.spec.hold - 1;
+  book.lastMarkedSession = "2026-12-18";
+  state.lastSession = "2026-12-18";
+  book.positions = [{ symbol: "OLD", entry: "2026-12-03", entryPrice: 50, lastOpen: 50, spent: 2000, dollars: 2000, priorLow: 49 }];
+  book.cash = 8000;
+  book.equity = 10000;
+  const roster = [
+    { symbol: "OLD", sector: "Health Care", cap: "large", asset: "stock" },
+    { symbol: "NEW", sector: "Health Care", cap: "large", asset: "stock" },
+  ];
+  state.cards = {
+    OLD: { session: "2026-12-18", close: 50, close120: 50, close60: 50, dollar: 2_000_000 },
+    NEW: { session: "2026-12-18", close: 80, close120: 40, close60: 40, dollar: 3_000_000 },
+  };
+  const before = JSON.stringify(book.spec);
+  const ranked = selectFromCards(book, roster, state.cards, "2026-12-18");
+  assert.equal(ranked.ok, true);
+  assert.equal(ranked.picks[0].symbol, "NEW");
+  applyCompletedSession(state, {
+    SPY: { open: 100, low: 99, close: 100, priorLow: 99 },
+    OLD: { open: 50, low: 49, close: 50, priorLow: 49 },
+    NEW: { open: 80, low: 79, close: 80, priorLow: 79 },
+  }, "2026-12-21", roster);
+  assert.equal(book.positions.some(position => position.symbol === "OLD"), false);
+  assert.equal(book.positions.some(position => position.symbol === "NEW"), true);
+  assert.equal(book.trades.some(trade => trade.symbol === "OLD" && trade.reason === "rebalance"), true);
+  assert.equal(JSON.stringify(book.spec), before);
+});
+
+test("spark closes and the hosted check do not call a model", async () => {
+  const cards = cardsFromSpark({
+    "BRK-B": { timestamp: Array.from({ length: 130 }, (_, index) => Date.parse("2026-06-01T00:00:00Z") / 1000 + index * 86400), close: Array.from({ length: 130 }, (_, index) => 100 + index) },
+  }, "2026-10-08");
+  assert.equal(cards["BRK.B"].close > cards["BRK.B"].close120, true);
+  const urls = [];
+  const fetchImpl = async url => {
+    urls.push(String(url));
+    if (String(url).includes("SPY")) {
+      return { ok: true, json: async () => ({ chart: { result: [{ timestamp: [Date.parse("2026-12-02T00:00:00Z") / 1000], indicators: { quote: [{ open: [700], high: [701], low: [699], close: [700], volume: [1000] }] } }] } }) };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+  const prepared = await prepareBreadthForward({ state: seedBreadthState(), fetchImpl, now: new Date("2026-12-03T15:00:00Z"), budgetMs: 50 });
+  assert.equal(prepared.session, null);
+  assert.equal(urls.some(url => /openai|gateway|anthropic|generativelanguage/i.test(url)), false);
+  const source = readFileSync(new URL("../lib/trading/breadthForward.mjs", import.meta.url), "utf8");
+  assert.equal(/AI_GATEWAY|openai|generateText/.test(source), false);
+  const script = await readFile(new URL("../public/trading.js", import.meta.url), "utf8");
+  assert.doesNotThrow(() => parse(script, { ecmaVersion: 2022, sourceType: "script" }));
+  assert.match(script, /Forward paper books/);
+  assert.match(script, /Weekly comparison/);
+});
+
+test("the paper tick records the breadth check without spending or sending an order", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-breadth-forward-"));
+  const store = createTradingStore({ directory: dir });
+  const bars = ["BTCUSDT", "ETHUSDT", "SOLUSDT"].reduce((all, symbol) => {
+    all[symbol] = Array.from({ length: 120 }, (_, index) => ({
+      openTime: Date.parse("2026-01-01T00:00:00Z") + index * 3600000,
+      open: 100, high: 101, low: 99, close: 100, volume: 10, closeTime: Date.parse("2026-01-01T00:00:00Z") + (index + 1) * 3600000,
+    }));
+    return all;
+  }, {});
+  const fetchImpl = async url => {
+    const symbol = String(url).match(/symbol=([A-Z]+)/)?.[1];
+    const rows = (bars[symbol] || bars.BTCUSDT).slice(-80).map(bar => [bar.openTime, bar.open, bar.high, bar.low, bar.close, bar.volume, bar.closeTime]);
+    return { ok: true, json: async () => rows };
+  };
+  const tick = await runPaperTick({ store, fetchImpl, now: new Date("2026-12-03T15:00:00Z") });
+  assert.equal(tick.paperOnly, true);
+  assert.equal(tick.realMoney, false);
+  assert.equal(tick.aiSpendUsed, false);
+  assert.equal(tick.breadth.aiSpendCents, 0);
+  assert.equal(tick.breadth.books.length, 4);
+  const dash = tradingDashboardModel(await store.read());
+  assert.equal(dash.breadthForward.realMoney, false);
+  assert.equal(dash.breadthForward.books.length, 4);
+  assert.equal(dash.breadthForward.books.every(book => book.equity === 10000), true);
+  const saved = await store.read();
+  assert.equal(saved.breadthForward.ordersPlaced, 0);
+  const yahoo = parseYahooDaily({ chart: { result: [{ timestamp: [Date.parse("2026-12-03T14:30:00Z") / 1000], indicators: { quote: [{ open: [10], high: [11], low: [9], close: [10.5], volume: [100] }] } }] } });
+  assert.equal(newestCompletedSession(yahoo, new Date("2026-12-03T21:30:00Z")), "2026-12-03");
+  assert.equal(newestCompletedSession(yahoo, new Date("2026-12-03T14:00:00Z")), null);
+  const empty = {};
+  commitBreadthForward(empty, { session: null, reason: "No completed session is newer than the last mark." }, new Date("2026-12-03T15:00:00Z"));
+  assert.equal(breadthPublic(empty.breadthForward).books.length, 4);
+});
