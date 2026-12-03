@@ -54,6 +54,37 @@ test("store and subscription reads keep secrets and customer records out", async
   assert.doesNotMatch(calls.at(-1).url, /token-should-stay/);
 });
 
+test("shopify open orders are counted without customer details or a fulfillment call", async () => {
+  const urls = [];
+  const shop = await readShopify({ SHOPIFY_ADMIN_TOKEN: secret, JARVIS_DRIVENEST_COST: "12.00" }, async (url) => {
+    urls.push(String(url));
+    if (String(url).includes("/orders.json")) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          orders: [{ id: 9, name: "#1001", email: "buyer@example.com", financial_status: "paid", fulfillment_status: null }],
+        }),
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ products: [{ title: "Red V410 Scanner", status: "active", variants: [{ price: "40.00" }] }] }),
+    };
+  });
+  assert.equal(shop.connected, true);
+  assert.equal(shop.openOrders, 1);
+  assert.equal(shop.unfulfilled, 1);
+  assert.match(shop.reason, /28\.00/);
+  assert.match(shop.reason, /1 open order/);
+  assert.match(shop.reason, /Nothing was purchased or fulfilled/);
+  assert.equal(JSON.stringify(shop).includes("buyer@example.com"), false);
+  assert.equal(urls.some(url => url.includes("/orders.json")), true);
+  assert.equal(urls.some(url => url.includes("/fulfillments")), false);
+  assert.equal(urls.some(url => url.includes(secret)), false);
+});
+
 test("the hosted check records the city, the store, and the research target without sending", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "jarvis-sources-"));
   const urls = [];

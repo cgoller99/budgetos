@@ -6,6 +6,7 @@ import test from "node:test";
 import { createApp } from "../lib/app.mjs";
 import { conversationInstructions, memoriesForPrompt, think } from "../lib/brain.mjs";
 import { executeTool } from "../lib/tools.mjs";
+import { produceTaskResult } from "../lib/worker.mjs";
 import { bargeIn, holdForThought } from "../public/voice-commands.mjs";
 import { parseDuckAnswer, parseReaderLinks, parseWikiSearch, publicPageUrl } from "../lib/webSearch.mjs";
 
@@ -170,4 +171,95 @@ test("typed chat uses the stronger model, longer reply budget, and stored memory
   const reply = await chat.json();
   assert.match(reply.reply, /Decatur/);
   assert.equal(reply.reply.includes("$"), false);
+});
+
+test("an offline research task records public sources and does not invent a fact", async () => {
+  const produced = await produceTaskResult({
+    id: "research-1",
+    title: "Research cabin air filters",
+    detail: "Public pages only.",
+    businessName: "DriveNest Auto Care",
+    kind: "research",
+  }, {
+    env: {},
+    usage: usage(),
+    now: new Date("2026-12-03T16:00:00Z"),
+    fetchImpl: async (url) => {
+      if (String(url).includes("wikipedia.org")) {
+        return {
+          ok: true,
+          json: async () => ({
+            pages: [{ key: "Cabin_air_filter", title: "Cabin air filter", excerpt: "A cabin air filter cleans air entering the passenger compartment." }],
+          }),
+        };
+      }
+      return { ok: true, json: async () => ({}), text: async () => "" };
+    },
+  });
+  assert.equal(produced.usage, null);
+  assert.equal(produced.result.source, "notes");
+  assert.equal(produced.result.externalSideEffects.length, 0);
+  assert.match(produced.result.text, /Cabin air filter/);
+  assert.match(produced.result.text, /wikipedia.org\/wiki\/Cabin_air_filter/);
+  assert.match(produced.result.text, /Nothing was contacted/);
+  assert.equal(produced.result.sources[0].source, "wikipedia");
+});
+
+test("an approved task can search the public web and cannot start another tick", async () => {
+  const bodies = [];
+  let searches = 0;
+  let step = 0;
+  const produced = await produceTaskResult({
+    id: "research-2",
+    title: "Research the Federal Reserve",
+    detail: "",
+    businessName: "Buxme",
+    kind: "research",
+  }, {
+    env: { AI_GATEWAY_API_KEY: "test-key", JARVIS_DAILY_REQUEST_CAP: "6" },
+    usage: usage(),
+    now: new Date("2026-12-03T16:00:00Z"),
+    fetchImpl: async (url, options) => {
+      const address = String(url);
+      if (!address.includes("ai-gateway.vercel.sh")) {
+        if (address.includes("wikipedia.org") || address.includes("duckduckgo.com")) searches += 1;
+        return { ok: true, json: async () => ({}), text: async () => "" };
+      }
+      const body = JSON.parse(options.body);
+      bodies.push(body);
+      const names = (body.tools || []).map(tool => tool.function.name);
+      assert.equal(names.includes("search_web"), true);
+      assert.equal(names.includes("read_page"), true);
+      assert.equal(names.includes("run_work_tick"), false);
+      assert.equal(names.includes("review_task"), false);
+      step += 1;
+      if (step === 1) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            choices: [{
+              message: {
+                role: "assistant",
+                content: null,
+                tool_calls: [
+                  { id: "a", type: "function", function: { name: "search_web", arguments: "{\"query\":\"Federal Reserve\"}" } },
+                  { id: "b", type: "function", function: { name: "run_work_tick", arguments: "{}" } },
+                ],
+              },
+            }],
+            usage: { prompt_tokens: 10, completion_tokens: 8 },
+          }),
+        };
+      }
+      return answer("No sourced snippet came back. Nothing was contacted.");
+    },
+  });
+  const refused = bodies.at(-1).messages.find(message => message.role === "tool" && message.tool_call_id === "b");
+  assert.match(refused.content, /not available for this task/);
+  assert.equal(searches, 3);
+  assert.deepEqual(produced.result.toolsUsed, ["search_web"]);
+  assert.equal(produced.result.source, "gateway");
+  assert.match(produced.result.text, /Nothing was contacted/);
+  assert.equal(produced.result.externalSideEffects.length, 0);
 });

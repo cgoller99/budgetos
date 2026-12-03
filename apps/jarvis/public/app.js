@@ -893,7 +893,7 @@ function osmLink(url) {
 }
 function renderDaily() {
   const report = state.desk?.report;
-  if (!report) return el("article", { class: "panel" }, [el("h2", {}, ["Daily report"]), el("p", { class: "muted" }, ["No daily report yet. The hosted check runs once a day."])]);
+  if (!report) return el("article", { class: "panel" }, [el("h2", {}, ["Daily report"]), el("p", { class: "muted" }, ["No daily report yet. A hosted check is recorded only after it runs."])]);
   return el("article", { class: "panel" }, [
     el("h2", {}, ["Daily report"]),
     el("h3", {}, ["Accomplished"]),
@@ -1076,6 +1076,10 @@ function renderHome() {
         waiting.slice(0, 3).map(item => el("p", { class: "muted" }, [item.title])),
       ]),
       el("div", {}, [
+        el("p", { class: "kicker" }, ["Recorded results"]),
+        outcomeBlock("Failed", ["failed", "blocked"], "No failed or blocked task is stored."),
+        outcomeBlock("Decisions", ["rejected", "approved"], "No approval decision is stored."),
+        outcomeBlock("Completed", ["completed"], "No completed task is stored."),
         el("p", { class: "kicker" }, ["Live activity"]),
         recent.length ? recent.map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.message}`])) : [el("p", { class: "muted" }, ["Nothing has been recorded."])],
       ]),
@@ -1862,7 +1866,7 @@ function renderCommand() {
     el("p", { class: "headline" }, [state.desk?.choice || "Nothing new has been recorded."]),
     decisions ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Inbox"; render(); } }, [`Needs you · ${decisions}`]) : null,
     el("div", { class: "live-strip", "aria-live": "polite" }, [
-      el("p", {}, [`Done ${done} · Running ${running} · Approvals ${waiting}`]),
+      el("p", {}, [`Done ${done} · Running ${running} · Failed ${(state.tasks || []).filter(task => task.status === "failed" || task.status === "blocked").length} · Approvals ${waiting}`]),
       el("p", { class: "muted" }, [autonomy.hostedWorker?.at ? `Recorded hosted run ${formatTime(autonomy.hostedWorker.at)}` : "No hosted worker run is recorded"]),
       el("p", { class: "muted" }, [autonomy.nextTickAt ? `Planned next run ${formatTime(autonomy.nextTickAt)}` : "No next run is recorded"]),
       ...(live.length ? live.map(item => el("p", {}, [item.message])) : [el("p", { class: "muted" }, [state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"])]),
@@ -1912,22 +1916,48 @@ function renderPhoneComposer() {
     el("button", { type: "button", class: "send-btn primary", "aria-label": "Send", onclick: send }, ["↑"]),
   ]);
 }
+function outcomeLine(task) {
+  const detail = task.lastError || task.result?.text || task.result?.summary || task.result?.connectionError || "";
+  const clipped = String(detail).replace(/\s+/g, " ").trim().slice(0, 180);
+  return `${STATUS_LABEL[task.status] || task.status}: ${task.title}${clipped ? ` — ${clipped}` : ""}`;
+}
+function outcomeBlock(title, statuses, empty) {
+  const rows = (state.tasks || []).filter(task => statuses.includes(task.status));
+  const shown = rows.slice(-8).reverse();
+  return [
+    el("p", { class: "kicker" }, [`${title} · ${rows.length}`]),
+    ...(shown.length ? shown.map(task => el("p", {}, [outcomeLine(task)])) : [el("p", { class: "muted" }, [empty])]),
+    rows.length > shown.length ? el("p", { class: "muted" }, [`Latest ${shown.length} of ${rows.length}.`]) : null,
+  ];
+}
 function renderActivity() {
   const retries = state.desk?.retries || [];
-  const tasks = (state.tasks || []).filter(task => task.status !== "rejected").slice(0, 8);
   const notices = state.desk?.notifications || [];
   const memory = state.desk?.memory || [];
+  const groups = [
+    ["Failures", ["failed", "blocked"], "No failed or blocked task is stored."],
+    ["Decisions", ["rejected"], "No rejected decision is stored."],
+    ["Completed", ["completed"], "No completed task is stored."],
+    ["Open", ["proposed", "approved", "running"], "No open task is stored."],
+  ];
   return el("section", { class: "panel activity" }, [
     el("h2", {}, ["Live activity"]),
     el("p", {}, [state.desk?.choice || "No current action is recorded."]),
     notices.length ? el("div", { class: "list live-feed" }, notices.slice().reverse().map(item => el("p", {}, [`${formatTime(item.at)} · ${item.message}`]))) : el("p", { class: "muted" }, ["No live notice yet."]),
     retries.length ? el("p", {}, [`Retry queued: ${retries.map(item => item.area).join(", ")}`]) : null,
+    ...groups.flatMap(([title, statuses, empty]) => {
+      const rows = (state.tasks || []).filter(task => statuses.includes(task.status));
+      const shown = rows.slice(-8).reverse();
+      return [
+        el("h2", {}, [`${title} · ${rows.length}`]),
+        shown.length ? el("div", { class: "list" }, shown.map(taskCard)) : el("p", { class: "muted" }, [empty]),
+        rows.length > shown.length ? el("p", { class: "muted" }, [`Latest ${shown.length} of ${rows.length}.`]) : null,
+      ];
+    }),
     el("h2", {}, ["Memory"]),
     memory.length ? el("div", { class: "list" }, memory.slice().reverse().map(item => el("p", { class: "muted" }, [item.text]))) : el("p", { class: "muted" }, ["No memory note is stored yet."]),
-    el("h2", {}, ["Workers"]),
-    tasks.length ? el("div", { class: "list" }, tasks.map(taskCard)) : el("p", { class: "muted" }, ["No task has been stored."]),
     el("h2", {}, ["Recorded work"]),
-    ...(state.logs || []).slice(-6).reverse().map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.message}`])),
+    ...(state.logs || []).slice(-8).reverse().map(entry => el("p", {}, [`${formatTime(entry.at)} · ${entry.level && entry.level !== "info" ? `${entry.level} · ` : ""}${entry.message}`])),
   ]);
 }
 function renderPhoneBusinesses() {

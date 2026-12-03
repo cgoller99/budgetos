@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { connectionFor } from "./brain.mjs";
 import { think } from "./brain.mjs";
+import { searchPublicWeb } from "./webSearch.mjs";
 import { classifyJarvisTask, modelChain, riskFor, selectJarvisModel } from "./routing.mjs";
 import { readBusinessInventory } from "./inventory.mjs";
 import { BUSINESSES } from "./store.mjs";
@@ -101,6 +102,24 @@ function preparation(task) {
   };
 }
 
+const TASK_TOOLS = ["search_web", "read_page", "list_tools"];
+
+function publicFinding(web) {
+  if (!web) return "\n\nPublic search did not respond. No fact was invented. Nothing was contacted.";
+  const lines = (web.sources || []).slice(0, 4).map(source => {
+    const title = String(source.title || "Untitled page").replace(/\s+/g, " ").trim().slice(0, 160);
+    const url = source.url ? ` ${source.url}` : "";
+    const snippet = source.snippet ? ` — ${String(source.snippet).replace(/\s+/g, " ").trim().slice(0, 240)}` : "";
+    return `- ${title}${url}${snippet}`;
+  });
+  if (!lines.length) return "\n\nPublic search returned no snippet. No fact was invented. Nothing was contacted.";
+  return `\n\nPublic sources:\n${lines.join("\n")}\n\nUse only these snippets. Nothing was contacted.`;
+}
+
+function wantsPublicResearch(task) {
+  return task.kind === "research" || /\bresearch\b/i.test(`${task.title}\n${task.detail}`);
+}
+
 function notesResult(task, chain, inventory) {
   if (/\b(draft|outreach|listing|campaign|research|email|publish)\b/i.test(`${task.title}\n${task.detail}`)) {
     const facts = task.detail.trim();
@@ -165,6 +184,14 @@ export async function produceTaskResult(task, ctx) {
       kind: task.kind,
       headers: ctx.headers,
       mode: "task",
+      toolCtx: {
+        state: { tasks: [], messages: [], usage },
+        env: ctx.env,
+        fetchImpl: ctx.fetchImpl,
+        now,
+        headers: ctx.headers,
+      },
+      toolAllow: TASK_TOOLS,
     });
     if (thought.provider !== "gateway") {
       const error = new Error(thought.error || "The model did not answer.");
@@ -178,6 +205,7 @@ export async function produceTaskResult(task, ctx) {
         modelConsidered: thought.model,
         fallbacks: thought.attempted.filter(model => model !== thought.model),
         text: `${thought.reply}\n\nThis was not sent, published, purchased, or deployed.`,
+        toolsUsed: thought.toolsUsed,
         inventory,
         externalSideEffects: [],
       },
@@ -186,6 +214,14 @@ export async function produceTaskResult(task, ctx) {
     };
   }
   const prepared = notesResult(task, chain, inventory);
+  if (prepared.text && wantsPublicResearch(task)) {
+    const web = await searchPublicWeb({
+      query: `${task.title}. ${task.detail || ""}`.replace(/\s+/g, " ").trim().slice(0, 160),
+      fetchImpl: ctx.fetchImpl,
+    }).catch(() => null);
+    prepared.text += publicFinding(web);
+    prepared.sources = (web?.sources || []).slice(0, 4);
+  }
   const reason = connection.reason;
   if (prepared.coding) {
     const artifact = await writePlan(ctx.dataDir, task, chain, inventory);

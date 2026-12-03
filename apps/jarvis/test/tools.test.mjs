@@ -75,6 +75,19 @@ test("memory survives a fresh app open against the same store", async () => {
   assert.equal(desk.persistence, "file");
 });
 
+test("a planned tick is not reported as a recorded hosted run", async () => {
+  const state = baseState();
+  state.settings.nextTickAt = "2026-12-03T18:00:00.000Z";
+  state.settings.lastAutonomy = "2026-12-02T17:02:46.000Z";
+  const planned = JSON.parse(await executeTool("get_system_health", "{}", { state, env: {}, now: new Date("2026-12-03T17:00:00Z") }));
+  assert.equal(planned.autonomy.hostedSeen, false);
+  assert.equal(planned.autonomy.lastHostedTick, null);
+  state.settings.lastHostedTick = { at: "2026-12-03T17:15:00.000Z", via: "cron-secret" };
+  const recorded = JSON.parse(await executeTool("get_system_health", "{}", { state, env: {}, now: new Date("2026-12-03T17:20:00Z") }));
+  assert.equal(recorded.autonomy.hostedSeen, true);
+  assert.equal(recorded.autonomy.lastHostedTick.via, "cron-secret");
+});
+
 test("read tools return live desk and integration facts without secrets", async () => {
   const state = baseState();
   const desk = JSON.parse(await executeTool("get_business_desk", "{}", {

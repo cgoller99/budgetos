@@ -49,6 +49,10 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /Next field/);
   assert.match(script, /No hosted worker run is recorded/);
   assert.match(script, /Planned next run/);
+  assert.match(script, /No failed or blocked task is stored/);
+  assert.match(script, /No rejected decision is stored/);
+  assert.match(script, /Recorded results/);
+  assert.match(script, /A hosted check is recorded only after it runs/);
   assert.match(script, /GitHub Actions secrets/);
   assert.match(script, /Trading Intelligence/);
   assert.match(script, /maybeTick\(true\)/);

@@ -284,9 +284,10 @@ export async function executeTool(name, rawArgs, ctx) {
           autonomy: {
             nextTickAt: state.settings?.nextTickAt ?? null,
             lastAutonomy: state.settings?.lastAutonomy ?? null,
+            lastHostedTick: state.settings?.lastHostedTick ?? null,
             tickLockUntil: state.settings?.tickLockUntil ?? null,
             research: state.settings?.sources?.research ?? null,
-            hostedSeen: Boolean(state.settings?.nextTickAt || state.settings?.lastAutonomy),
+            hostedSeen: Boolean(state.settings?.lastHostedTick?.at),
           },
           counts: {
             tasks: state.tasks?.length ?? 0,
