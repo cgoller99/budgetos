@@ -301,7 +301,13 @@ async function speak(text) {
   await new Promise(resolve => {
     let settled = false;
     const finish = () => { if (settled) return; settled = true; resolve(); };
-    const timer = setTimeout(finish, Math.min(20000, 1200 + spoken.length * 45));
+    const timer = setTimeout(() => {
+      if (state.voiceDiag.playback !== "Finished") {
+        state.voiceDiag.playback = "Unconfirmed";
+        state.voiceDiag.lastError = "Device speech did not report that it finished.";
+      }
+      finish();
+    }, Math.min(20000, 1200 + spoken.length * 45));
     try {
       state.voiceDiag.tts = "Device speech";
       state.voiceDiag.lastEngine = "device";
@@ -315,17 +321,23 @@ async function speak(text) {
       item.onend = () => { clearTimeout(timer); state.voiceDiag.playback = "Finished"; finish(); };
       item.onerror = () => {
         clearTimeout(timer);
+        state.voiceDiag.playback = "Stopped";
         state.error = "Speech playback stopped. The reply is still on screen.";
         finish();
       };
       window.speechSynthesis.speak(item);
     } catch {
       clearTimeout(timer);
+      state.voiceDiag.playback = "Stopped";
       state.error = "This browser could not play speech. The reply is still on screen.";
       finish();
     }
   });
   if (sequence !== speakSeq || state.muted) return;
+  if (state.voiceDiag.playback !== "Finished") {
+    setOrb("idle");
+    return;
+  }
   setOrb(state.handsFree ? "listening" : "idle");
   if (state.handsFree) setTimeout(() => { if (!state.muted && speakSeq === sequence) startListening(); }, 400);
 }
@@ -1038,6 +1050,7 @@ function renderHome() {
       metricCard("Tasks", liveMetric("tasksActive")),
       metricCard("Approvals", liveMetric("approvals")),
       metricCard("AI spend", liveMetric("aiSpend")),
+      metricCard("Open orders", liveMetric("orders")),
     ]),
     el("div", { class: "core" }, [
       el("canvas", { width: "360", height: "360", "aria-hidden": "true" }),

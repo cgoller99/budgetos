@@ -29,11 +29,12 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
-- Active branch: `cursor/jarvis-workflow-evidence-f8a2`, from `origin/main` at `f5aed01` (merge of #225) at 2:17 PM ET.
-- Production: `f5aed01` (merge of #225) deployed to budgetos at 2:18 PM ET. Slot history and the research-evidence gate are in that deploy. Three consecutive production finishes are not yet observed. Unsigned `GET /api/cron/jarvis-priorities` returned 401 at 1:53 PM ET.
+- Active branch: `cursor/jarvis-voice-orders-f8a2`, from `origin/main` at `b63ac6e` (merge of #226).
+- Production: `b63ac6e` deployed to budgetos at 2:24 PM ET. `https://buxme.co/jarvis/app.js` returned 200 and contains "No usable evidence", "No video posted", "Evidence missing", "shippingCost", and "finished hosted". Unsigned `GET /api/cron/jarvis-priorities` returned 401 at 2:26 PM ET. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
 - Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
 - #225 `f5aed01` lets a cron or OIDC tick ignore `nextTickAt`, skips a finished 15-minute slot, reruns an unfinished slot, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count.
-- This branch keeps an unsent Vexora offer only when the prospect has a public listing and a checked website finding. The DriveNest card stores the open-order count, including zero. Marketing stays "No video posted" and product research stays "Evidence missing" until the required facts exist. Nothing is sent, purchased, or posted.
+- #226 `b63ac6e` keeps an unsent Vexora offer only when the prospect has a public listing and a checked website finding. DriveNest stores the open-order count, including zero. Marketing stays "No video posted".
+- This branch shows that count as Open orders. Device speech is Finished only when the browser reports the end. A timeout is Unconfirmed and does not start the microphone. Neural playback on production is still unproven until a signed-in Preview voice shows Finished.
 - Paper books stay frozen. No fill is recorded for an incomplete session. The Dec 3 bar is complete only after 4:00 PM ET.
 - Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. A new `lastHostedTick` after 2 Dec is not yet observed. Mail, calls, Shopify publish, and video publish stay off. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished. Supplier availability, shipping, and a Buxme source URL are not invented.
 

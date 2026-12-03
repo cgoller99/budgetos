@@ -46,6 +46,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /No usable evidence/);
   assert.match(script, /No video posted/);
   assert.match(script, /Evidence missing/);
+  assert.match(script, /Open orders/);
+  assert.match(script, /Unconfirmed/);
   assert.match(script, /Advanced to the next unfinished step/);
   assert.match(script, /research examined/);
   assert.match(script, /function voiceBrief/);
