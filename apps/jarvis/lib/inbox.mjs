@@ -43,22 +43,21 @@ export function inboxConnection(env = process.env) {
 }
 
 export function pickupDelay(now = new Date(), ahead = 0) {
-  const day = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  const windowEnd = day + 8 * 60 * 60 * 1000 - 1000;
-  const latestToday = now.getTime() < day + 7 * 60 * 60 * 1000 ? windowEnd : windowEnd + 24 * 60 * 60 * 1000;
-  const extraDays = Math.floor(Math.max(0, Number(ahead) || 0) / PER_RUN);
-  const latest = new Date(latestToday + extraDays * 24 * 60 * 60 * 1000);
-  const maxWaitMinutes = Math.max(1, Math.ceil((latest.getTime() - now.getTime()) / 60000));
+  const intervalMinutes = 15;
+  const jitterMinutes = 15;
+  const extraRuns = Math.ceil(Math.max(0, Number(ahead) || 0) / PER_RUN);
+  const maxWaitMinutes = intervalMinutes + jitterMinutes + extraRuns * intervalMinutes;
+  const latest = new Date(now.getTime() + maxWaitMinutes * 60 * 1000);
   const hours = Math.floor(maxWaitMinutes / 60);
   const minutes = maxWaitMinutes % 60;
   return {
-    schedule: "15 7 * * *",
+    schedule: "*/15 * * * *",
     perRun: PER_RUN,
     ahead: Math.max(0, Number(ahead) || 0),
-    extraDays,
+    extraDays: extraRuns,
     nextCheckBy: latest.toISOString(),
     maxWaitMinutes,
-    summary: `A reply can wait up to ${hours}h ${minutes}m. The check runs once during the 7:00 UTC hour and handles ${PER_RUN} unread messages. Later unread mail waits for the following check.`,
+    summary: `A reply can wait up to ${hours}h ${minutes}m. The hosted check runs about every 15 minutes and handles ${PER_RUN} unread messages. Later unread mail waits for the following check.`,
   };
 }
 

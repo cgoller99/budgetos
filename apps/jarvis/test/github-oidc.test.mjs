@@ -52,6 +52,13 @@ test("the cron route accepts the shared secret or this repository's tick workflo
   const workflow = await readFile(new URL("../../../.github/workflows/jarvis-autonomy-tick.yml", import.meta.url), "utf8");
   assert.match(route, /authorizeJarvisCron/);
   assert.match(route, /trigger: allowed\.via/);
+  const schedules = JSON.parse(await readFile(new URL("../../../vercel.json", import.meta.url), "utf8"));
+  assert.equal(schedules.crons, undefined);
+  assert.equal(schedules.schedules.paychecks.schedule, "0 6 * * *");
+  assert.equal(schedules.schedules.paychecks.requestMethod, "GET");
+  assert.equal(schedules.schedules["jarvis-priorities"].schedule, "*/15 * * * *");
+  assert.equal(schedules.schedules["jarvis-priorities"].path, "/api/cron/jarvis-priorities");
+  assert.equal(schedules.schedules["jarvis-priorities"].requestMethod, "GET");
   assert.match(workflow, /id-token: write/);
   assert.match(workflow, /audience=https:\/\/buxme\.co/);
   assert.doesNotMatch(workflow, /exit 0/);

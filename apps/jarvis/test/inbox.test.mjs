@@ -181,15 +181,15 @@ test("the next check reads past the first ten unread messages", async () => {
   assert.match(answerFromRecords("Who replied?", saved), /Harbor Dental/);
 });
 
-test("a lead waits until the daily window and one extra day after ten unread", () => {
-  const beforeWindow = pickupDelay(new Date("2026-11-26T06:00:00Z"), 0);
-  const afterWindow = pickupDelay(new Date("2026-11-26T08:00:00Z"), 0);
+test("a reply waits for the next 15-minute check, plus one more check after ten unread", () => {
+  const quiet = pickupDelay(new Date("2026-11-26T06:00:00Z"), 0);
+  const later = pickupDelay(new Date("2026-11-26T08:00:00Z"), 0);
   const behind = pickupDelay(new Date("2026-11-26T08:00:00Z"), 10);
-  assert.equal(beforeWindow.maxWaitMinutes <= 120, true);
-  assert.equal(afterWindow.maxWaitMinutes > 23 * 60, true);
-  assert.equal(afterWindow.maxWaitMinutes < 25 * 60, true);
+  assert.equal(quiet.maxWaitMinutes, 30);
+  assert.equal(later.maxWaitMinutes, 30);
   assert.equal(behind.extraDays, 1);
-  assert.equal(behind.maxWaitMinutes > afterWindow.maxWaitMinutes + 20 * 60, true);
+  assert.equal(behind.maxWaitMinutes, 45);
+  assert.match(quiet.summary, /every 15 minutes/);
 });
 
 test("the cron routes accept a bearer GET and do not send", async () => {
