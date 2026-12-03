@@ -43,6 +43,7 @@ import { createLimiter } from "./limits.mjs";
 import { commitApprovedSandbox } from "./gitGate.mjs";
 import { beginWorker, createTask, finishWorker, produceTaskResult, reviewTask, suggestTasks } from "./worker.mjs";
 import { createTradingStore, pushActivity } from "./trading/state.mjs";
+import { breadthPublic, durableBreadth, preferBreadth } from "./trading/breadthForward.mjs";
 import { demoPaperCycle, ingestMarkets, runPaperTick, runResearchPass, tradingDashboardModel } from "./trading/engine.mjs";
 import { EQUITY_SYMBOLS, ISOLATION_NOTE } from "./trading/constants.mjs";
 import { fetchEquityPack } from "./trading/marketData.mjs";
@@ -686,6 +687,8 @@ export function createApp(options = {}) {
           let worker = { recorded: false, note: "No autonomy store was read." };
           try {
             const day = await store.read(dayKey(new Date(nowFn())));
+            const breadth = preferBreadth(trading.breadthForward, day.settings?.breadthForward);
+            if (breadth && breadth !== trading.breadthForward) model.breadthForward = breadthPublic(breadth);
             worker = tradingActivity(day, model.breadthForward, env, new Date(nowFn()));
           } catch (error) {
             worker = { recorded: false, note: "The autonomy store could not be read.", error: String(error.message || error).slice(0, 180) };
@@ -1705,9 +1708,25 @@ export function createApp(options = {}) {
     }
     let trading = null;
     try {
+      const remembered = await store.read(today);
+      const chosen = preferBreadth(null, remembered.settings?.breadthForward);
+      if (chosen) {
+        await tradingStore.update(current => {
+          current.breadthForward = preferBreadth(current.breadthForward, chosen);
+        });
+      }
       trading = await runPaperTick({ store: tradingStore, fetchImpl, now });
+      const after = await tradingStore.read();
+      const slim = durableBreadth(after.breadthForward);
+      if (slim && JSON.stringify(slim).length < 400_000) {
+        await store.update(today, state => {
+          state.settings ??= {};
+          state.settings.breadthForward = slim;
+        });
+        trading = { ...trading, durable: store.mode, breadthSaved: true };
+      }
     } catch (error) {
-      trading = { error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false };
+      trading = { ...(trading || {}), error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false, durable: false };
     }
     const saved = await store.read(today);
     return {

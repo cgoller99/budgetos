@@ -583,6 +583,28 @@ export async function prepareBreadthForward({ state, fetchImpl = fetch, now = ne
   };
 }
 
+export function durableBreadth(state) {
+  if (!state || !Array.isArray(state.books)) return null;
+  const copy = structuredClone(state);
+  delete copy.cards;
+  copy.realMoney = false;
+  copy.leverage = false;
+  copy.ordersPlaced = 0;
+  copy.aiSpendCents = 0;
+  return copy;
+}
+
+export function preferBreadth(local, durable) {
+  const saved = durableBreadth(durable);
+  if (!saved) return local?.books ? local : null;
+  if (!local?.books) return saved;
+  const localSession = String(local.lastSession || "");
+  const savedSession = String(saved.lastSession || "");
+  if (savedSession > localSession) return saved;
+  if (savedSession === localSession && String(saved.lastCheckAt || "") > String(local.lastCheckAt || "")) return saved;
+  return local;
+}
+
 export function commitBreadthForward(state, prepared, now = new Date()) {
   if (!state.breadthForward) state.breadthForward = seedBreadthState();
   const book = state.breadthForward;

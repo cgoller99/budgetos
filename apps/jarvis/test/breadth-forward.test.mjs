@@ -8,6 +8,7 @@ import { parse } from "acorn";
 import {
   applyCompletedSession, breadthPublic, cardsFromSpark, commitBreadthForward,
   newestCompletedSession, parseYahooDaily, prepareBreadthForward, seedBreadthState, selectFromCards,
+  durableBreadth,
 } from "../lib/trading/breadthForward.mjs";
 import { historyIndex } from "../lib/trading/historyIndex.mjs";
 import { createTradingStore } from "../lib/trading/state.mjs";
@@ -257,4 +258,55 @@ test("the trading page reads stored books and the hosted tick without inventing 
   assert.equal(body.worker.errors[0], "gateway refused");
   assert.equal(body.history.realMoney, false);
   assert.equal(body.history.kind, "historical_simulation");
+});
+
+test("a hosted tick keeps the paper ledger in the durable jarvis record", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-breadth-durable-"));
+  const now = Date.parse("2026-12-03T16:00:00Z");
+  const env = {
+    NEXT_PUBLIC_SUPABASE_URL: "",
+    SUPABASE_SERVICE_ROLE_KEY: "",
+    UPSTASH_REDIS_REST_URL: "",
+    UPSTASH_REDIS_REST_TOKEN: "",
+  };
+  const fetchImpl = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  const app = createApp({ dataDir: dir, env, now: () => now, fetchImpl });
+  const seed = seedBreadthState();
+  seed.lastSession = "2026-12-03";
+  seed.lastCheckAt = "2026-12-03T15:00:00.000Z";
+  seed.books[0].equity = 11111;
+  seed.cards = { AAA: { close: 1 } };
+  await app.store.update("2026-12-03", state => {
+    state.settings.breadthForward = seed;
+  });
+  await app.tradingStore.update(current => {
+    delete current.breadthForward;
+  });
+  const tick = await app.runDayTick({ force: true, trigger: "cron-secret" });
+  assert.equal(tick.trading.paperOnly, true);
+  assert.equal(tick.trading.realMoney, false);
+  assert.equal(tick.trading.breadthSaved, true);
+  const saved = await app.store.read("2026-12-03");
+  assert.equal(saved.settings.breadthForward.lastSession, "2026-12-03");
+  assert.equal(saved.settings.breadthForward.books[0].equity, 11111);
+  assert.equal(saved.settings.breadthForward.cards, undefined);
+  assert.equal(saved.settings.breadthForward.ordersPlaced, 0);
+  assert.equal(saved.settings.lastHostedTick.via, "cron-secret");
+  assert.equal(durableBreadth(seed).cards, undefined);
+  const fresh = createApp({
+    dataDir: await mkdtemp(join(tmpdir(), "jarvis-breadth-fresh-")),
+    store: app.store,
+    env,
+    now: () => now,
+    fetchImpl,
+  });
+  const response = await fresh.handle(
+    new Request("http://jarvis.local/api/trading/state", { headers: { "x-jarvis-client": "dashboard" } }),
+    { buxme: "required", userId: "owner-1" },
+  );
+  const body = await response.json();
+  assert.equal(body.breadthForward.lastSession, "2026-12-03");
+  assert.equal(body.breadthForward.books[0].equity, 11111);
+  assert.equal(body.realMoneyEnabled, false);
+  assert.equal(body.worker.lastHostedTick.via, "cron-secret");
 });
