@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { applyVault, connectionGuide, publicIntegrations, saveVault } from "../lib/vault.mjs";
+import { applyVault, connectionGuide, ownerChecklist, publicIntegrations, saveVault } from "../lib/vault.mjs";
 
 const access = { buxme: "required", userId: "demo-admin" };
 const secret = "shpat-should-never-leak";
@@ -51,6 +51,13 @@ test("guided setup lists authorize links and missing reasons without secrets", (
   assert.equal(shown.guide.missing.length, 4);
   assert.equal(shown.activation.steps.length >= 4, true);
   assert.equal(JSON.stringify(shown).includes("shpat"), false);
+  const list = ownerChecklist();
+  assert.equal(list[0].id, "postal");
+  assert.match(list.map(item => item.url).join(" "), /environment-variables/);
+  assert.match(list.map(item => item.url).join(" "), /unungx-1m/);
+  assert.match(list.map(item => item.instruction).join(" "), /JARVIS_DAILY_SPEND_CENTS/);
+  assert.match(list.map(item => item.instruction).join(" "), /budgetos-lskx/);
+  assert.equal(JSON.stringify(list).includes("sk-"), false);
 });
 
 test("saving integrations remembers source probes without leaking secrets", async () => {

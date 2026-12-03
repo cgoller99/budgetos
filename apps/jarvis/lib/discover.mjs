@@ -31,19 +31,38 @@ export function pipeline(state) {
     else if (lead.stage === "quoted") counts.quotes += 1;
     else if (lead.stage === "replied" || lead.stage === "responded") counts.replies += 1;
     else if (contacted || lead.stage === "contacted") counts.contacted += 1;
-    else if (lead.source === "openstreetmap" && lead.stage === "discovered") counts.discovered += 1;
+    else if ((lead.source === "openstreetmap" || lead.source === "public-request") && lead.stage === "discovered") counts.discovered += 1;
     if (contacted && (lead.stage === "deposit" || lead.stage === "sold") && Number.isInteger(lead.depositCents) && lead.depositCents > 0) counts.revenueCents += lead.depositCents;
   }
   const priced = (state.drafts ?? []).filter(draft => draft.business === "website-agency" && /^Offer for /.test(draft.title ?? "") && /\$\s?\d/.test(draft.body ?? "")).length;
   if (!counts.quotes) counts.quotes = priced;
   return counts;
 }
+function offerRank(state, draft) {
+  const lead = (state.leads ?? []).find(item => item.id === draft.leadId);
+  const email = Boolean(String(lead?.email || "").trim());
+  const request = lead?.source === "public-request" ? 4 : 0;
+  return request + (email ? 3 : 0) + (lead && usableProspect(lead) ? 2 : 0);
+}
+function nextOffer(state) {
+  return (state.drafts ?? [])
+    .map((draft, index) => ({ draft, index }))
+    .filter(row => row.draft.kind === "offer" && row.draft.status === "draft")
+    .sort((a, b) => offerRank(state, b.draft) - offerRank(state, a.draft) || a.index - b.index)[0]?.draft || null;
+}
 export function chooseWork(state) {
   const waiting = (state.drafts ?? []).find(draft => draft.status === "needs-christian");
   if (waiting) return { business: waiting.business, reason: `${waiting.title} is the next step. It needs your approval before anything is sent.` };
-  const offer = (state.drafts ?? []).find(draft => draft.kind === "offer" && draft.status === "draft");
-  if (offer) return { business: "website-agency", reason: `${offer.title} needs a price you approve. Nothing has been sent, and this is not revenue.` };
-  const open = (state.leads ?? []).find(lead => lead.source === "openstreetmap" && lead.stage === "discovered" && lead.contacted !== true && !(state.drafts ?? []).some(draft => draft.leadId === lead.id));
+  const offer = nextOffer(state);
+  if (offer) {
+    const lead = (state.leads ?? []).find(item => item.id === offer.leadId);
+    const reach = String(lead?.email || "").trim() ? "A public email is saved." : "No public email is saved.";
+    const gate = /JARVIS_POSTAL_ADDRESS|Outreach is not sent/i.test(state.settings?.sources?.outreach?.reason || "")
+      ? "Sending waits on the postal address in Settings."
+      : "Nothing has been sent, and this is not revenue.";
+    return { business: "website-agency", reason: `${offer.title} needs a price you approve. ${reach} ${gate}` };
+  }
+  const open = (state.leads ?? []).find(lead => (lead.source === "openstreetmap" || lead.source === "public-request") && lead.stage === "discovered" && lead.contacted !== true && !(state.drafts ?? []).some(draft => draft.leadId === lead.id));
   if (open) return { business: "website-agency", reason: `Prepare an offer for ${open.name}. They have not been contacted, so this is not revenue.` };
   const issue = (state.issues ?? []).find(item => item.status === "open");
   if (issue) return { business: issue.business || "drivenest", reason: `${issue.title} Nothing will be purchased.` };
@@ -68,12 +87,12 @@ function blockedLines(extra = []) {
 }
 function pushReport(state, now, accomplished, extra = []) {
   state.reports ??= [];
-  const offer = (state.drafts ?? []).find(item => item.kind === "offer" && item.status === "draft");
+  const offer = nextOffer(state);
   const report = {
     id: randomUUID(), at: new Date(now).toISOString(), accomplished, blocked: blockedLines(extra), sent: false,
     needsApproval: (state.drafts ?? []).filter(draft => draft.status === "needs-christian" || (draft.kind === "offer" && draft.status === "draft")).map(draft => draft.title),
     pipeline: pipeline(state), choice: chooseWork(state).reason, offer: offer ? { title: offer.title, body: offer.body } : null,
-    prospects: (state.leads ?? []).filter(lead => lead.source === "openstreetmap" && (lead.stage === "discovered" || lead.stage === "checked") && lead.contacted !== true).slice(-8).map(lead => ({ name: lead.name, industry: lead.industry, evidence: lead.evidence, sourceUrl: lead.sourceUrl })),
+    prospects: (state.leads ?? []).filter(lead => (lead.source === "openstreetmap" || lead.source === "public-request") && (lead.stage === "discovered" || lead.stage === "checked") && lead.contacted !== true).slice(-8).map(lead => ({ name: lead.name, industry: lead.industry, evidence: lead.evidence, sourceUrl: lead.sourceUrl })),
   };
   state.reports.push(report);
   if (state.reports.length > 14) state.reports.splice(0, state.reports.length - 14);
