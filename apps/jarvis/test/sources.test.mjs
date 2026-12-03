@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
 import { nextResearch } from "../lib/places.mjs";
-import { agencyArea, assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, researchNote } from "../lib/sources.mjs";
+import { agencyArea, assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "../lib/sources.mjs";
 import { answerFromRecords, businessDesk } from "../lib/operator.mjs";
 
 const secret = "token-should-stay-out-of-urls";
@@ -217,7 +217,15 @@ test("research is successful only when a business has usable evidence", async ()
   assert.equal(shop.shipping, 8.5);
   const sourced = assessResearch({ shop, buxme: { connected: true, subscriptions: 0 }, env: { JARVIS_BUXME_SOURCE: "https://cdn.example/frame.png" } });
   assert.equal(sourced.drivenest.ok, true);
+  assert.equal(sourced.vexora.ok, false);
+  assert.equal(sourced.successful, true);
   assert.equal(sourced.buxme.ok, false);
+  const state = { settings: {}, reports: [] };
+  rememberSources(state, {
+    research: { day: "2026-12-03", examined: 1, prospects: 0, discovered: 0, successful: true, vexora: false, note: "DriveNest only." },
+  }, new Date("2026-12-03T18:00:00.000Z"));
+  assert.equal(state.settings.sources.research.successful, true);
+  assert.equal(state.settings.sources.research.vexora, false);
   assert.match(sourced.buxme.reason, /authorized publishing destination/);
   assert.equal(urls.some(url => url.includes("/fulfillments")), false);
   const hidden = [];
