@@ -109,6 +109,19 @@ One series, STI, jumps from $5.04 to $22.71 on June 4, 2026 with an implausible 
 
 Consistent positive months without a large drawdown did not show up. The only family-adjusted stock win gave back more than half the account on the way up and was negative over the latest 90 days. The smoother ETF book did not clear a statistical test against the market.
 
+The six models were then shown only their training results and asked to rewrite the rule. That call spent $0.08 on December 2, 2026, at 7:33 PM Eastern. The day total is $1.56 and the month total is $1.56. Three notes were cut off by the token limit. The numbers in those replies were complete. A 40-bar hold and invested weights of 0.85 and 0.90 are not on the search grid, so the stored copy snapped them. The test below uses the numbers the models wrote. Each rule was scored once. None of the six clears a six-test correction, and none clears a 30-test correction that also counts the earlier locked books.
+
+| Model | What changed | Ending | Net | Max drawdown | Win rate | Profit factor | Costs | Up months | Sharpe | Sortino | p vs equal weight |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Luna | 120-day large-cap momentum, 20 names, risk-on, fully invested | $39,687.75 | $29,687.75 | 34.3% | 56.3% | 3.47 | $262.61 | 22/35 | 1.19 | 1.21 | 0.056 |
+| Astra | same family, 10% stop | $33,217.31 | $23,217.31 | 30.8% | 45.9% | 2.70 | $278.01 | 21/35 | 1.12 | 1.13 | 0.086 |
+| Sol | same family, 75% invested, 10% stop | $26,503.16 | $16,503.16 | 27.7% | 45.9% | 2.61 | $215.10 | 21/35 | 1.02 | 1.02 | 0.151 |
+| Opus | 40-bar hold, 90% invested, 15% stop | $25,603.02 | $15,603.02 | 39.4% | 47.8% | 2.26 | $182.83 | 19/35 | 0.92 | 0.93 | 0.162 |
+| Sonnet | 40-bar hold, any cap, 85% invested, 15% stop | $15,063.55 | $5,063.55 | 32.3% | 36.2% | 1.39 | $255.59 | 18/35 | 0.46 | 0.47 | 0.767 |
+| GPT-4o Mini | 60-bar hold, 10 names, 10% stop, any regime | $11,354.75 | $1,354.75 | 36.0% | 18.2% | 1.14 | $211.85 | 16/35 | 0.15 | 0.16 | 0.686 |
+
+Luna's rewrite made more than its first rule. Astra's drawdown fell from 44.4% to 30.8% while the profit fell by about $1,000. Sol, Opus, Sonnet, and Mini all made less than their first rules. Mini's 10% stop turned the win rate into 18.2% and finished behind SPY. The largest revised winners are still LITE, SNDK, WDC, CIEN, and BE. An equal-weight blend of the six rewrites ended at $23,692.73, up $13,692.73, with a 28.8% drawdown, Sharpe 0.90, and a p-value of 0.208. That blend made less than the blend of the six original rules and less than Luna alone. The rewrites did not find a new opportunity. They moved toward the same long large-cap momentum rule, and the untouched test did not confirm the changes.
+
 ## Security / isolation
 
 - `realMoneyEnabled` forced false; emergency stop / pause controls
