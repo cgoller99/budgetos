@@ -43,6 +43,7 @@ import { createLimiter } from "./limits.mjs";
 import { commitApprovedSandbox } from "./gitGate.mjs";
 import { beginWorker, createTask, finishWorker, produceTaskResult, reviewTask, suggestTasks } from "./worker.mjs";
 import { createTradingStore, pushActivity } from "./trading/state.mjs";
+import { breadthPublic, durableBreadth, preferBreadth } from "./trading/breadthForward.mjs";
 import { demoPaperCycle, ingestMarkets, runPaperTick, runResearchPass, tradingDashboardModel } from "./trading/engine.mjs";
 import { EQUITY_SYMBOLS, ISOLATION_NOTE } from "./trading/constants.mjs";
 import { fetchEquityPack } from "./trading/marketData.mjs";
@@ -54,6 +55,61 @@ const DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" });
 
 function dayKey(now) {
   return DAY.format(now);
+}
+
+function tradingActivity(day, breadth, env, now) {
+  const settings = day?.settings || {};
+  const tasks = Array.isArray(day?.tasks) ? day.tasks : [];
+  const usage = openUsage(day?.usage, now);
+  const ceiling = spendCeiling(env);
+  const hosted = settings.lastHostedTick || null;
+  const models = Object.entries(usage.byModel || {}).map(([name, row]) => ({
+    name,
+    costCents: Number.isFinite(Number(row?.cents)) ? Number(row.cents) : null,
+    requests: Number(row?.requests) || 0,
+    errors: Number(row?.errors) || 0,
+    recorded: true,
+  }));
+  return {
+    recorded: Boolean(hosted || settings.lastAutonomy || breadth?.lastCheckAt),
+    current: breadth?.lastCheckAt ? breadth.status || "checked" : "No trading check is recorded in this store.",
+    note: breadth?.note || null,
+    lastHostedTick: hosted,
+    lastAutonomy: settings.lastAutonomy || null,
+    nextTickAt: settings.nextTickAt || null,
+    nextTickLabel: settings.nextTickAt
+      ? "Recorded by the last tick as the next planned run. It is not itself a completed run."
+      : "No next run is recorded.",
+    schedule: "Planned, not a recorded run: GitHub Actions at minutes 5, 20, 35, and 50, and the Vercel cron at 2:15 AM Eastern.",
+    tasks: {
+      completed: tasks.filter(task => task.status === "completed").length,
+      failed: tasks.filter(task => task.status === "failed").length,
+      blocked: tasks.filter(task => task.status === "blocked").length,
+      recent: tasks.slice(-8).reverse().map(task => ({
+        id: task.id,
+        title: task.title || "Untitled task",
+        status: task.status,
+        at: task.updatedAt || task.reviewedAt || task.createdAt || null,
+        error: task.error ? String(task.error).slice(0, 240) : null,
+        attempts: Number(task.attempts) || 0,
+        model: typeof task.model === "string" ? task.model : null,
+        recorded: true,
+      })),
+    },
+    errors: (usage.errors || []).slice(-5).map(error => (
+      typeof error === "string" ? error : String(error?.message || error?.error || "Recorded error").slice(0, 240)
+    )),
+    spend: {
+      dayCents: usage.spendCents,
+      monthCents: usage.monthSpendCents,
+      dayCeilingCents: ceiling.cents,
+      monthCeilingCents: ceiling.monthlyCents,
+      byModel: models,
+      tradingCents: breadth?.aiSpendCents || 0,
+      recorded: true,
+    },
+    market: breadth?.lastProbe || null,
+  };
 }
 
 function modelRoutes(env) {
@@ -627,8 +683,19 @@ export function createApp(options = {}) {
       if (path.startsWith("/api/trading")) {
         if (request.method === "GET" && path === "/api/trading/state") {
           const trading = await tradingStore.read();
+          const model = tradingDashboardModel(trading);
+          let worker = { recorded: false, note: "No autonomy store was read." };
+          try {
+            const day = await store.read(dayKey(new Date(nowFn())));
+            const breadth = preferBreadth(trading.breadthForward, day.settings?.breadthForward);
+            if (breadth && breadth !== trading.breadthForward) model.breadthForward = breadthPublic(breadth);
+            worker = tradingActivity(day, model.breadthForward, env, new Date(nowFn()));
+          } catch (error) {
+            worker = { recorded: false, note: "The autonomy store could not be read.", error: String(error.message || error).slice(0, 180) };
+          }
           return json({
-            ...tradingDashboardModel(trading),
+            ...model,
+            worker,
             isolation: ISOLATION_NOTE,
             realMoneyEnabled: false,
           });
@@ -1641,9 +1708,25 @@ export function createApp(options = {}) {
     }
     let trading = null;
     try {
+      const remembered = await store.read(today);
+      const chosen = preferBreadth(null, remembered.settings?.breadthForward);
+      if (chosen) {
+        await tradingStore.update(current => {
+          current.breadthForward = preferBreadth(current.breadthForward, chosen);
+        });
+      }
       trading = await runPaperTick({ store: tradingStore, fetchImpl, now });
+      const after = await tradingStore.read();
+      const slim = durableBreadth(after.breadthForward);
+      if (slim && JSON.stringify(slim).length < 400_000) {
+        await store.update(today, state => {
+          state.settings ??= {};
+          state.settings.breadthForward = slim;
+        });
+        trading = { ...trading, durable: store.mode, breadthSaved: true };
+      }
     } catch (error) {
-      trading = { error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false };
+      trading = { ...(trading || {}), error: String(error.message || error).slice(0, 200), paperOnly: true, realMoney: false, durable: false };
     }
     const saved = await store.read(today);
     return {

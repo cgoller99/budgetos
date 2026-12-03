@@ -1,0 +1,368 @@
+{
+  "realMoney": false,
+  "leverage": false,
+  "ordersPlaced": 0,
+  "autoReload": "left_disabled",
+  "aiSpendCents": 0,
+  "startedAt": "2026-12-03T02:36:42.738Z",
+  "scoredThrough": "2026-12-02",
+  "horizonDays": 90,
+  "horizonThrough": "2027-03-02",
+  "status": "waiting_for_session_after_test",
+  "note": "Four independent paper books opened at $10,000. Targets are the frozen rules' latest close. Nothing is filled until a daily bar after the historical test. Past test profits are not carried forward.",
+  "books": [
+    {
+      "id": "large-cap-momentum",
+      "label": "120-day large-cap momentum, five names, 60-day hold",
+      "spec": {
+        "signal": "momentum",
+        "lookback": 120,
+        "hold": 60,
+        "topK": 5,
+        "regime": "any",
+        "liquidity": "any",
+        "cap": "large",
+        "stopPct": 0,
+        "minScore": 0,
+        "gross": 1,
+        "allocation": "equal"
+      },
+      "startingCash": 10000,
+      "cash": 10000,
+      "equity": 10000,
+      "positions": [],
+      "pendingSignalDate": "2026-12-02",
+      "pendingTargets": [
+        {
+          "symbol": "MRNA",
+          "targetWeight": 0.2
+        },
+        {
+          "symbol": "CRL",
+          "targetWeight": 0.2
+        },
+        {
+          "symbol": "OKTA",
+          "targetWeight": 0.2
+        },
+        {
+          "symbol": "VEEV",
+          "targetWeight": 0.2
+        },
+        {
+          "symbol": "PTC",
+          "targetWeight": 0.2
+        }
+      ],
+      "trades": [],
+      "costs": 0,
+      "realizedPnl": 0,
+      "weeks": [
+        {
+          "week": "2026-11-30",
+          "pnl": 0,
+          "costs": 0,
+          "note": "No session after the historical test has closed."
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-12",
+          "pnl": 0,
+          "costs": 0,
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "luna-original",
+      "label": "Luna's original relative-strength rule",
+      "spec": {
+        "market": "stocks",
+        "signal": "relative_strength",
+        "lookback": 60,
+        "hold": 20,
+        "topK": 20,
+        "regime": "any",
+        "liquidity": "liquid",
+        "cap": "any",
+        "stopPct": 0.1,
+        "minScore": 0.02,
+        "gross": 0.75,
+        "allocation": "equal"
+      },
+      "startingCash": 10000,
+      "cash": 10000,
+      "equity": 10000,
+      "positions": [],
+      "pendingSignalDate": "2026-12-02",
+      "pendingTargets": [
+        {
+          "symbol": "MRNA",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "PTC",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "VFC",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "BOX",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "EPAM",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "WING",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "SN",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "CBRL",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "BSY",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "CROX",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "APP",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "ACN",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "YOU",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "BILL",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "GKOS",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "ADT",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "SEZL",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "RRC",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "S",
+          "targetWeight": 0.038
+        },
+        {
+          "symbol": "OKTA",
+          "targetWeight": 0.038
+        }
+      ],
+      "trades": [],
+      "costs": 0,
+      "realizedPnl": 0,
+      "weeks": [
+        {
+          "week": "2026-11-30",
+          "pnl": 0,
+          "costs": 0,
+          "note": "No session after the historical test has closed."
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-12",
+          "pnl": 0,
+          "costs": 0,
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "astra-original",
+      "label": "Astra's original 120-day momentum rule",
+      "spec": {
+        "market": "stocks",
+        "signal": "momentum",
+        "lookback": 120,
+        "hold": 20,
+        "topK": 20,
+        "regime": "any",
+        "liquidity": "liquid",
+        "cap": "any",
+        "stopPct": 0,
+        "minScore": 0,
+        "gross": 1,
+        "allocation": "equal"
+      },
+      "startingCash": 10000,
+      "cash": 10000,
+      "equity": 10000,
+      "positions": [],
+      "pendingSignalDate": "2026-12-02",
+      "pendingTargets": [
+        {
+          "symbol": "MRNA",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "GKOS",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "ANF",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "CHYM",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "U",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "ELF",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "RNG",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "BOX",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "CRL",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "BILL",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "QLYS",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "SN",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "PAYC",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "MANH",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "DOCU",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "OKTA",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "EPAM",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "S",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "PCTY",
+          "targetWeight": 0.05
+        },
+        {
+          "symbol": "VEEV",
+          "targetWeight": 0.05
+        }
+      ],
+      "trades": [],
+      "costs": 0,
+      "realizedPnl": 0,
+      "weeks": [
+        {
+          "week": "2026-11-30",
+          "pnl": 0,
+          "costs": 0,
+          "note": "No session after the historical test has closed."
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-12",
+          "pnl": 0,
+          "costs": 0,
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "etf-momentum",
+      "label": "120-day ETF momentum, three names, 60-day hold",
+      "spec": {
+        "signal": "momentum",
+        "lookback": 120,
+        "hold": 60,
+        "topK": 3,
+        "regime": "any",
+        "liquidity": "very_liquid",
+        "cap": "any",
+        "stopPct": 0,
+        "minScore": 0.05,
+        "gross": 1,
+        "allocation": "equal"
+      },
+      "startingCash": 10000,
+      "cash": 10000,
+      "equity": 10000,
+      "positions": [],
+      "pendingSignalDate": "2026-12-02",
+      "pendingTargets": [],
+      "trades": [],
+      "costs": 0,
+      "realizedPnl": 0,
+      "weeks": [
+        {
+          "week": "2026-11-30",
+          "pnl": 0,
+          "costs": 0,
+          "note": "No session after the historical test has closed."
+        }
+      ],
+      "months": [
+        {
+          "month": "2026-12",
+          "pnl": 0,
+          "costs": 0,
+          "partial": true
+        }
+      ]
+    }
+  ]
+}

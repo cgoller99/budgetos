@@ -10,7 +10,9 @@ import { maybeMilestone, pushActivity } from "./state.mjs";
 import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./review.mjs";
 import { snapshot } from "./indicators.mjs";
 import { simulationDashboard } from "./simulationReport.mjs";
+import { historyIndex } from "./historyIndex.mjs";
 import { prepareForwardUpdate, commitForward } from "./forward.mjs";
+import { prepareBreadthForward, commitBreadthForward, breadthPublic } from "./breadthForward.mjs";
 
 function bookComparison(portfolio, snap, bars, label, symbol) {
   const bench = passiveBuyHold(bars, { startingCash: snap.startingCash || 1000, costModel: portfolio?.costModel || "crypto" });
@@ -184,6 +186,13 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
   }
   let equityPack = null;
   let equityError = "";
+  let breadthPrepared = null;
+  try {
+    const preview = await store.read();
+    breadthPrepared = await prepareBreadthForward({ state: preview.breadthForward, fetchImpl, now });
+  } catch {
+    breadthPrepared = { session: null, reason: "Breadth forward check failed. Books were left unchanged." };
+  }
   try {
     const preview = await store.read();
     const index = Number(preview.equityFocusIndex) || 0;
@@ -306,6 +315,13 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
       pushActivity(current, `Forward paper check skipped: ${String(error.message || error).slice(0, 160)}.`, "warn");
     }
 
+    try {
+      const breadth = commitBreadthForward(current, breadthPrepared, now);
+      if (breadth.applied) pushActivity(current, `Forward breadth books marked through ${breadth.session}. Paper only. No rule was refit.`);
+    } catch (error) {
+      pushActivity(current, `Forward breadth check skipped: ${String(error.message || error).slice(0, 160)}.`, "warn");
+    }
+
     current.tradeReview = reviewUnsuccessfulTrades(current.portfolio.closed || [], 12);
     current.observations.push({
       at: now.toISOString(),
@@ -328,6 +344,13 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
     errors: data.errors,
     agents: { whale: agents.whale, sentiment: agents.sentiment },
     tradeReview: state.tradeReview || null,
+    breadth: {
+      realMoney: false,
+      aiSpendCents: 0,
+      status: state.breadthForward?.status || null,
+      lastSession: state.breadthForward?.lastSession || null,
+      books: (state.breadthForward?.books || []).map(book => ({ id: book.id, equity: book.equity, costs: book.costs })),
+    },
     paperOnly: true,
     realMoney: false,
     aiSpendUsed: false,
@@ -424,6 +447,8 @@ export function tradingDashboardModel(state) {
     lastBacktestAt: state.lastBacktestAt,
     aiSpendUsed: false,
     simulation: simulationDashboard(),
+    history: historyIndex(),
+    breadthForward: breadthPublic(state.breadthForward),
     simulationForward: state.simulationForward
       ? {
         realMoney: false,

@@ -1,5 +1,11 @@
 const root = document.getElementById("root");
-const state = { data: null, error: "", notice: "", speaking: false };
+const state = {
+  data: null,
+  error: "",
+  notice: "",
+  speaking: false,
+  view: { book: "combined", portfolio: "all", strategy: "all", asset: "", from: "", to: "", limit: 40 },
+};
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -130,6 +136,7 @@ async function speak(text) {
 }
 
 function render() {
+  const scrollY = window.scrollY;
   const data = state.data;
   const portfolio = data?.portfolio || {};
   const symbol = Object.keys(data?.candles || {})[0] || "BTCUSDT";
@@ -159,6 +166,8 @@ function render() {
       el("div", { class: "banner" }, [
         "Two virtual accounts start at $1,000 each: crypto and US stocks/ETFs. Max 0.5% risk/trade, 3% daily loss, 10% drawdown, no leverage, no real-money execution. Stocks trade only in the regular US session.",
       ]),
+      forwardBlock(data?.breadthForward, data?.worker),
+      historyBlock(data?.history),
       el("section", { class: "panel" }, [
         el("h2", {}, ["Books versus passive benchmarks"]),
         el("p", { class: "muted" }, [data?.equityHistoryNote || ""]),
@@ -257,8 +266,11 @@ function render() {
   ]));
 
   requestAnimationFrame(() => {
+    window.scrollTo(0, scrollY);
     drawCandles(document.getElementById("candles"), bars);
     drawEquity(document.getElementById("equity"), data?.equityCurve || []);
+    const forward = document.getElementById("forward-chart");
+    if (forward) drawForward(forward, data?.breadthForward, state.view.book);
     const simCurve = document.getElementById("sim-equity");
     const refinedCurve = document.getElementById("sim-equity-refined");
     if (simCurve) drawEquity(simCurve, data?.simulation?.autonomous?.windows?.walk_forward?.equityCurve || []);
@@ -307,6 +319,299 @@ function compareBlock(compare) {
     el("h3", {}, ["15-minute holdout"]),
     table(["Symbol", "Interval", "Strategy", "Trades", "Net"], intraday, "No intraday holdout stored."),
     ...(compare.sources || []).map(source => el("p", { class: "muted" }, [`${source.name}: ${source.note}`])),
+  ]);
+}
+
+function when(value) {
+  if (!value) return "Not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return `${date.toLocaleString("en-US", { timeZone: "America/New_York" })} ET`;
+}
+
+function markedText(marked, value) {
+  return marked ? pct(value) : "No session marked";
+}
+
+function tag(kind, text) {
+  return el("span", { class: `tag ${kind}` }, [text]);
+}
+
+function bookCard(book, marked) {
+  return el("article", { class: "book-card" }, [
+    tag(marked ? "recorded" : "planned", marked ? "Recorded" : "Opening record"),
+    el("h3", {}, [book.label]),
+    el("p", {}, [`Start ${money(book.startingCash)} · Value ${money(book.equity)}`]),
+    el("p", {}, [`Cash ${money(book.cash)} · Invested ${money(book.invested)}`]),
+    el("p", {}, [`Day ${markedText(marked, book.dayReturn)} · Week ${markedText(marked, book.weekReturn)}`]),
+    el("p", {}, [`Month ${markedText(marked, book.monthReturn)} · All time ${markedText(marked, book.allTimeReturn)}`]),
+    el("p", {}, [`Realized ${signedMoney(book.realizedPnl)} · Unrealized ${signedMoney(book.unrealizedPnl)}`]),
+    el("p", {}, [`Max drawdown ${pct(book.maxDrawdown)} · Exposure ${pct(book.exposure)} · Costs ${money(book.costs)}`]),
+    book.rule ? el("p", { class: "muted" }, [book.rule]) : null,
+  ]);
+}
+
+function drawForward(canvas, report, bookId) {
+  const ctx = canvas.getContext("2d");
+  const dpr = window.devicePixelRatio || 1;
+  const width = canvas.clientWidth;
+  const height = canvas.clientHeight;
+  canvas.width = Math.floor(width * dpr);
+  canvas.height = Math.floor(height * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  const book = (report?.books || []).find(item => item.id === bookId);
+  const points = bookId === "combined"
+    ? (report?.curve || [])
+    : bookId === "SPY"
+      ? (report?.benchmark?.daily || [])
+      : (book?.daily || []);
+  if (!points.length) {
+    ctx.fillStyle = "#93a9ba";
+    ctx.fillText("No completed session is stored yet.", 16, 28);
+    return;
+  }
+  drawEquity(canvas, points);
+}
+
+function liveTradeRow(book, trade) {
+  return [
+    "Not recorded",
+    trade.symbol,
+    trade.side === "short" ? "Sell / short" : "Buy / long",
+    trade.entryPrice == null ? "Not recorded" : money(trade.entryPrice),
+    trade.exit ? (trade.exitPrice == null ? "Not recorded" : money(trade.exitPrice)) : "Open",
+    trade.size == null ? "Not recorded" : money(trade.size),
+    `${trade.entry || "—"} → ${trade.exit || "open"}`,
+    trade.fees == null ? "Not recorded" : money(trade.fees),
+    trade.fees == null ? "Not recorded separately" : "Included in the fee",
+    trade.pnl == null ? "Open" : signedMoney(trade.pnl),
+    book.label,
+    trade.reason || "Not recorded",
+    trade.risk || "Not recorded",
+  ];
+}
+
+function forwardBlock(report, worker) {
+  if (!report?.books?.length) return null;
+  const view = state.view;
+  const marked = (report.curve || []).length > 0;
+  const combined = { ...report.combined, label: "Combined" };
+  const weeks = (report.weeks || []).map(row => [
+    row.week,
+    signedMoney(row["large-cap-momentum"]),
+    signedMoney(row["luna-original"]),
+    signedMoney(row["astra-original"]),
+    signedMoney(row["etf-momentum"]),
+    signedMoney(row.SPY),
+  ]);
+  const days = (report.books[0]?.daily || []).slice(-12).map(row => {
+    const cells = [row.date];
+    for (const book of report.books) {
+      const match = (book.daily || []).find(item => item.date === row.date);
+      cells.push(match ? signedMoney(match.pnl) : "—");
+    }
+    const spy = (report.benchmark?.daily || []).find(item => item.date === row.date);
+    cells.push(spy ? signedMoney(spy.pnl) : "—");
+    return cells;
+  });
+  const positions = report.books.flatMap(book => (book.positions || []).map(position => [
+    position.symbol,
+    "Buy / long",
+    position.entry || "—",
+    position.entryPrice == null ? "Not recorded" : money(position.entryPrice),
+    money(position.size),
+    signedMoney(position.unrealizedPnl),
+    book.label,
+  ]));
+  const pending = report.books.flatMap(book => (book.pendingTargets || []).map(target => [
+    target.symbol,
+    book.label,
+    target.targetWeight == null ? "—" : pct(target.targetWeight),
+    "Planned, not filled",
+  ]));
+  const trades = report.books.flatMap(book => (book.trades || []).map(trade => liveTradeRow(book, trade)));
+  const decisions = report.books.flatMap(book => (book.decisions || []).map(decision => [
+    book.label,
+    decision.session || "—",
+    decision.symbol || "Cross-section",
+    decision.action || "—",
+    decision.kept ? `${decision.kept.length} names kept` : decision.reason || "—",
+  ]));
+  const chartChoices = [
+    ["combined", "Combined"],
+    ...report.books.map(book => [book.id, book.label]),
+    ["SPY", "SPY"],
+  ];
+  const spend = worker?.spend;
+  const held = report.books.flatMap(book => (book.positions || []).map(position => position.symbol));
+  const watched = report.books.flatMap(book => (book.pendingTargets || []).map(target => target.symbol));
+  return el("section", { class: "panel", id: "forward-books" }, [
+    el("h2", {}, ["Forward paper books"]),
+    el("p", { class: "banner" }, ["Paper simulation of four $10,000 accounts. These figures are not real-money performance and are separate from the $1,000 crypto and stock books."]),
+    el("p", { class: "muted" }, [
+      `${report.worker} Last recorded check ${when(report.lastCheckAt)}. Last marked session ${report.lastSession || "none"}. Signal session ${report.scoredThrough}. Horizon ${report.horizonThrough}.`,
+    ]),
+    el("p", {}, [report.note || ""]),
+    el("div", { class: "book-grid" }, [
+      bookCard(combined, marked),
+      ...report.books.map(book => bookCard(book, (book.daily || []).length > 0)),
+    ]),
+    el("h3", {}, ["Performance"]),
+    el("div", { class: "row" }, chartChoices.map(([id, label]) => el("button", {
+      "aria-pressed": view.book === id ? "true" : "false",
+      onclick: () => { view.book = id; render(); },
+    }, [label]))),
+    el("canvas", { class: "chart", id: "forward-chart" }),
+    el("p", { class: "muted" }, [marked
+      ? "Recorded session closes. The selected line is the stored equity."
+      : "The chart stays empty until a hosted tick records a completed session. Opening balances above are the stored starting cash, not a filled result."]),
+    el("h3", {}, ["Open positions"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Ticker", "Side", "Session", "Entry", "Size", "Unrealized", "Strategy"], positions, "No open position is stored."),
+    ]),
+    el("h3", {}, ["Pending simulated orders"]),
+    tag("planned", "Planned"),
+    el("div", { class: "table-wrap" }, [
+      table(["Ticker", "Strategy", "Target weight", "Status"], pending, "No planned order is waiting. A book with an empty target list is a stored decision to stay in cash once the next session is marked."),
+    ]),
+    el("h3", {}, ["Recorded forward trades"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Name", "Ticker", "Side", "Entry", "Exit", "Size", "Session", "Fees", "Slippage", "P/L", "Strategy", "Reason", "Risk"], trades, "No simulated fill is stored."),
+    ]),
+    el("h3", {}, ["Evaluated and not traded"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Book", "Session", "Ticker", "Action", "Reason"], decisions, "No rejection is stored yet. The pending list is the frozen selection, and it is not a fill."),
+    ]),
+    el("h3", {}, ["Daily results"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Session", ...report.books.map(book => book.label), "SPY"], days, "No completed session after the historical test."),
+    ]),
+    el("h3", {}, ["Weekly comparison"]),
+    el("div", { class: "table-wrap" }, [
+      table(["Week", "Large-cap", "Luna", "Astra", "ETF", "SPY"], weeks, "No forward week has a recorded result beyond the stored opening week."),
+    ]),
+    el("p", { class: "muted" }, [`SPY paper book ${money(report.benchmark?.equity)}. ${report.benchmark?.recorded ? "Recorded marks exist." : "No SPY forward mark is stored."}`]),
+    workerBlock(report, worker, spend, held, watched),
+  ]);
+}
+
+function workerBlock(report, worker, spend, held, watched) {
+  const tasks = worker?.tasks;
+  const recent = (tasks?.recent || []).map(task => [
+    task.title,
+    task.status,
+    when(task.at),
+    task.error || "—",
+    task.attempts ? String(task.attempts) : "0",
+    task.model || "—",
+  ]);
+  const models = (spend?.byModel || []).map(model => [
+    model.name,
+    model.costCents == null ? "Not split by model" : money(model.costCents / 100),
+    String(model.requests || 0),
+    String(model.errors || 0),
+  ]);
+  const roster = report.roster || {};
+  const assets = Object.entries(roster.byAsset || {}).map(([name, count]) => `${name} ${count}`).join(", ");
+  return el("div", {}, [
+    el("h3", {}, ["Autonomous activity"]),
+    el("p", { class: "muted" }, ["Recorded lines come from the store. The schedule line is a plan and is not proof that a run happened."]),
+    el("p", {}, [tag(worker?.recorded ? "recorded" : "planned", worker?.recorded ? "Recorded" : "Not recorded"), ` Current: ${worker?.current || "Not recorded"}`]),
+    worker?.note ? el("p", {}, [worker.note]) : null,
+    el("p", {}, [`Last successful hosted execution: ${when(worker?.lastHostedTick?.at)}`]),
+    el("p", {}, [`Last hosted path: ${worker?.lastHostedTick?.via || "Not recorded"}`]),
+    el("p", {}, [tag("planned", "Planned"), ` Next scheduled execution: ${when(worker?.nextTickAt)}. ${worker?.nextTickLabel || ""}`]),
+    el("p", { class: "muted" }, [worker?.schedule || "No schedule note is stored."]),
+    el("p", {}, [`Assets monitored: ${roster.count || 0} frozen names${assets ? ` (${assets})` : ""}. ${roster.note || ""}`]),
+    el("p", {}, [`Held now: ${held.length ? held.join(", ") : "none recorded"}. Planned orders: ${watched.length ? watched.join(", ") : "none recorded"}.`]),
+    el("p", {}, ["Strategies evaluated:"]),
+    ...report.books.map(book => el("p", {}, [`${book.label}: ${book.rule}. ${book.rebalanceDeferred ? `Deferred: ${book.rebalanceDeferred.reason}` : "No deferred rebalance is stored."}`])),
+    el("p", {}, [`Tasks completed ${tasks?.completed ?? "not recorded"}, failed ${tasks?.failed ?? "not recorded"}, blocked ${tasks?.blocked ?? "not recorded"}.`]),
+    el("div", { class: "table-wrap" }, [
+      table(["Task", "Status", "When", "Error", "Attempts", "Model"], recent, "No task is recorded in this store."),
+    ]),
+    el("p", {}, [`Errors: ${(worker?.errors || []).length ? worker.errors.join(" · ") : "No error is recorded."}`]),
+    el("p", {}, [`Market data: ${report.lastProbe ? `${report.lastProbe.source} at ${when(report.lastProbe.at)}, newest completed session ${report.lastProbe.newestCompleted || "none"}.` : "No market probe is recorded."}`]),
+    el("p", {}, [`AI on the forward books: ${money((report.aiSpendCents || 0) / 100)} recorded. Day ${money((spend?.dayCents || 0) / 100)} of ${money((spend?.dayCeilingCents || 300) / 100)}. Month ${money((spend?.monthCents || 0) / 100)} of ${money((spend?.monthCeilingCents || 3000) / 100)}.`]),
+    el("div", { class: "table-wrap" }, [
+      table(["Model", "Recorded cost", "Requests", "Errors"], models, "No model use is recorded for this day."),
+    ]),
+  ]);
+}
+
+function historyBlock(history) {
+  if (!history?.portfolios) return null;
+  const view = state.view;
+  const portfolios = [...new Set(history.portfolios.map(row => row.portfolio))];
+  const strategies = [...new Set(history.portfolios
+    .filter(row => view.portfolio === "all" || row.portfolio === view.portfolio)
+    .map(row => row.strategy)
+    .filter(Boolean))];
+  const setView = (key, value) => { view[key] = value; view.limit = 40; render(); };
+  const books = history.portfolios.filter(row => (
+    (view.portfolio === "all" || row.portfolio === view.portfolio)
+    && (view.strategy === "all" || row.strategy === view.strategy)
+  ));
+  const matched = (history.trades || []).filter(trade => {
+    if (view.portfolio !== "all" && trade.portfolio !== view.portfolio) return false;
+    if (view.strategy !== "all" && trade.strategy !== view.strategy) return false;
+    if (view.asset && !String(trade.asset || "").toLowerCase().includes(view.asset.trim().toLowerCase())) return false;
+    const day = String(trade.exit || trade.entry || "").slice(0, 10);
+    if (view.from && day && day < view.from) return false;
+    if (view.to && day && day > view.to) return false;
+    return true;
+  });
+  const shown = matched.slice(0, view.limit);
+  return el("section", { class: "panel", id: "history" }, [
+    el("h2", {}, ["Historical research"]),
+    tag("recorded", "Historical simulation"),
+    el("p", { class: "muted" }, [history.note || "Prior simulations."]),
+    el("div", { class: "filters" }, [
+      el("select", { "aria-label": "Portfolio", onchange: event => setView("portfolio", event.target.value) }, [
+        el("option", { value: "all", selected: view.portfolio === "all" }, ["All portfolios"]),
+        ...portfolios.map(id => el("option", { value: id, selected: view.portfolio === id }, [id])),
+      ]),
+      el("select", { "aria-label": "Strategy", onchange: event => setView("strategy", event.target.value) }, [
+        el("option", { value: "all", selected: view.strategy === "all" }, ["All strategies"]),
+        ...strategies.map(id => el("option", { value: id, selected: view.strategy === id }, [id])),
+      ]),
+      el("input", { "aria-label": "Asset", value: view.asset, placeholder: "Ticker", onchange: event => setView("asset", event.target.value) }),
+      el("input", { "aria-label": "From", type: "date", value: view.from, onchange: event => setView("from", event.target.value) }),
+      el("input", { "aria-label": "To", type: "date", value: view.to, onchange: event => setView("to", event.target.value) }),
+    ]),
+    el("h3", {}, ["Studies, including unsuccessful ones"]),
+    el("div", { class: "table-wrap scroll-box" }, [
+      table(["Portfolio", "Strategy", "Start", "End", "Net", "Max DD", "Costs", "Trades", "Source"], books.map(row => [
+        row.portfolio,
+        row.strategy || "—",
+        row.starting == null ? "—" : money(row.starting),
+        row.ending == null ? "—" : money(row.ending),
+        row.net == null ? "—" : signedMoney(row.net),
+        row.maxDrawdown == null ? "—" : pct(row.maxDrawdown),
+        row.costs == null ? "—" : money(row.costs),
+        row.trades == null ? "—" : String(row.trades),
+        row.source,
+      ]), "No stored study matches these filters."),
+    ]),
+    el("h3", {}, ["Historical trades and benchmark rows"]),
+    el("p", { class: "muted" }, [`${matched.length} stored rows match. Showing ${shown.length}. Entry and exit prices were not stored, so those cells stay blank rather than estimated.`]),
+    el("div", { class: "table-wrap scroll-box" }, [
+      table(["Portfolio", "Strategy", "Ticker", "Side", "Entry date", "Exit date", "P/L", "Reason", "Source"], shown.map(trade => [
+        trade.portfolio,
+        trade.strategy,
+        trade.asset || "—",
+        trade.side || "—",
+        trade.entry ? String(trade.entry).slice(0, 10) : "—",
+        trade.exit ? String(trade.exit).slice(0, 10) : "—",
+        trade.pnl == null ? "—" : signedMoney(trade.pnl),
+        trade.reason || "—",
+        trade.source,
+      ]), "No stored trade matches these filters."),
+    ]),
+    shown.length < matched.length ? el("button", { onclick: () => { view.limit += 40; render(); } }, [`Show more (${shown.length} of ${matched.length})`]) : null,
+    el("h3", {}, ["Models"]),
+    ...(history.models || []).map(model => el("p", {}, [`${model.name}: called ${model.called ? "yes" : "no"}. Cost ${money((model.costCents || 0) / 100)}. ${model.note}`])),
   ]);
 }
 
@@ -389,10 +694,10 @@ function agent(title, on, note) {
 
 function table(headers, rows, empty) {
   if (!rows.length) return el("p", { class: "muted" }, [empty]);
-  return el("table", {}, [
+  return el("div", { class: "table-wrap" }, [el("table", {}, [
     el("thead", {}, [el("tr", {}, headers.map(h => el("th", {}, [h])))]),
     el("tbody", {}, rows.map(row => el("tr", {}, row.map(cell => el("td", {}, [cell]))))),
-  ]);
+  ])]);
 }
 
 function voiceBrief(data) {
@@ -401,7 +706,8 @@ function voiceBrief(data) {
   const summary = books.length
     ? books.map(book => `${book.label} ${money(book.portfolio?.equity)}`).join(". ")
     : `Paper trading equity ${money(data.portfolio?.equity)}`;
-  return `${summary}. Real money is disabled.`;
+  const forward = (data.breadthForward?.books || []).map(book => `${book.label} ${money(book.equity)}`).join(". ");
+  return `${summary}. Forward books ${forward || "not loaded"}. Real money is disabled.`;
 }
 
 async function refresh() {
@@ -418,7 +724,10 @@ async function refresh() {
 async function run(action, body = {}) {
   state.error = "";
   try {
-    if (action === "tick") state.data = (await api("/tick", { method: "POST", body: {} })).dashboard || await api("/state");
+    if (action === "tick") {
+      await api("/tick", { method: "POST", body: {} });
+      state.data = await api("/state");
+    }
     else if (action === "research") {
       await api("/research", { method: "POST", body: {} });
       state.data = await api("/state");
