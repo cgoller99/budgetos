@@ -43,7 +43,7 @@ test("guided setup lists authorize links and missing reasons without secrets", (
   assert.equal(guide.steps.length, 4);
   assert.match(guide.steps.find(step => step.id === "gmail").authUrl, /composio/);
   assert.match(guide.steps.find(step => step.id === "shopify").authUrl, /unungx-1m/);
-  assert.deepEqual(guide.steps.find(step => step.id === "shopify").fields, ["shopifyToken", "supplierCost"]);
+  assert.deepEqual(guide.steps.find(step => step.id === "shopify").fields, ["shopifyToken", "supplierCost", "shippingCost", "supplierUrl", "buxmeSource"]);
   assert.match(guide.missing.find(item => item.id === "postal").missing, /street address/i);
   assert.match(guide.activation.actionsSecrets, /secrets\/actions/);
   assert.match(guide.activation.workflow, /jarvis-autonomy-tick/);
@@ -79,4 +79,16 @@ test("saving integrations remembers source probes without leaking secrets", asyn
     method: "POST", headers, body: JSON.stringify({ supplierCost: "forty" }),
   }), access);
   assert.equal(bad.status, 400);
+  const evidence = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ shippingCost: "8.50", supplierUrl: "https://supplier.example/v410", buxmeSource: "https://cdn.example/frame.png" }),
+  }), access);
+  assert.equal(evidence.status, 200);
+  const stored = await app.store.read("2026-12-01");
+  assert.equal(stored.vault.shippingCost, "8.50");
+  assert.equal(stored.vault.supplierUrl, "https://supplier.example/v410");
+  const rejected = await app.handle(new Request("http://127.0.0.1/api/integrations", {
+    method: "POST", headers, body: JSON.stringify({ supplierUrl: "http://127.0.0.1/secret" }),
+  }), access);
+  assert.equal(rejected.status, 400);
+  assert.equal((await app.store.read("2026-12-01")).vault.supplierUrl, "https://supplier.example/v410");
 });

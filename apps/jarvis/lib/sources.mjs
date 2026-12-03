@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { etDay, EXCLUSIONS } from "./operator.mjs";
+import { publicPageUrl } from "./webSearch.mjs";
 
 const STORE = "unungx-1m.myshopify.com";
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
@@ -16,11 +17,78 @@ export function agencyArea(settings, env = {}) {
   return CITY.test(configured) ? configured : "";
 }
 
-export function researchNote(examined, places = [], next = "") {
+export function parseMoney(value) {
+  const text = String(value ?? "").trim();
+  return /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : null;
+}
+
+export function usableProspect(item) {
+  const name = String(item?.name || "").trim();
+  const sourceUrl = String(item?.sourceUrl || "");
+  const evidence = String(item?.evidence || "").trim();
+  if (name.length < 2 || evidence.length < 20) return false;
+  if (!/^https:\/\/www\.openstreetmap\.org\/(node|way)\/\d+$/.test(sourceUrl)) return false;
+  const finding = /matches the name and (phone|address)|No website matched|outdated|unfinished|for sale/i.test(evidence);
+  const reach = Boolean(item?.email) || /\bphone\b|\baddress\b|No website matched/i.test(evidence);
+  return finding && reach;
+}
+
+export function assessResearch({ prospects = [], shop = {}, buxme = {}, env = {} } = {}) {
+  const usable = (Array.isArray(prospects) ? prospects : []).filter(usableProspect);
+  const vexora = {
+    ok: usable.length > 0,
+    usable: usable.length,
+    reason: usable.length
+      ? `${usable.length} Vexora prospect${usable.length === 1 ? "" : "s"} have a public listing and a checked website finding. Nothing was contacted.`
+      : "No usable Vexora evidence. A scanned listing without a checked website finding is not a result. Nothing was contacted.",
+  };
+  const supplier = shop?.supplierVerified === true;
+  const delivered = parseMoney(shop?.cost ?? env.JARVIS_DRIVENEST_COST);
+  const shipping = parseMoney(shop?.shipping ?? env.JARVIS_DRIVENEST_SHIPPING);
+  const drivenestMissing = [
+    !supplier && "verified supplier availability",
+    delivered == null && "delivered cost",
+    shipping == null && "shipping",
+  ].filter(Boolean);
+  const drivenest = {
+    ok: drivenestMissing.length === 0,
+    supplier,
+    deliveredCost: delivered,
+    shipping,
+    reason: drivenestMissing.length
+      ? `DriveNest research is not successful. Missing ${drivenestMissing.join(", ")}. Nothing was purchased or published.`
+      : `Supplier availability, delivered cost ${delivered.toFixed(2)}, and shipping ${shipping.toFixed(2)} are on file. Nothing was purchased or published.`,
+  };
+  const audience = buxme?.connected === true && Number.isInteger(buxme.subscriptions);
+  const source = publicPageUrl(env.JARVIS_BUXME_SOURCE).startsWith("https://");
+  const buxmeMissing = [
+    !audience && "a live subscription count",
+    !source && "an owner-recorded footage or screenshot URL",
+    "an authorized publishing destination",
+  ].filter(Boolean);
+  const buxmeReport = {
+    ok: false,
+    audience: audience ? buxme.subscriptions : null,
+    source,
+    publisher: false,
+    reason: `Buxme research is not successful. Missing ${buxmeMissing.join(", ")}. No video was posted.`,
+  };
+  return {
+    successful: vexora.ok || drivenest.ok || buxmeReport.ok,
+    vexora,
+    drivenest,
+    buxme: buxmeReport,
+  };
+}
+
+export function researchNote(examined, places = [], next = "", evidence = null) {
   const count = Number.isInteger(examined) && examined >= 0 ? examined : 0;
   const where = places.length ? ` This pass covered ${places.join(", ")}.` : "";
   const follow = next ? ` Next is ${next}.` : "";
-  return `Examined ${count} public listing${count === 1 ? "" : "s"} today.${where}${follow} The daily research target is ${DAILY_RESEARCH_TARGET}. The route covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented.`;
+  const verdict = evidence?.successful === true
+    ? "Usable evidence is recorded."
+    : "This pass is not a successful research result.";
+  return `${verdict} Examined ${count} public listing${count === 1 ? "" : "s"} today.${where}${follow} The daily research target is ${DAILY_RESEARCH_TARGET}. The route covers the United States, starting in Georgia, and is not limited to one city. No prospect was invented.`;
 }
 
 export function outreachStatus(env = {}) {
@@ -33,6 +101,23 @@ export function outreachStatus(env = {}) {
     return { ready: false, reason: `Outreach is not sent. Set ${missing.join(", ")} on the budgetos project. Every email needs a postal address, one recipient, and an opt-out. Nothing was sent.` };
   }
   return { ready: true, reason: "One outreach email can be sent to a verified public contact after the exclusion list and opt-out check. Nothing was sent in this check." };
+}
+
+export async function readSupplierAvailability(env = {}, fetchImpl = fetch) {
+  const url = publicPageUrl(env.JARVIS_DRIVENEST_SUPPLIER_URL);
+  if (!url.startsWith("https://")) return { verified: false, reason: "No public supplier page is saved." };
+  try {
+    const response = await fetchImpl(url, {
+      headers: { Accept: "text/html", "User-Agent": "JarvisOps/1.0 (https://buxme.co)" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response?.ok || typeof response.text !== "function") return { verified: false, reason: "The supplier page did not respond." };
+    const text = String(await response.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 4000);
+    const verified = /in stock|available|ships|shipping/i.test(text);
+    return { verified, reason: verified ? "The supplier page says the item is available." : "The supplier page did not show availability." };
+  } catch {
+    return { verified: false, reason: "The supplier page did not respond." };
+  }
 }
 
 export async function readShopify(env = {}, fetchImpl = fetch) {
@@ -64,8 +149,11 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   })).filter(product => product.title);
   const scanner = products.find(product => /v410/i.test(product.title));
   const costRaw = String(env.JARVIS_DRIVENEST_COST ?? "").trim();
-  const cost = /^\d+(\.\d{1,2})?$/.test(costRaw) ? Number(costRaw) : null;
+  const cost = parseMoney(costRaw);
+  const shippingRaw = String(env.JARVIS_DRIVENEST_SHIPPING ?? "").trim();
+  const shipping = parseMoney(shippingRaw);
   const price = scanner?.price && /^\d+(\.\d{1,2})?$/.test(scanner.price) ? Number(scanner.price) : null;
+  const supplier = await readSupplierAvailability(env, fetchImpl);
   let openOrders = [];
   let ordersNote = "Open orders were not read. Nothing was purchased or fulfilled.";
   try {
@@ -100,15 +188,23 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     reason = `Shopify returned ${products.length} product${products.length === 1 ? "" : "s"}. The red V410 supplier cost ${cost != null ? `is recorded as ${costRaw}, but the listing was not found` : "is not recorded"}, so margin is unknown. Nothing was published.`;
   }
   const unfulfilled = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
+  const active = products.some(product => product.status === "active");
+  const successful = active && supplier.verified && cost != null && shipping != null;
+  const evidenceNote = successful
+    ? `Supplier availability, delivered cost ${cost.toFixed(2)}, and shipping ${shipping.toFixed(2)} are on file.`
+    : `${supplier.reason} ${shipping == null ? "Shipping is not recorded." : `Owner-recorded shipping is ${shipping.toFixed(2)}.`} This is not a successful sourcing result.`;
   return {
     connected: true,
     shop,
     products,
     cost,
+    shipping,
+    supplierVerified: supplier.verified,
+    successful,
     price,
     openOrders: openOrders.length,
     unfulfilled,
-    reason: `${reason} ${ordersNote}`,
+    reason: `${reason} ${ordersNote} ${evidenceNote}`,
   };
 }
 
@@ -146,7 +242,14 @@ export function rememberSources(state, snapshot, now = new Date()) {
   state.reports ??= [];
   const sources = {
     buxme: { connected: snapshot.buxme?.connected === true, subscriptions: Number.isInteger(snapshot.buxme?.subscriptions) ? snapshot.buxme.subscriptions : null, reason: clip(snapshot.buxme?.reason) },
-    drivenest: { connected: snapshot.drivenest?.connected === true, reason: clip(snapshot.drivenest?.reason) },
+    drivenest: {
+      connected: snapshot.drivenest?.connected === true,
+      successful: snapshot.drivenest?.successful === true,
+      supplierVerified: snapshot.drivenest?.supplierVerified === true,
+      shipping: parseMoney(snapshot.drivenest?.shipping),
+      cost: parseMoney(snapshot.drivenest?.cost),
+      reason: clip(snapshot.drivenest?.reason),
+    },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },
     research: {
       day: /^\d{4}-\d{2}-\d{2}$/.test(snapshot.research?.day) ? snapshot.research.day : "",
@@ -154,6 +257,7 @@ export function rememberSources(state, snapshot, now = new Date()) {
       examined: Number.isInteger(snapshot.research?.examined) ? snapshot.research.examined : 0,
       prospects: Number.isInteger(snapshot.research?.prospects) ? snapshot.research.prospects : 0,
       discovered: Number.isInteger(snapshot.research?.discovered) ? snapshot.research.discovered : 0,
+      successful: snapshot.research?.successful === true,
       note: clip(snapshot.research?.note),
     },
   };

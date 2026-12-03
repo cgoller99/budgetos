@@ -969,7 +969,7 @@ function agentRows() {
     else if (hit?.status === "blocked") status = "Blocked";
     else if (hit?.status === "failed") status = "Failed";
     else if (hit?.status === "completed") status = "Completed";
-    else if (name === "Customer acquisition" && research?.examined) status = `Examined ${research.examined}`;
+    else if (name === "Customer acquisition" && research) status = research.successful ? "Usable evidence" : "No usable evidence";
     else if (name === "Task scheduling" && autonomy?.hostedWorker?.at) status = "Last run recorded";
     else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Planned";
     else if (name === "Paper trading" && state.trading?.paperOnly !== false) status = state.trading?.emergencyStop ? "Paused" : "Paper only";
@@ -1249,16 +1249,19 @@ function renderIntegrations() {
   const composio = el("input", { type: "password", "aria-label": "Composio key", maxlength: "200", autocomplete: "off" });
   const shopify = el("input", { type: "password", "aria-label": "Shopify admin token", maxlength: "200", autocomplete: "off" });
   const supplierCost = el("input", { "aria-label": "Supplier delivered cost", maxlength: "40", placeholder: "49.00", inputmode: "decimal" });
+  const shippingCost = el("input", { "aria-label": "Supplier shipping", maxlength: "40", placeholder: "8.50", inputmode: "decimal" });
+  const supplierUrl = el("input", { "aria-label": "Supplier page", maxlength: "300", placeholder: "https://", inputmode: "url" });
+  const buxmeSource = el("input", { "aria-label": "Buxme source URL", maxlength: "300", placeholder: "https://", inputmode: "url" });
   const sid = el("input", { "aria-label": "Twilio account SID", maxlength: "34", autocomplete: "off" });
   const token = el("input", { type: "password", "aria-label": "Twilio auth token", maxlength: "80", autocomplete: "off" });
   const fromPhone = el("input", { "aria-label": "Twilio phone number", maxlength: "20", placeholder: "+1", inputmode: "tel" });
   const verified = el("input", { "aria-label": "Verified owner phone", maxlength: "20", placeholder: "+1", inputmode: "tel" });
-  const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, supplierCost, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
-  const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", supplierCost: "Delivered supplier cost (USD)", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
+  const inputs = { postal, inbox, fromEmail, composioKey: composio, shopifyToken: shopify, supplierCost, shippingCost, supplierUrl, buxmeSource, twilioSid: sid, twilioToken: token, twilioFrom: fromPhone, verifiedPhone: verified };
+  const labels = { postal: "Postal address", inbox: "Agency inbox", fromEmail: "From email", composioKey: "Composio key after OAuth", shopifyToken: "Shopify Admin API token", supplierCost: "Delivered supplier cost (USD)", shippingCost: "Shipping you already pay (USD)", supplierUrl: "Public supplier page", buxmeSource: "Buxme footage or screenshot URL", twilioSid: "Twilio account SID", twilioToken: "Twilio auth token", twilioFrom: "Twilio phone number", verifiedPhone: "Verified owner phone" };
   async function saveAndVerify() {
     try {
       const result = await api("/api/integrations", { method: "POST", body: {
-        postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value, supplierCost: supplierCost.value,
+        postal: postal.value, inbox: inbox.value, fromEmail: fromEmail.value, composioKey: composio.value, shopifyToken: shopify.value, supplierCost: supplierCost.value, shippingCost: shippingCost.value, supplierUrl: supplierUrl.value, buxmeSource: buxmeSource.value,
         twilioSid: sid.value, twilioToken: token.value, twilioFrom: fromPhone.value, verifiedPhone: verified.value,
       } });
       state.integrations = result;
@@ -1850,7 +1853,9 @@ function hostedLine(autonomy = {}) {
   if (result?.finished && result.at) {
     const seconds = Number.isFinite(result.durationMs) ? ` in ${Math.max(0, Math.round(result.durationMs / 1000))}s` : "";
     const problem = result.tradingError ? ` Trading error: ${result.tradingError}` : "";
-    return `Hosted pass finished ${formatTime(result.at)}${result.via ? ` via ${result.via}` : ""}${seconds}.${problem} Nothing was sent.`;
+    const stored = Array.isArray(autonomy.hostedResults) ? autonomy.hostedResults.filter(item => item.finished).length : 0;
+    const history = stored ? ` ${stored} finished hosted pass${stored === 1 ? " is" : "es are"} stored.` : "";
+    return `Hosted pass finished ${formatTime(result.at)}${result.via ? ` via ${result.via}` : ""}${seconds}.${problem}${history} Nothing was sent.`;
   }
   if (autonomy.hostedWorker?.at) return `Hosted run started ${formatTime(autonomy.hostedWorker.at)} and its finish is not stored.`;
   return "No hosted worker run is recorded.";
