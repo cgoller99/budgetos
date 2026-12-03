@@ -56,6 +56,61 @@ function dayKey(now) {
   return DAY.format(now);
 }
 
+function tradingActivity(day, breadth, env, now) {
+  const settings = day?.settings || {};
+  const tasks = Array.isArray(day?.tasks) ? day.tasks : [];
+  const usage = openUsage(day?.usage, now);
+  const ceiling = spendCeiling(env);
+  const hosted = settings.lastHostedTick || null;
+  const models = Object.entries(usage.byModel || {}).map(([name, row]) => ({
+    name,
+    costCents: Number.isFinite(Number(row?.cents)) ? Number(row.cents) : null,
+    requests: Number(row?.requests) || 0,
+    errors: Number(row?.errors) || 0,
+    recorded: true,
+  }));
+  return {
+    recorded: Boolean(hosted || settings.lastAutonomy || breadth?.lastCheckAt),
+    current: breadth?.lastCheckAt ? breadth.status || "checked" : "No trading check is recorded in this store.",
+    note: breadth?.note || null,
+    lastHostedTick: hosted,
+    lastAutonomy: settings.lastAutonomy || null,
+    nextTickAt: settings.nextTickAt || null,
+    nextTickLabel: settings.nextTickAt
+      ? "Recorded by the last tick as the next planned run. It is not itself a completed run."
+      : "No next run is recorded.",
+    schedule: "Planned, not a recorded run: GitHub Actions at minutes 5, 20, 35, and 50, and the Vercel cron at 2:15 AM Eastern.",
+    tasks: {
+      completed: tasks.filter(task => task.status === "completed").length,
+      failed: tasks.filter(task => task.status === "failed").length,
+      blocked: tasks.filter(task => task.status === "blocked").length,
+      recent: tasks.slice(-8).reverse().map(task => ({
+        id: task.id,
+        title: task.title || "Untitled task",
+        status: task.status,
+        at: task.updatedAt || task.reviewedAt || task.createdAt || null,
+        error: task.error ? String(task.error).slice(0, 240) : null,
+        attempts: Number(task.attempts) || 0,
+        model: typeof task.model === "string" ? task.model : null,
+        recorded: true,
+      })),
+    },
+    errors: (usage.errors || []).slice(-5).map(error => (
+      typeof error === "string" ? error : String(error?.message || error?.error || "Recorded error").slice(0, 240)
+    )),
+    spend: {
+      dayCents: usage.spendCents,
+      monthCents: usage.monthSpendCents,
+      dayCeilingCents: ceiling.cents,
+      monthCeilingCents: ceiling.monthlyCents,
+      byModel: models,
+      tradingCents: breadth?.aiSpendCents || 0,
+      recorded: true,
+    },
+    market: breadth?.lastProbe || null,
+  };
+}
+
 function modelRoutes(env) {
   const routes = {};
   for (const kind of ["routine", "coding", "research", "business"]) {
@@ -627,8 +682,17 @@ export function createApp(options = {}) {
       if (path.startsWith("/api/trading")) {
         if (request.method === "GET" && path === "/api/trading/state") {
           const trading = await tradingStore.read();
+          const model = tradingDashboardModel(trading);
+          let worker = { recorded: false, note: "No autonomy store was read." };
+          try {
+            const day = await store.read(dayKey(new Date(nowFn())));
+            worker = tradingActivity(day, model.breadthForward, env, new Date(nowFn()));
+          } catch (error) {
+            worker = { recorded: false, note: "The autonomy store could not be read.", error: String(error.message || error).slice(0, 180) };
+          }
           return json({
-            ...tradingDashboardModel(trading),
+            ...model,
+            worker,
             isolation: ISOLATION_NOTE,
             realMoneyEnabled: false,
           });

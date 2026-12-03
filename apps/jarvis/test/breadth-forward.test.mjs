@@ -9,8 +9,11 @@ import {
   applyCompletedSession, breadthPublic, cardsFromSpark, commitBreadthForward,
   newestCompletedSession, parseYahooDaily, prepareBreadthForward, seedBreadthState, selectFromCards,
 } from "../lib/trading/breadthForward.mjs";
+import { historyIndex } from "../lib/trading/historyIndex.mjs";
 import { createTradingStore } from "../lib/trading/state.mjs";
 import { runPaperTick, tradingDashboardModel } from "../lib/trading/engine.mjs";
+import { createApp } from "../lib/app.mjs";
+import { createStore } from "../lib/store.mjs";
 
 function quotes(session, symbols, open, low = open - 1) {
   const priorLow = arguments[4] ?? low;
@@ -44,6 +47,16 @@ test("a completed session after the test fills the frozen targets once", () => {
   assert.ok(large.weeks.length >= 1);
   assert.equal(state.benchmark.daily.length, 2);
   for (const book of state.books) assert.equal(JSON.stringify(book.spec), specs.get(book.id));
+  const view = breadthPublic(state);
+  const largeView = view.books.find(book => book.id === "large-cap-momentum");
+  assert.equal(largeView.trades[0].entryPrice, 100);
+  assert.equal(largeView.trades[0].side, "long");
+  assert.ok(largeView.trades[0].fees > 0);
+  assert.equal(largeView.pendingTargets.length, 0);
+  assert.ok(largeView.unrealizedPnl > 0);
+  assert.equal(view.combined.startingCash, 40000);
+  assert.equal(view.realMoney, false);
+  assert.ok(view.books.find(book => book.id === "etf-momentum").decisions.some(row => row.action === "no_trade"));
   const old = applyCompletedSession(state, quotes("2026-12-02", symbols, 90), "2026-12-02", []);
   assert.equal(old.applied, false);
 });
@@ -136,6 +149,8 @@ test("spark closes and the hosted check do not call a model", async () => {
   const script = await readFile(new URL("../public/trading.js", import.meta.url), "utf8");
   assert.doesNotThrow(() => parse(script, { ecmaVersion: 2022, sourceType: "script" }));
   assert.match(script, /Forward paper books/);
+  assert.match(script, /Historical research/);
+  assert.match(script, /Planned, not filled/);
   assert.match(script, /Weekly comparison/);
 });
 
@@ -172,4 +187,74 @@ test("the paper tick records the breadth check without spending or sending an or
   const empty = {};
   commitBreadthForward(empty, { session: null, reason: "No completed session is newer than the last mark." }, new Date("2026-12-03T15:00:00Z"));
   assert.equal(breadthPublic(empty.breadthForward).books.length, 4);
+  const opening = breadthPublic(seedBreadthState());
+  assert.equal(opening.weeks.length, 0);
+  assert.equal(opening.combined.equity, 40000);
+  const history = historyIndex();
+  assert.equal(history.realMoney, false);
+  const mara = history.trades.find(trade => trade.asset === "MARA");
+  assert.ok(mara);
+  assert.equal(mara.entryPrice, null);
+  assert.equal(history.models[0].called, false);
+});
+
+test("the trading page reads stored books and the hosted tick without inventing a session", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "jarvis-trading-view-"));
+  const store = createStore(join(dir, "jarvis"));
+  const tradingStore = createTradingStore({ directory: join(dir, "trading") });
+  const app = createApp({
+    store,
+    tradingStore,
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: "",
+      SUPABASE_SERVICE_ROLE_KEY: "",
+      UPSTASH_REDIS_REST_URL: "",
+      UPSTASH_REDIS_REST_TOKEN: "",
+    },
+  });
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date());
+  await store.update(day, state => {
+    state.settings.lastHostedTick = { at: "2026-12-02T17:02:46Z", via: "github-oidc" };
+    state.settings.nextTickAt = "2026-12-02T17:17:46.000Z";
+    state.usage.spendCents = 156;
+    state.usage.monthSpendCents = 156;
+    state.usage.byModel["openai/gpt-4o-mini"] = { requests: 2, errors: 1 };
+    state.usage.errors = ["gateway refused"];
+    state.tasks.push({
+      id: "11111111-1111-1111-1111-111111111111",
+      title: "Check the books",
+      status: "failed",
+      attempts: 1,
+      error: "yahoo timeout",
+      createdAt: "2026-12-02T17:00:00.000Z",
+    });
+  });
+  const response = await app.handle(
+    new Request("http://jarvis.local/api/trading/state", { headers: { "x-jarvis-client": "dashboard" } }),
+    { buxme: "required", userId: "owner-1" },
+  );
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.realMoneyEnabled, false);
+  assert.equal(body.breadthForward.realMoney, false);
+  assert.equal(body.breadthForward.lastSession, null);
+  assert.equal(body.breadthForward.combined.equity, 40000);
+  assert.equal(body.breadthForward.combined.cash, 40000);
+  assert.equal(body.breadthForward.combined.invested, 0);
+  assert.equal(body.breadthForward.books.every(book => book.equity === 10000 && book.cash === 10000), true);
+  assert.equal(body.breadthForward.books.reduce((sum, book) => sum + book.trades.length, 0), 0);
+  assert.equal(body.breadthForward.aiSpendCents, 0);
+  assert.equal(body.worker.lastHostedTick.via, "github-oidc");
+  assert.equal(body.worker.lastHostedTick.at, "2026-12-02T17:02:46Z");
+  assert.equal(body.worker.spend.dayCents, 156);
+  assert.equal(body.worker.spend.monthCents, 156);
+  assert.equal(body.worker.spend.dayCeilingCents, 300);
+  assert.equal(body.worker.spend.monthCeilingCents, 3000);
+  assert.equal(body.worker.tasks.failed, 1);
+  assert.equal(body.worker.tasks.recent[0].error, "yahoo timeout");
+  assert.equal(body.worker.tasks.recent[0].attempts, 1);
+  assert.equal(body.worker.spend.byModel[0].costCents, null);
+  assert.equal(body.worker.errors[0], "gateway refused");
+  assert.equal(body.history.realMoney, false);
+  assert.equal(body.history.kind, "historical_simulation");
 });

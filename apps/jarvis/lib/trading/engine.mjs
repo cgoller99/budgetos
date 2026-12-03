@@ -10,6 +10,7 @@ import { maybeMilestone, pushActivity } from "./state.mjs";
 import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./review.mjs";
 import { snapshot } from "./indicators.mjs";
 import { simulationDashboard } from "./simulationReport.mjs";
+import { historyIndex } from "./historyIndex.mjs";
 import { prepareForwardUpdate, commitForward } from "./forward.mjs";
 import { prepareBreadthForward, commitBreadthForward, breadthPublic } from "./breadthForward.mjs";
 
@@ -446,6 +447,7 @@ export function tradingDashboardModel(state) {
     lastBacktestAt: state.lastBacktestAt,
     aiSpendUsed: false,
     simulation: simulationDashboard(),
+    history: historyIndex(),
     breadthForward: breadthPublic(state.breadthForward),
     simulationForward: state.simulationForward
       ? {

@@ -161,13 +161,16 @@ function closePosition(book, position, session, reason) {
   book.sessionCosts += charge;
   book.realizedPnl += pnl;
   const trade = (book.trades || []).find(row => row.symbol === position.symbol && row.exit == null);
-  if (trade) {
-    trade.exit = session;
-    trade.pnl = cents(pnl);
-    trade.reason = reason;
-  } else {
-    book.trades.push({ symbol: position.symbol, entry: position.entry, exit: session, pnl: cents(pnl), reason });
-  }
+  const fields = {
+    exit: session,
+    exitPrice: position.lastOpen,
+    pnl: cents(pnl),
+    fees: cents((trade?.fees || 0) + charge),
+    reason,
+    recorded: true,
+  };
+  if (trade) Object.assign(trade, fields);
+  else book.trades.push({ symbol: position.symbol, side: "long", strategy: book.id, entry: position.entry, entryPrice: position.entryPrice, size: cents(position.spent), ...fields });
   book.positions = book.positions.filter(row => row !== position);
 }
 
@@ -185,9 +188,25 @@ function openPosition(book, symbol, quote, slot, session, illiquid) {
     spent: slot,
     dollars: slot - charge,
     illiquid: illiquid === true,
+    entryFee: charge,
     priorLow: quote.low,
   });
-  book.trades.push({ symbol, entry: session, exit: null, spent: cents(slot), pnl: null, reason: "open" });
+  book.trades.push({
+    symbol,
+    side: "long",
+    strategy: book.id,
+    entry: session,
+    entryPrice: quote.open,
+    exit: null,
+    exitPrice: null,
+    size: cents(slot),
+    spent: cents(slot),
+    fees: cents(charge),
+    pnl: null,
+    reason: "Frozen rule selected this name at the prior close. The fill is this session's open.",
+    risk: book.spec.stopPct > 0 ? `A ${book.spec.stopPct} stop is checked against the prior low.` : "This frozen rule has no stop.",
+    recorded: true,
+  });
   return true;
 }
 
@@ -195,13 +214,17 @@ function markPositions(book, quotes, session) {
   for (const position of [...book.positions]) {
     const quote = quotes[position.symbol];
     if (!quote || !(quote.open > 0) || !(position.lastOpen > 0)) {
-      book.misses.push({ session, symbol: position.symbol, reason: "No completed open for an open position." });
+      const reason = "No completed open for an open position, so it was left unchanged.";
+      book.misses.push({ session, symbol: position.symbol, reason, recorded: true });
+      book.decisions = book.decisions || [];
+      book.decisions.push({ session, symbol: position.symbol, action: "rejected", reason, recorded: true });
       continue;
     }
     const stopPct = Number(book.spec.stopPct) || 0;
     if (stopPct > 0 && position.priorLow > 0 && position.entryPrice > 0 && position.priorLow <= position.entryPrice * (1 - stopPct)) {
       const stopPx = Math.min(position.lastOpen, position.entryPrice * (1 - stopPct));
       position.dollars *= stopPx / position.lastOpen;
+      position.lastOpen = stopPx;
       closePosition(book, position, session, "stop");
       continue;
     }
@@ -287,7 +310,10 @@ function deployCash(book, picks, quotes, session) {
     if (held.has(pick.symbol)) continue;
     const quote = quotes[pick.symbol];
     if (!quote) {
-      book.misses.push({ session, symbol: pick.symbol, reason: "No completed open for a new position." });
+      const reason = "No completed open for a new position, so the name was not bought.";
+      book.misses.push({ session, symbol: pick.symbol, reason, recorded: true });
+      book.decisions = book.decisions || [];
+      book.decisions.push({ session, symbol: pick.symbol, action: "rejected", reason, recorded: true });
       continue;
     }
     const slot = Math.min(budget, book.cash);
@@ -298,15 +324,21 @@ function deployCash(book, picks, quotes, session) {
 function rebalance(book, quotes, session, roster, cards) {
   const signalSession = book.lastMarkedSession;
   const ranked = selectFromCards(book, roster, cards, signalSession);
+  book.decisions = book.decisions || [];
   if (!ranked.ok) {
-    book.rebalanceDeferred = {
-      session,
-      signalSession,
-      coverage: ranked.coverage,
-      reason: "The frozen hold ended, but the cross-section for that session was incomplete. Open positions stayed open.",
-    };
+    const reason = "The frozen hold ended, but the cross-section for that session was incomplete. Open positions stayed open.";
+    book.rebalanceDeferred = { session, signalSession, coverage: ranked.coverage, reason };
+    book.decisions.push({ session, symbol: null, action: "no_trade", reason, recorded: true });
     return;
   }
+  book.decisions.push({
+    session,
+    symbol: null,
+    action: "evaluated",
+    kept: ranked.picks.map(pick => pick.symbol),
+    reason: "Names outside the selected list did not clear the frozen score, liquidity, price, or dollar-volume gate.",
+    recorded: true,
+  });
   const keep = new Set(ranked.picks.map(pick => pick.symbol));
   for (const position of [...book.positions]) {
     if (!keep.has(position.symbol)) closePosition(book, position, session, "rebalance");
@@ -393,6 +425,10 @@ export function applyCompletedSession(state, quotes, session, roster = []) {
     book.sessionCosts = 0;
     if (!book.opened) {
       const targets = (book.pendingTargets || []).map(target => ({ symbol: target.symbol, illiquid: false }));
+      book.decisions = book.decisions || [];
+      if (!targets.length) {
+        book.decisions.push({ session, symbol: null, action: "no_trade", reason: "The frozen rule selected no name.", recorded: true });
+      }
       deployCash(book, targets, quotes, session);
       if (book.positions.length || !targets.length) {
         book.opened = true;
@@ -481,7 +517,7 @@ export async function prepareBreadthForward({ state, fetchImpl = fetch, now = ne
   try {
     probe = await yahooBars("SPY", fetchImpl, now);
   } catch {
-    return { session: null, reason: "The SPY daily probe failed. Books were left unchanged.", scan: current.scan, cards: current.cards };
+    return { session: null, newestCompleted: null, reason: "The SPY daily probe failed. Books were left unchanged.", scan: current.scan, cards: current.cards };
   }
   const completed = newestCompletedSession(probe, now);
   const floor = current.lastSession || current.scoredThrough;
@@ -494,6 +530,7 @@ export async function prepareBreadthForward({ state, fetchImpl = fetch, now = ne
       reason: completed && completed <= current.scoredThrough
         ? "The newest completed session is still inside the historical test."
         : "No completed session is newer than the last mark.",
+      newestCompleted: completed,
       scan: current.scan,
       cards: current.cards,
     };
@@ -512,6 +549,7 @@ export async function prepareBreadthForward({ state, fetchImpl = fetch, now = ne
     const covered = names.filter(row => Number.isFinite(cards[row.symbol]?.dollar) && cards[row.symbol]?.session === signalSession).length;
     return {
       session: null,
+      newestCompleted: completed,
       reason: "Cross-section scan advanced. No new session to mark.",
       scan: { session: signalSession, cursor: covered, covered: names.length ? covered / names.length : 0 },
       cards,
@@ -536,6 +574,7 @@ export async function prepareBreadthForward({ state, fetchImpl = fetch, now = ne
   const covered = names.filter(row => Number.isFinite(cards[row.symbol]?.dollar) && cards[row.symbol]?.session === signalSession).length;
   return {
     session,
+    newestCompleted: completed,
     quotes,
     roster: names,
     cards,
@@ -553,6 +592,9 @@ export function commitBreadthForward(state, prepared, now = new Date()) {
   book.aiSpendCents = 0;
   book.lastCheckAt = now.toISOString();
   book.worker = "hosted-autonomy-tick";
+  if (prepared && "newestCompleted" in prepared) {
+    book.lastProbe = { at: now.toISOString(), newestCompleted: prepared.newestCompleted || null, source: "yahoo_spy", recorded: true };
+  }
   if (prepared?.cards) book.cards = prepared.cards;
   if (prepared?.scan) book.scan = prepared.scan;
   if (!prepared?.session) {
@@ -564,10 +606,73 @@ export function commitBreadthForward(state, prepared, now = new Date()) {
   return result;
 }
 
+function periodReturn(rows) {
+  const last = rows?.at?.(-1);
+  if (!last || !Number.isFinite(last.pnl)) return null;
+  const base = last.endEquity - last.pnl;
+  return base > 0 ? last.pnl / base : null;
+}
+
+function bookView(book) {
+  const invested = (book.positions || []).reduce((sum, position) => sum + (Number(position.dollars) || 0), 0);
+  const basis = (book.positions || []).reduce((sum, position) => sum + (Number(position.spent) || 0), 0);
+  const equity = Number(book.equity) || Number(book.startingCash) || 0;
+  const starting = Number(book.startingCash) || 0;
+  return {
+    id: book.id,
+    label: book.label,
+    startingCash: starting,
+    equity,
+    cash: Number(book.cash) || 0,
+    invested,
+    realizedPnl: Number(book.realizedPnl) || 0,
+    unrealizedPnl: invested - basis,
+    costs: Number(book.costs) || 0,
+    maxDrawdown: book.maxDrawdown || 0,
+    exposure: equity > 0 ? invested / equity : 0,
+    plannedGross: Number(book.spec?.gross) || 0,
+    dayReturn: book.daily?.at?.(-1)?.returnPct ?? null,
+    weekReturn: periodReturn(book.weeks),
+    monthReturn: periodReturn(book.months),
+    allTimeReturn: starting > 0 ? equity / starting - 1 : null,
+    opened: book.opened === true,
+    positions: (book.positions || []).map(position => ({
+      symbol: position.symbol,
+      side: "long",
+      entry: position.entry,
+      entryPrice: position.entryPrice,
+      size: position.spent,
+      dollars: position.dollars,
+      unrealizedPnl: (Number(position.dollars) || 0) - (Number(position.spent) || 0),
+      fees: position.entryFee || 0,
+      strategy: book.id,
+      recorded: true,
+      weight: equity > 0 ? position.dollars / equity : 0,
+    })),
+    pendingTargets: (book.opened ? [] : book.pendingTargets || []).map(target => ({
+      ...target,
+      status: "planned",
+      recorded: false,
+    })),
+    daily: book.daily || [],
+    weeks: (book.daily || []).length ? book.weeks || [] : [],
+    months: (book.daily || []).length ? book.months || [] : [],
+    trades: book.trades || [],
+    decisions: book.decisions || [],
+    losses: (book.trades || []).filter(trade => trade.exit && !(trade.pnl > 0)),
+    rebalanceDeferred: book.rebalanceDeferred || null,
+    rule: `${book.spec.signal} ${book.spec.lookback}d, hold ${book.spec.hold}, ${book.spec.topK} names`,
+  };
+}
+
 export function breadthPublic(state) {
   const source = state?.books ? state : seedBreadthState();
+  const books = source.books.map(bookView);
+  const roster = loadRoster();
+  const byAsset = {};
+  for (const row of roster) byAsset[row.asset] = (byAsset[row.asset] || 0) + 1;
   const weeks = new Map();
-  for (const book of source.books) {
+  for (const book of books) {
     for (const row of book.weeks || []) {
       const current = weeks.get(row.week) || { week: row.week };
       current[book.id] = row.pnl;
@@ -579,6 +684,28 @@ export function breadthPublic(state) {
     current.SPY = row.pnl;
     weeks.set(row.week, current);
   }
+  const dates = [...new Set(books.flatMap(book => book.daily.map(row => row.date)))].sort();
+  const curve = dates.map(date => {
+    let equity = 0;
+    let pnl = 0;
+    for (const book of books) {
+      const row = book.daily.find(item => item.date === date);
+      equity += row ? row.equity : book.startingCash;
+      pnl += row ? row.pnl : 0;
+    }
+    const spy = (source.benchmark?.daily || []).find(row => row.date === date);
+    return { date, equity: cents(equity), pnl: cents(pnl), spy: spy?.equity ?? null };
+  });
+  let peak = 40000;
+  let maxDrawdown = 0;
+  for (const point of curve) {
+    peak = Math.max(peak, point.equity);
+    if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - point.equity) / peak);
+  }
+  const starting = books.reduce((sum, book) => sum + book.startingCash, 0);
+  const equity = books.reduce((sum, book) => sum + book.equity, 0);
+  const last = curve.at(-1);
+  const combinedPeriods = rollPeriods(curve.map(point => ({ date: point.date, equity: point.equity, pnl: point.pnl, costs: 0 })));
   return {
     realMoney: false,
     leverage: false,
@@ -588,38 +715,43 @@ export function breadthPublic(state) {
     horizonThrough: source.horizonThrough,
     lastCheckAt: source.lastCheckAt || null,
     lastSession: source.lastSession || null,
+    lastProbe: source.lastProbe || null,
     status: source.status,
     note: source.note,
     worker: "The hosted autonomy tick runs this check. The owner's computer does not have to be on.",
     benchmark: {
       symbol: "SPY",
+      startingCash: 10000,
       equity: source.benchmark?.equity ?? 10000,
+      allTimeReturn: source.benchmark?.equity ? source.benchmark.equity / 10000 - 1 : 0,
       daily: source.benchmark?.daily || [],
+      recorded: Boolean(source.benchmark?.daily?.length),
     },
     weeks: [...weeks.values()],
-    books: source.books.map(book => ({
-      id: book.id,
-      label: book.label,
-      equity: book.equity,
-      cash: book.cash,
-      costs: book.costs,
-      realizedPnl: book.realizedPnl,
-      maxDrawdown: book.maxDrawdown || 0,
-      opened: book.opened === true,
-      positions: (book.positions || []).map(position => ({
-        symbol: position.symbol,
-        dollars: position.dollars,
-        entry: position.entry,
-        weight: book.equity > 0 ? position.dollars / book.equity : 0,
-      })),
-      pendingTargets: book.opened ? [] : book.pendingTargets || [],
-      daily: book.daily || [],
-      weeks: book.weeks || [],
-      months: book.months || [],
-      trades: book.trades || [],
-      losses: (book.trades || []).filter(trade => trade.exit && !(trade.pnl > 0)),
-      rebalanceDeferred: book.rebalanceDeferred || null,
-      rule: `${book.spec.signal} ${book.spec.lookback}d, hold ${book.spec.hold}, ${book.spec.topK} names`,
-    })),
+    curve,
+    combined: {
+      label: "Four books combined",
+      startingCash: starting,
+      equity: cents(equity),
+      cash: cents(books.reduce((sum, book) => sum + book.cash, 0)),
+      invested: cents(books.reduce((sum, book) => sum + book.invested, 0)),
+      realizedPnl: cents(books.reduce((sum, book) => sum + book.realizedPnl, 0)),
+      unrealizedPnl: cents(books.reduce((sum, book) => sum + book.unrealizedPnl, 0)),
+      costs: cents(books.reduce((sum, book) => sum + book.costs, 0)),
+      maxDrawdown,
+      exposure: equity > 0 ? books.reduce((sum, book) => sum + book.invested, 0) / equity : 0,
+      dayReturn: last && last.equity - last.pnl > 0 ? last.pnl / (last.equity - last.pnl) : null,
+      weekReturn: periodReturn(combinedPeriods.weeks),
+      monthReturn: periodReturn(combinedPeriods.months),
+      allTimeReturn: starting > 0 ? equity / starting - 1 : null,
+      recorded: true,
+    },
+    books,
+    roster: {
+      count: roster.length,
+      byAsset,
+      recorded: true,
+      note: "This is the committed frozen roster. A tick records a scan only when it writes coverage.",
+    },
   };
 }
