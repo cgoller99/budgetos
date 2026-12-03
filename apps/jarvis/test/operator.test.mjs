@@ -75,6 +75,8 @@ test("the desk states missing sources instead of inventing numbers", () => {
   assert.match(desk.buxme.answer, /not connected/);
   assert.match(desk.drivenest.answer, /margin is unknown/);
   assert.equal(desk.drivenest.blocker.includes("$"), false);
+  assert.match(desk.drivenest.blocker, /supplier availability/);
+  assert.match(desk.buxme.recovery, /No authorized publisher/);
 });
 
 test("the spending ceiling defaults to three dollars a day and ignores a higher env value", () => {

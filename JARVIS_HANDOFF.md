@@ -27,14 +27,14 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 ## Review sheet
 
-Updated 3 Dec 2026 at 1:56 PM ET. ChatGPT can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
+Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
-- Active branch: `cursor/jarvis-handoff-ops-f8a2`, from `origin/main` at `61de8a3`.
-- Production before this branch: `61de8a3` (merge of #223) deployed to budgetos at 1:50 PM ET. `https://buxme.co/jarvis` returned 200. `https://buxme.co/jarvis/app.js` contained the recorded-results copy. Unsigned `GET /api/cron/jarvis-priorities` returned 401.
-- Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks.
-- This branch stores `settings.lastHostedResult` when a tick returns. The dashboard says the pass finished, or that a start has no stored finish. Tests: `status exposes autonomy health` and `the dashboard client keeps voice` passed on 3 Dec 2026.
+- Active branch: `cursor/jarvis-tick-evidence-f8a2`, from `origin/main` at `f21410f` (merge of #224).
+- Production at the start of this branch: `f21410f` (merge of #224) deployed to budgetos at 2:03 PM ET. `lastHostedResult` is live. The slot history in this branch is not. `https://buxme.co/jarvis` returned 200 at 1:53 PM ET. Unsigned `GET /api/cron/jarvis-priorities` returned 401.
+- Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
+- This branch lets a cron or OIDC tick ignore `nextTickAt`, skips a 15-minute slot that already finished, reruns a slot that started and did not finish, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count. DriveNest needs a verified public supplier page, delivered cost, and shipping. Vexora needs a public listing and a checked website finding. Buxme needs a live subscription count, an owner-recorded source URL, and an authorized publisher. No publisher is connected, so Buxme stays unsuccessful. Local tests `hosted ticks ignore the cooldown` and `research is successful only when a business has usable evidence` passed. Three consecutive production finishes are not yet observed.
 - Paper books stay frozen. No fill is recorded for an incomplete session. The Dec 3 bar is complete only after 4:00 PM ET.
-- Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. A new `lastHostedTick` after 2 Dec is not yet observed. Mail, calls, Shopify publish, and video publish stay off until Guided setup has the postal address, inbox, Shopify token, and an already-authorized publisher. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished.
+- Outstanding blockers: Production `CRON_SECRET` and AI Gateway OIDC must already exist on Vercel. A new `lastHostedTick` after 2 Dec is not yet observed. Mail, calls, Shopify publish, and video publish stay off. There is no video or social publisher in this repository. Neural playback is unproven until a signed-in Preview voice shows Finished. Supplier availability, shipping, and a Buxme source URL are not invented.
 
 ## Current gap
 

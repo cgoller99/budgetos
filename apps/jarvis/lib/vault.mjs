@@ -5,6 +5,9 @@ const FIELDS = {
   composioKey: [8, 200],
   shopifyToken: [8, 200],
   supplierCost: [1, 40],
+  shippingCost: [1, 40],
+  supplierUrl: [12, 300],
+  buxmeSource: [12, 300],
   twilioSid: [34, 34],
   twilioToken: [8, 80],
   twilioFrom: [8, 20],
@@ -29,6 +32,9 @@ export function applyVault(env = {}, vault = {}) {
     COMPOSIO_API_KEY: pick(env.COMPOSIO_API_KEY, saved.composioKey),
     SHOPIFY_ADMIN_TOKEN: pick(env.SHOPIFY_ADMIN_TOKEN, saved.shopifyToken),
     JARVIS_DRIVENEST_COST: pick(env.JARVIS_DRIVENEST_COST, saved.supplierCost),
+    JARVIS_DRIVENEST_SHIPPING: pick(env.JARVIS_DRIVENEST_SHIPPING, saved.shippingCost),
+    JARVIS_DRIVENEST_SUPPLIER_URL: pick(env.JARVIS_DRIVENEST_SUPPLIER_URL, saved.supplierUrl),
+    JARVIS_BUXME_SOURCE: pick(env.JARVIS_BUXME_SOURCE, saved.buxmeSource),
     TWILIO_ACCOUNT_SID: pick(env.TWILIO_ACCOUNT_SID, saved.twilioSid),
     TWILIO_AUTH_TOKEN: pick(env.TWILIO_AUTH_TOKEN, saved.twilioToken),
     TWILIO_PHONE_NUMBER: pick(env.TWILIO_PHONE_NUMBER, saved.twilioFrom),
@@ -54,8 +60,11 @@ export function saveVault(vault, body = {}) {
     if (key === "twilioSid" && !/^AC[0-9a-f]{32}$/i.test(value)) {
       throw Object.assign(new Error("The Twilio account SID was not saved."), { status: 400 });
     }
-    if (key === "supplierCost" && !/^\d+(\.\d{1,2})?$/.test(value)) {
-      throw Object.assign(new Error("Supplier cost must be a dollar amount like 49.00."), { status: 400 });
+    if ((key === "supplierCost" || key === "shippingCost") && !/^\d+(\.\d{1,2})?$/.test(value)) {
+      throw Object.assign(new Error("Cost and shipping must be dollar amounts like 49.00."), { status: 400 });
+    }
+    if ((key === "supplierUrl" || key === "buxmeSource") && !/^https:\/\/\S+$/.test(value)) {
+      throw Object.assign(new Error("That address must be a public https URL. It was not saved."), { status: 400 });
     }
     next[key] = value;
   }
@@ -115,10 +124,10 @@ export function connectionGuide(env = {}, vault = {}) {
       title: "DriveNest Shopify",
       ready: ready.shopify,
       mode: "oauth",
-      missing: ready.shopify ? "" : "Open the Shopify custom app page for unungx-1m, install the app, then paste the Admin API access token here. Optional: save the delivered supplier cost so margin can be computed from real numbers only. No listing is published from this step.",
+      missing: ready.shopify ? "" : "Open the Shopify custom app page for unungx-1m, install the app, then paste the Admin API access token here. A successful sourcing result also needs the delivered cost, shipping, and a public supplier page. No listing is published from this step.",
       authUrl: LINKS.shopify,
-      fields: ["shopifyToken", "supplierCost"],
-      note: "Uses the free custom-app install page. Paste the Admin token, then the delivered cost you already paid. Do not buy apps or inventory.",
+      fields: ["shopifyToken", "supplierCost", "shippingCost", "supplierUrl", "buxmeSource"],
+      note: "Uses the free custom-app install page. Paste the Admin token, the delivered cost and shipping you already pay, and a public supplier page that shows availability. The Buxme field is a footage or screenshot URL you already have. Do not buy apps, inventory, or a publisher.",
     },
     {
       id: "twilio",

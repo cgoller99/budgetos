@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
 import { nextResearch } from "../lib/places.mjs";
-import { agencyArea, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, researchNote } from "../lib/sources.mjs";
+import { agencyArea, assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeTwilio, readBuxme, readShopify, researchNote } from "../lib/sources.mjs";
 import { answerFromRecords, businessDesk } from "../lib/operator.mjs";
 
 const secret = "token-should-stay-out-of-urls";
@@ -17,6 +17,7 @@ test("a missing city and missing connectors invent nothing", async () => {
   assert.equal(DAILY_RESEARCH_TARGET, 1000);
   assert.match(researchNote(0), /0 public listings/);
   assert.match(researchNote(0), /1000/);
+  assert.match(researchNote(0), /not a successful research result/);
   const mail = outreachStatus({});
   assert.equal(mail.ready, false);
   assert.match(mail.reason, /JARVIS_POSTAL_ADDRESS/);
@@ -77,6 +78,8 @@ test("shopify open orders are counted without customer details or a fulfillment 
   assert.equal(shop.openOrders, 1);
   assert.equal(shop.unfulfilled, 1);
   assert.match(shop.reason, /28\.00/);
+  assert.equal(shop.successful, false);
+  assert.match(shop.reason, /not a successful sourcing result/);
   assert.match(shop.reason, /1 open order/);
   assert.match(shop.reason, /Nothing was purchased or fulfilled/);
   assert.equal(JSON.stringify(shop).includes("buyer@example.com"), false);
@@ -170,4 +173,61 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
   assert.equal(open.leads[0].contacted, false);
   const repeat = await deliverOutreach(open, env, async () => { throw new Error("second send"); });
   assert.equal(repeat.sent, false);
+});
+
+test("research is successful only when a business has usable evidence", async () => {
+  const scanned = assessResearch({
+    prospects: [{ name: "Northline Dental", sourceUrl: "https://example.com/listing", evidence: "A public listing was scanned." }],
+    shop: { connected: true, products: [{ title: "Red V410 Scanner", status: "active" }], cost: "12.00" },
+    buxme: { connected: true, subscriptions: 3 },
+    env: {},
+  });
+  assert.equal(scanned.successful, false);
+  assert.equal(scanned.vexora.ok, false);
+  assert.equal(scanned.drivenest.ok, false);
+  assert.equal(scanned.buxme.ok, false);
+  assert.match(scanned.buxme.reason, /No video was posted/);
+  assert.match(scanned.drivenest.reason, /verified supplier availability/);
+  const usable = assessResearch({
+    prospects: [{
+      name: "Northline Dental",
+      sourceUrl: "https://www.openstreetmap.org/node/123",
+      evidence: "No website matched Northline Dental at 12 Main Street.",
+    }],
+  });
+  assert.equal(usable.vexora.ok, true);
+  assert.equal(usable.successful, true);
+  assert.match(researchNote(1, ["Decatur, Georgia"], "", usable), /Usable evidence is recorded/);
+  const urls = [];
+  const shop = await readShopify({
+    SHOPIFY_ADMIN_TOKEN: secret,
+    JARVIS_DRIVENEST_COST: "12.00",
+    JARVIS_DRIVENEST_SHIPPING: "8.50",
+    JARVIS_DRIVENEST_SUPPLIER_URL: "https://supplier.example/v410",
+  }, async (url) => {
+    urls.push(String(url));
+    if (String(url).includes("supplier.example")) return { ok: true, status: 200, text: async () => "Red V410 is in stock and ships tomorrow." };
+    if (String(url).includes("/orders.json")) return { ok: true, status: 200, json: async () => ({ orders: [] }) };
+    return { ok: true, status: 200, json: async () => ({ products: [{ title: "Red V410 Scanner", status: "active", variants: [{ price: "40.00" }] }] }) };
+  });
+  assert.equal(shop.successful, true);
+  assert.equal(shop.supplierVerified, true);
+  assert.equal(shop.shipping, 8.5);
+  const sourced = assessResearch({ shop, buxme: { connected: true, subscriptions: 0 }, env: { JARVIS_BUXME_SOURCE: "https://cdn.example/frame.png" } });
+  assert.equal(sourced.drivenest.ok, true);
+  assert.equal(sourced.buxme.ok, false);
+  assert.match(sourced.buxme.reason, /authorized publishing destination/);
+  assert.equal(urls.some(url => url.includes("/fulfillments")), false);
+  const hidden = [];
+  const privatePage = await readShopify({
+    SHOPIFY_ADMIN_TOKEN: secret,
+    JARVIS_DRIVENEST_COST: "12.00",
+    JARVIS_DRIVENEST_SHIPPING: "8.50",
+    JARVIS_DRIVENEST_SUPPLIER_URL: "http://127.0.0.1/secret",
+  }, async (url) => {
+    hidden.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ products: [], orders: [] }) };
+  });
+  assert.equal(privatePage.successful, false);
+  assert.equal(hidden.some(url => url.includes("127.0.0.1")), false);
 });

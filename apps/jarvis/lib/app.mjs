@@ -31,7 +31,8 @@ import { applyDialResults, approveQuote, claimCalls, dialClaimed, recordProvider
 import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOperatorRun, rememberSkip } from "./operator.mjs";
 import { applyDiscovery, chooseWork, clearRetry, dueRetries, prepareUnsentOffers, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
 import { nextResearch } from "./places.mjs";
-import { DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
+import { hostedDecision } from "./hostedTick.mjs";
+import { assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
@@ -371,6 +372,12 @@ export function createApp(options = {}) {
       const areas = retries.length ? retries : plan.places.slice(0, 2);
       const found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 12000, prefer });
       const examined = priorExamined + (Number(found?.scanned) || 0);
+      const evidence = assessResearch({
+        prospects: found?.prospects || [],
+        shop: current.settings?.sources?.drivenest || {},
+        buxme: current.settings?.sources?.buxme || {},
+        env: live,
+      });
       await store.update(today, state => {
         if (found?.areas?.length || found?.prospects?.length || found?.checked?.length || found?.error) {
           applyDiscovery(state, found, { area: found.areas?.join(", ") || areas[0], now });
@@ -390,7 +397,8 @@ export function createApp(options = {}) {
             examined,
             prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
             discovered,
-            note: researchNote(examined, found?.areas || areas, nextPlace),
+            successful: evidence.successful,
+            note: researchNote(examined, found?.areas || areas, nextPlace, evidence),
           },
           gmail: state.settings?.connections?.gmail,
           redis: state.settings?.connections?.redis,
@@ -400,7 +408,8 @@ export function createApp(options = {}) {
           stripe: state.settings?.connections?.stripe,
         }, now);
       });
-      const text = `Hosted research examined ${examined} listings toward ${areas.join(", ")}. ${found?.prospects?.length || 0} prospect note(s) saved this pass. Nothing was contacted.`;
+      const verdict = evidence.successful ? "Usable evidence is recorded." : "This pass is not a successful research result.";
+      const text = `Hosted research examined ${examined} listings toward ${areas.join(", ")}. ${found?.prospects?.length || 0} prospect note(s) saved this pass. ${verdict} ${evidence.vexora.reason} ${evidence.drivenest.reason} ${evidence.buxme.reason} Nothing was contacted.`;
       return { result: { handler: "research", source: "route", text, externalSideEffects: [] }, usage: null, model: "notes" };
     }
     if (/Qualify (next agency prospects|saved prospects)/i.test(task.title)) {
@@ -795,6 +804,16 @@ export function createApp(options = {}) {
             hostedSeen: Boolean(state.settings?.lastHostedTick || lastAutonomy),
             hostedWorker: state.settings?.lastHostedTick ?? null,
             hostedResult: state.settings?.lastHostedResult ?? null,
+            hostedResults: (Array.isArray(state.settings?.hostedResults) ? state.settings.hostedResults : []).slice(-8).map(item => ({
+              at: item.at,
+              via: item.via,
+              slot: item.slot || null,
+              finished: item.finished === true,
+              durationMs: Number.isFinite(item.durationMs) ? item.durationMs : null,
+              recoveredMissed: Number.isInteger(item.recoveredMissed) ? item.recoveredMissed : 0,
+              researchSuccessful: item.researchSuccessful === true,
+              sent: false,
+            })),
             schedule: "Planned, not a recorded run: Vercel calls the hosted tick about every 15 minutes. GitHub Actions at minutes 5, 20, 35, and 50 is only a backup.",
             note: state.settings?.lastHostedTick
               ? "A hosted tick is recorded. Later clock times are the plan, not extra completed runs."
@@ -1560,6 +1579,13 @@ export function createApp(options = {}) {
       const sent = await deliverOutreach(state, live, fetchImpl, now);
       const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
       const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
+      const evidence = assessResearch({
+        prospects: [...(retryFound?.prospects || []), ...(found?.prospects || [])],
+        shop,
+        buxme: growth,
+        env: live,
+      });
+      const kept = !found && !retryFound && prior?.day === today;
       rememberSources(state, {
         buxme: growth,
         drivenest: shop,
@@ -1569,8 +1595,11 @@ export function createApp(options = {}) {
           examined,
           prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
           discovered,
+          successful: kept ? prior?.successful === true : evidence.successful,
           note: (() => {
-            const base = found ? researchNote(examined, found.areas, nextPlace) : (prior?.day === today && prior.note) || researchNote(examined, [], nextPlace);
+            const base = kept && prior?.note
+              ? prior.note
+              : researchNote(examined, found?.areas || [], nextPlace, evidence);
             const queued = (state.settings.researchRetries ?? []).map(item => item.area).filter(Boolean).slice(0, 3);
             return queued.length ? `${base} Retry queued: ${queued.join(", ")}.` : base;
           })(),
@@ -1622,17 +1651,12 @@ export function createApp(options = {}) {
   async function runDayTick({ force = false, trigger = "" } = {}) {
     const now = new Date(nowFn());
     const today = dayKey(now);
-    let gate = { action: "run" };
+    let gate = { action: "run", hosted: false, slot: "", missed: 0, recoverUnfinished: false, duplicate: false };
     await store.update(today, state => {
       state.settings ??= {};
-      const lockUntil = Date.parse(state.settings.tickLockUntil || "");
-      if (Number.isFinite(lockUntil) && lockUntil > now.getTime()) {
-        gate = { action: "skip", note: "Autonomy tick already running.", nextTickAt: state.settings.nextTickAt };
-        return;
-      }
-      const due = !state.settings.nextTickAt || Date.parse(state.settings.nextTickAt) <= now.getTime();
-      if (!due && !force) {
-        gate = { action: "skip", note: "Next tick is not due yet.", nextTickAt: state.settings.nextTickAt };
+      const decision = hostedDecision({ now, trigger, force, settings: state.settings });
+      if (decision.action === "skip") {
+        gate = { ...decision, nextTickAt: state.settings.nextTickAt };
         return;
       }
       const live = applyVault(env, state.vault);
@@ -1641,14 +1665,25 @@ export function createApp(options = {}) {
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
       state.settings.tickStartedAt = now.toISOString();
-      if (trigger === "cron-secret" || trigger === "github-oidc") {
-        state.settings.lastHostedTick = { at: now.toISOString(), via: trigger };
+      if (decision.hosted) {
+        state.settings.lastHostedTick = { at: now.toISOString(), via: trigger, slot: decision.slot };
+        state.settings.lastHostedSlot = decision.slot;
       }
       if (force) state.settings.lastForcedTickAt = now.toISOString();
+      gate = { ...decision, action: "run" };
     });
     if (gate.action === "skip") {
       const current = await store.read(today);
-      return { skipped: true, nextTickAt: gate.nextTickAt, note: gate.note, persistence: store.mode, locked: /already running/i.test(gate.note || ""), ...publicNotices(current), sent: false };
+      return {
+        skipped: true,
+        duplicate: gate.duplicate === true,
+        nextTickAt: gate.nextTickAt,
+        note: gate.note,
+        persistence: store.mode,
+        locked: /already running/i.test(gate.note || ""),
+        ...publicNotices(current),
+        sent: false,
+      };
     }
     let research = null;
     let metrics = null;
@@ -1686,6 +1721,7 @@ export function createApp(options = {}) {
         }
         const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
         const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
+        const evidence = assessResearch({ prospects: found?.prospects || [], shop, buxme: growth, env: live });
         rememberSources(state, {
           buxme: growth,
           drivenest: shop,
@@ -1695,7 +1731,8 @@ export function createApp(options = {}) {
             examined,
             prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
             discovered,
-            note: researchNote(examined, found?.areas || areas, nextPlace),
+            successful: evidence.successful,
+            note: researchNote(examined, found?.areas || areas, nextPlace, evidence),
           },
           gmail: state.settings?.connections?.gmail,
           redis: state.settings?.connections?.redis,
@@ -1705,7 +1742,12 @@ export function createApp(options = {}) {
           stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
         }, now);
       });
-      research = { examined, areas, prospects: found?.prospects?.length || 0 };
+      research = {
+        examined,
+        areas,
+        prospects: found?.prospects?.length || 0,
+        successful: assessResearch({ prospects: found?.prospects || [], shop, buxme: growth, env: live }).successful,
+      };
       worker = await executeWorker();
     } finally {
       await store.update(today, state => {
@@ -1738,17 +1780,26 @@ export function createApp(options = {}) {
     const finishedAt = new Date(nowFn()).toISOString();
     await store.update(today, state => {
       state.settings ??= {};
-      state.settings.lastHostedResult = {
+      const result = {
         at: finishedAt,
         via: trigger || (force ? "forced" : "dashboard"),
+        slot: gate.slot || null,
         finished: true,
         durationMs: Math.max(0, Date.parse(finishedAt) - now.getTime()),
         researchExamined: research?.examined ?? null,
+        researchSuccessful: research?.successful === true,
         workerCompleted: worker?.completed?.length || 0,
         workerFailed: worker?.failed?.length || 0,
         tradingError: trading?.error ? String(trading.error).slice(0, 200) : null,
+        recoveredMissed: gate.missed || 0,
+        recoveredUnfinished: gate.recoverUnfinished === true,
         sent: false,
       };
+      state.settings.lastHostedResult = result;
+      if (gate.hosted) {
+        const history = Array.isArray(state.settings.hostedResults) ? state.settings.hostedResults : [];
+        state.settings.hostedResults = [...history, result].slice(-8);
+      }
     });
     const saved = await store.read(today);
     return {
@@ -1758,6 +1809,9 @@ export function createApp(options = {}) {
       research,
       metrics,
       trading,
+      duplicate: false,
+      recoveredMissed: gate.missed || 0,
+      recoveredUnfinished: gate.recoverUnfinished === true,
       nextTickAt: saved.settings?.nextTickAt,
       persistence: store.mode,
       autonomy: saved.settings?.lastAutonomy ?? null,

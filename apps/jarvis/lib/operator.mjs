@@ -170,8 +170,8 @@ export function businessDesk(state) {
       connected: state.settings?.sources?.buxme?.connected === true,
       answer: state.settings?.sources?.buxme?.reason || "Publishing, signups, and subscriptions are not connected.",
       recovery: state.settings?.sources?.buxme?.connected === true
-        ? "Stripe subscription count is connected. App Store downloads and the daily video schedule are still separate and unknown unless you record them. Jarvis will not invent either."
-        : "Connect Stripe for active subscriptions, then the video schedule and App Store source. Until then Jarvis will not invent a count.",
+        ? "Stripe subscription count is connected. A count is not a posted video. No authorized publisher is connected, so Jarvis will not claim a video went out."
+        : "Connect Stripe for the live subscription count, and save a footage or screenshot URL you already have. No authorized publisher is connected, so Jarvis will not claim a video went out.",
       records: (state.drafts ?? []).filter(draft => draft.business === "buxme" && draft.kind === "marketing").slice(-5),
     },
     agency: {
@@ -185,8 +185,8 @@ export function businessDesk(state) {
       question: "What’s holding up the scanner launch?",
       connected: state.settings?.sources?.drivenest?.connected === true,
       answer: state.settings?.sources?.drivenest?.reason || "Supplier cost is unknown, so margin is unknown.",
-      recovery: "Save the Shopify Admin token and the delivered supplier cost in Guided setup. Jarvis computes margin only from those recorded facts and still will not publish.",
-      blocker: /margin before fees/i.test(state.settings?.sources?.drivenest?.reason || "") ? "" : "Supplier cost or Shopify listing price is still missing.",
+      recovery: "Save the Shopify Admin token, the delivered cost, the shipping you already pay, and a public supplier page. A listing or a computed margin is not a successful sourcing result. Jarvis still will not publish.",
+      blocker: state.settings?.sources?.drivenest?.successful === true ? "" : "Verified supplier availability, delivered cost, or shipping is still missing.",
       records: (state.drafts ?? []).filter(draft => draft.business === "drivenest").slice(-5),
     },
   };
