@@ -786,14 +786,20 @@ export function createApp(options = {}) {
           persistence: store.mode,
           autonomy: {
             nextTickAt,
+            nextTickLabel: nextTickAt
+              ? "Recorded by the last tick as the next planned run. It is not itself a completed run."
+              : "No next run is recorded.",
             lastAutonomy,
             tickLockUntil: state.settings?.tickLockUntil ?? null,
             research,
-            hostedSeen: Boolean(nextTickAt || lastAutonomy),
+            hostedSeen: Boolean(state.settings?.lastHostedTick || lastAutonomy),
             hostedWorker: state.settings?.lastHostedTick ?? null,
-            note: nextTickAt || lastAutonomy
-              ? "Hosted or Work now ticks have written autonomy state."
-              : "No hosted tick has written nextTickAt yet. Set GitHub Actions CRON_SECRET and run Jarvis autonomy tick once.",
+            schedule: "Planned, not a recorded run: GitHub Actions at minutes 5, 20, 35, and 50, and the Vercel cron at 2:15 AM Eastern.",
+            note: state.settings?.lastHostedTick
+              ? "A hosted tick is recorded. Later clock times are the plan, not extra completed runs."
+              : lastAutonomy
+                ? "A signed-in work pass is recorded. No hosted worker run is recorded in this store."
+                : "No hosted tick is recorded. CRON_SECRET is optional. The schedule can also authenticate with this repository's GitHub token.",
           },
         });
       }

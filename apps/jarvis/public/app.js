@@ -970,7 +970,8 @@ function agentRows() {
     else if (hit?.status === "failed") status = "Failed";
     else if (hit?.status === "completed") status = "Completed";
     else if (name === "Customer acquisition" && research?.examined) status = `Examined ${research.examined}`;
-    else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Scheduled";
+    else if (name === "Task scheduling" && autonomy?.hostedWorker?.at) status = "Last run recorded";
+    else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Planned";
     else if (name === "Paper trading" && state.trading?.paperOnly !== false) status = state.trading?.emergencyStop ? "Paused" : "Paper only";
     return { name, status, task: hit?.title || (name === "Customer acquisition" && research?.note) || "No assigned task" };
   });
@@ -1593,7 +1594,9 @@ function renderPanel() {
     return el("section", { class: "section-body" }, [
       el("h2", {}, ["Automations"]),
       el("p", {}, [autonomy.note || "Autonomy status unavailable."]),
-      el("p", { class: "muted" }, [autonomy.hostedSeen ? `Next hosted tick ${autonomy.nextTickAt ? formatTime(autonomy.nextTickAt) : "scheduled"}` : "Hosted tick not seen yet · set Actions CRON_SECRET"]),
+      el("p", {}, [autonomy.hostedWorker?.at ? `Recorded hosted run ${formatTime(autonomy.hostedWorker.at)}${autonomy.hostedWorker.via ? ` via ${autonomy.hostedWorker.via}` : ""}.` : "No hosted worker run is recorded."]),
+      el("p", { class: "muted" }, [autonomy.nextTickAt ? `Planned next run ${formatTime(autonomy.nextTickAt)}. ${autonomy.nextTickLabel || "This time is not a completed run."}` : "No next run is recorded."]),
+      el("p", { class: "muted" }, [autonomy.schedule || "The GitHub and Vercel schedules are plans until a run is recorded."]),
       el("div", { class: "row" }, [
         button("Work now", () => maybeTick(true), "primary"),
         button("Suggest tasks", () => act("/api/suggestions", {})),
@@ -1860,7 +1863,8 @@ function renderCommand() {
     decisions ? el("button", { type: "button", class: "setup-nudge", onclick: () => { state.phoneTab = "Inbox"; render(); } }, [`Needs you · ${decisions}`]) : null,
     el("div", { class: "live-strip", "aria-live": "polite" }, [
       el("p", {}, [`Done ${done} · Running ${running} · Approvals ${waiting}`]),
-      el("p", { class: "muted" }, [autonomy.hostedSeen ? `Next hosted tick ${autonomy.nextTickAt ? formatTime(autonomy.nextTickAt) : "scheduled"}` : "Hosted tick not seen yet · set Actions CRON_SECRET"]),
+      el("p", { class: "muted" }, [autonomy.hostedWorker?.at ? `Recorded hosted run ${formatTime(autonomy.hostedWorker.at)}` : "No hosted worker run is recorded"]),
+      el("p", { class: "muted" }, [autonomy.nextTickAt ? `Planned next run ${formatTime(autonomy.nextTickAt)}` : "No next run is recorded"]),
       ...(live.length ? live.map(item => el("p", {}, [item.message])) : [el("p", { class: "muted" }, [state.desk?.dayPlan?.slots?.join(" → ") || "Day plan pending"])]),
     ]),
     recent.length ? el("div", { class: "thread command-thread", "aria-live": "polite" }, recent.map(bubble)) : el("p", { class: "muted" }, ["Conversation history appears here."]),

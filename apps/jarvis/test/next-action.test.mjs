@@ -185,6 +185,9 @@ test("status exposes autonomy health and an independent tick completes tasks", a
   assert.ok((tick.worker?.completed?.length || 0) + (tick.research?.examined != null ? 1 : 0) >= 1);
   const after = await (await app.handle(new Request("http://127.0.0.1/api/status"), access)).json();
   assert.equal(after.autonomy.hostedSeen, true);
+  assert.equal(after.autonomy.hostedWorker, null);
+  assert.match(after.autonomy.nextTickLabel, /not itself a completed run/);
+  assert.match(after.autonomy.schedule, /Planned, not a recorded run/);
   assert.ok(after.autonomy.nextTickAt);
   assert.ok(after.counts.tasks >= 1);
 });
