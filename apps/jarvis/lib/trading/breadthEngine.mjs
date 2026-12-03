@@ -233,15 +233,14 @@ function feePair(assetClass, liquid) {
   return { entry: base.entry + extra, exit: base.exit + extra };
 }
 
-export function simulate(prepared, spec, start, end, { cash = 10000, recordTrades = false } = {}) {
-  const { panel, liqRank, spyUp, order } = prepared;
+export function simulate(prepared, spec, start, end, options = {}) {
+  const cash = Number(options.cash) > 0 ? Number(options.cash) : 10000;
+  const recordTrades = options.recordTrades === true;
+  const { panel, liqRank } = prepared;
   const { n, T, time, open, low, monthId } = panel;
   const gross = Math.min(1, Math.max(0, Number(spec.gross) || 0));
   const topK = Math.max(1, spec.topK | 0);
   const hold = Math.max(1, spec.hold | 0);
-  const ranks = order[spec.signal][spec.lookback];
-  const gate = gateFor(spec);
-  const capCode = spec.cap === "large" ? 1 : spec.cap === "mid" ? 2 : spec.cap === "small" ? 3 : 0;
   const held = new Int16Array(topK).fill(-1);
   const dollars = new Float64Array(topK);
   const spent = new Float64Array(topK);
@@ -265,7 +264,9 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
   const markTimes = [];
   const tradeLog = [];
   const stop = Math.min(end, T);
-  const minDollar = minimumDollar(panel);
+  const nameCap = Number(spec.maxNameWeight);
+  let halted = false;
+  let brake = null;
 
   function equityNow() {
     let invested = 0;
@@ -303,24 +304,7 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
   }
 
   function pick(signal) {
-    if (spec.regime === "risk_on" && !spyUp[signal]) return [];
-    if (spec.regime === "risk_off" && spyUp[signal]) return [];
-    const picks = [];
-    const base = signal * n;
-    for (let rank = 0; rank < n && picks.length < topK; rank += 1) {
-      const id = ranks[base + rank];
-      const score = prepared.scoreAt(spec.signal, spec.lookback, id, signal);
-      if (!(score > gate)) break;
-      if (capCode && panel.cap[id] !== capCode) continue;
-      if (!(panel.close[id][signal] > 0) || !(open[id][signal + 1] > 0)) continue;
-      if (panel.assetClass !== "crypto" && panel.close[id][signal] < 5) continue;
-      if (!(panel.dollar[id][signal] >= minDollar)) continue;
-      const percentile = n > 1 ? liqRank[id * T + signal] / (n - 1) : 0;
-      if (spec.liquidity === "liquid" && percentile > 0.5) continue;
-      if (spec.liquidity === "very_liquid" && percentile > 0.2) continue;
-      picks.push(id);
-    }
-    return picks;
+    return selectIds(prepared, spec, signal);
   }
 
   for (let t = Math.max(1, start + 1); t < stop; t += 1) {
@@ -340,7 +324,7 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
       if (now > 0) dollars[slot] *= now / prev;
     }
     since += 1;
-    if (since >= hold) {
+    if (!halted && since >= hold) {
       since = 0;
       const signal = t - 1;
       const picks = pick(signal);
@@ -348,8 +332,7 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
         if (held[slot] >= 0 && !picks.includes(held[slot])) closeSlot(slot, time[t], "rebalance");
       }
       const { equity } = equityNow();
-      const slotDollars = equity * gross / topK;
-      for (const id of picks) {
+      for (const [id, slotDollars] of budgetsFor(prepared, spec, signal, picks, equity, gross, topK, nameCap)) {
         if (arrayHas(held, id)) continue;
         let slot = -1;
         for (let i = 0; i < topK; i += 1) if (held[i] < 0) { slot = i; break; }
@@ -367,9 +350,22 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
         if (recordTrades) tradeLog.push({ symbol: panel.symbols[id], entry: time[t], entryDollars: slotDollars });
       }
     }
-    const markedNow = equityNow();
+    let markedNow = equityNow();
     peak = Math.max(peak, markedNow.equity);
     if (peak > 0) maxDrawdown = Math.max(maxDrawdown, (peak - markedNow.equity) / peak);
+    const brakeAt = Number(spec.drawdownBrake);
+    if (!halted && brakeAt > 0 && peak > 0 && (peak - markedNow.equity) / peak >= brakeAt) {
+      const drawdownAtTrip = (peak - markedNow.equity) / peak;
+      for (let slot = 0; slot < topK; slot += 1) if (held[slot] >= 0) closeSlot(slot, time[t], "brake");
+      halted = true;
+      markedNow = equityNow();
+      brake = {
+        date: new Date(time[t]).toISOString().slice(0, 10),
+        drawdownAtTrip,
+        overshoot: drawdownAtTrip - brakeAt,
+        equityAfterExit: markedNow.equity,
+      };
+    }
     exposureSum += markedNow.equity > 0 ? markedNow.invested / markedNow.equity : 0;
     marked += 1;
     if (monthMark < 0) {
@@ -386,8 +382,21 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
       markTimes.push(time[t]);
     }
   }
-  for (let slot = 0; slot < topK; slot += 1) if (held[slot] >= 0) closeSlot(slot, time[Math.max(0, stop - 1)] || 0, "end");
-  const ending = bank;
+  const openPositions = [];
+  if (options.keepOpen) {
+    const marked = equityNow();
+    for (let slot = 0; slot < topK; slot += 1) {
+      if (held[slot] < 0) continue;
+      openPositions.push({
+        symbol: panel.symbols[held[slot]],
+        dollars: dollars[slot],
+        weight: marked.equity > 0 ? dollars[slot] / marked.equity : 0,
+      });
+    }
+  } else {
+    for (let slot = 0; slot < topK; slot += 1) if (held[slot] >= 0) closeSlot(slot, time[Math.max(0, stop - 1)] || 0, "end");
+  }
+  const ending = options.keepOpen ? equityNow().equity : bank;
   if (recordTrades && curve.length) curve[curve.length - 1] = ending;
   return {
     starting: cash,
@@ -406,8 +415,57 @@ export function simulate(prepared, spec, start, end, { cash = 10000, recordTrade
     curve,
     markTimes,
     tradeLog,
+    openPositions,
+    brake,
     spec: { ...spec },
   };
+}
+
+export function selectIds(prepared, spec, signal, { requireNextOpen = true } = {}) {
+  const { panel, liqRank, spyUp, order } = prepared;
+  const { n, T, open } = panel;
+  const topK = Math.max(1, spec.topK | 0);
+  const ranks = order[spec.signal]?.[spec.lookback];
+  if (!ranks || signal < 0 || signal >= T) return [];
+  if (spec.regime === "risk_on" && !spyUp[signal]) return [];
+  if (spec.regime === "risk_off" && spyUp[signal]) return [];
+  const gate = gateFor(spec);
+  const capCode = spec.cap === "large" ? 1 : spec.cap === "mid" ? 2 : spec.cap === "small" ? 3 : 0;
+  const blocked = new Set(Array.isArray(spec.blockSymbols) ? spec.blockSymbols : []);
+  const minDollar = minimumDollar(panel);
+  const picks = [];
+  for (let rank = 0; rank < n && picks.length < topK; rank += 1) {
+    const id = ranks[signal * n + rank];
+    const score = prepared.scoreAt(spec.signal, spec.lookback, id, signal);
+    if (!(score > gate)) break;
+    if (capCode && panel.cap[id] !== capCode) continue;
+    if (blocked.has(panel.symbols[id])) continue;
+    if (!(panel.close[id][signal] > 0)) continue;
+    if (requireNextOpen && !(open[id][signal + 1] > 0)) continue;
+    if (panel.assetClass !== "crypto" && panel.close[id][signal] < 5) continue;
+    if (!(panel.dollar[id][signal] >= minDollar)) continue;
+    const percentile = n > 1 ? liqRank[id * T + signal] / (n - 1) : 0;
+    if (spec.liquidity === "liquid" && percentile > 0.5) continue;
+    if (spec.liquidity === "very_liquid" && percentile > 0.2) continue;
+    picks.push(id);
+  }
+  return picks;
+}
+
+function budgetsFor(prepared, spec, signal, picks, equity, gross, topK, nameCap) {
+  const capDollars = Number.isFinite(nameCap) && nameCap > 0 ? equity * Math.min(nameCap, 1) : Infinity;
+  const equal = Math.min(equity * gross / topK, capDollars);
+  if (spec.weighting !== "inverse_vol" || !picks.length) return picks.map(id => [id, equal]);
+  const vol20 = prepared.vol20;
+  const width = prepared.panel.T;
+  const raw = picks.map(id => {
+    const vol = vol20?.[id * width + signal];
+    return Number.isFinite(vol) ? 1 / Math.max(vol, 1e-4) : 0;
+  });
+  const sum = raw.reduce((total, value) => total + value, 0);
+  if (!(sum > 0)) return picks.map(id => [id, equal]);
+  const room = equity * gross * picks.length / topK;
+  return picks.map((id, index) => [id, Math.min(room * raw[index] / sum, capDollars)]);
 }
 
 function minimumDollar(panel) {

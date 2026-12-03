@@ -122,6 +122,30 @@ The six models were then shown only their training results and asked to rewrite 
 
 Luna's rewrite made more than its first rule. Astra's drawdown fell from 44.4% to 30.8% while the profit fell by about $1,000. Sol, Opus, Sonnet, and Mini all made less than their first rules. Mini's 10% stop turned the win rate into 18.2% and finished behind SPY. The largest revised winners are still LITE, SNDK, WDC, CIEN, and BE. An equal-weight blend of the six rewrites ended at $23,692.73, up $13,692.73, with a 28.8% drawdown, Sharpe 0.90, and a p-value of 0.208. That blend made less than the blend of the six original rules and less than Luna alone. The rewrites did not find a new opportunity. They moved toward the same long large-cap momentum rule, and the untouched test did not confirm the changes.
 
+## Consistency checks, December 2, 2026
+
+The rules below were already frozen. This pass did not search for a new rule and did not spend any AI money. SPY's price-only buy-and-hold ended at $15,622.98, up $5,622.98, with a 20.0% drawdown from February 20, 2025 to April 7, 2025. An equal-weight hold of the stock panel ended at $14,692.17. Fills use the exchange open, so these are price returns. Dividends are not collected. The same opens are used for the passive books.
+
+Removing the four largest large-cap trades by subtraction, SNDK $54,588.64, LITE $32,037.25, BE $27,070.02, and MRNA $17,568.20, takes away $131,264.11. That is 95.2% of the published $137,880.94 profit. The account would have ended at $16,616.83. Running the same frozen rule with those four symbols blocked still ended at $70,405.93, because MU, WDC, CIEN, APP, and PLTR took their place. Drawdown stayed at 51.4%. The profit moved to the next names. It did not become a broad result.
+
+Wider books and smaller position caps were scored once and not adopted. Ten names ended at $75,837.71 with a 49.8% drawdown. Twenty names ended at $53,320.80 with a 43.4% drawdown. A 5% cap on the five-name book ended at $31,429.05 with a 24.6% drawdown and $78 of costs, because most of the cash stayed idle. Inverse-volatility weights ended at $110,901.66 with a 47.4% drawdown. Luna and Astra already hold twenty names, so a 5% or 10% cap changes nothing: Luna's full book is 3.75% per name and Astra's is 5%.
+
+A drawdown brake flattens after the loss is visible and then stays in cash. It cannot guarantee the target, because the breach bar can go through it. The large-cap 10% brake tripped on April 16, 2024 at an 11.9% drawdown and ended at $13,125.24. The 15% brake ended at $12,480.17 after a 16.2% breach. The 20% brake ended at $12,570.89 after a 21.8% breach. Astra's 20% brake overshot to 26.8% and ended at $8,909.52, a loss of $1,090.48. ETF's 15% brake ended at $9,988.63, a loss of $11.37.
+
+| Frozen book | Ending | Net | Max drawdown | Costs | Months up | Weeks up | Worst week | Loss in the SPY decline | Sharpe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Large-cap momentum | $147,880.94 | $137,880.94 | 54.1% | $734.77 | 24/36 | 99/153 | −23.0% | −51.2% | 1.71 |
+| Astra original | $34,249.69 | $24,249.69 | 44.4% | $467.67 | 23/36 | 94/153 | −19.0% | −42.3% | 0.98 |
+| Luna original | $28,200.41 | $18,200.41 | 28.4% | $578.04 | 22/36 | 93/153 | −11.4% | −21.6% | 1.11 |
+| ETF momentum | $18,929.69 | $8,929.69 | 21.7% | $103.96 | 26/36 | 93/153 | −11.4% | −4.8% | 0.94 |
+| SPY | $15,622.98 | $5,622.98 | 20.0% | one entry |  |  |  | −20.0% |  |
+
+SPY fell in 12 of the 36 months. The large-cap book was up in 5 of those 12 months and fell 15.9% and 18.8% in February and March 2025, against SPY's 3.6% and 6.1%. Astra was up in 4 of the 12 and fell 13.6% and 15.4% in those two months. Luna was up in 4 of the 12, and its decline-window loss was close to SPY's. The ETF book was up in 5 of the 12 and lost 4.8% while SPY lost 20%. Its worst month was March 2026, at −9.3%. None of the four books was positive every month, and none stayed inside a 10% drawdown.
+
+The panel still has survivorship and ticker problems. Yahoo had no daily history for 245 requested symbols, and 14 removed tickers had no usable pre-2024 history. Twenty-eight loaded series begin during the test, including SNDK on February 13, 2025. Eighty-one of 135 crypto pairs also begin during the test and were kept out of the search. SLE's first adjusted close is $90,720, which is not a usable price. STI starts on May 2, 2022 at $499 and then jumps from $5.04 to $22.71 on June 4, 2026. MRNA rose 177% on August 19, 2026, from $62.96 to $174.38, inside the large-cap book's winning trade. Adjusted close-to-close jumps of at least 80%, from a previous close of at least $5, are listed in `simulation-consistency.json`. There are 36 of them. Tens of thousands of other open-versus-adjusted-close gaps are dividend adjustments, not separate prices.
+
+Four independent paper books were opened at 9:36 PM Eastern on December 2, 2026. Each starts at $10,000. No order has been filled, costs are $0, and the opening week and the partial month of December 2026 are flat. The historical test ends on December 2, 2026. The books wait for a daily bar after that date. The recorded horizon runs through March 2, 2027. The large-cap book would buy MRNA, CRL, OKTA, VEEV, and PTC at 20% each. Luna and Astra each have twenty pending names at their frozen weights. The ETF rule has no qualifying very-liquid fund, so that book stays in cash. None of the diagnostic variants replaced these frozen rules. The ledger is `apps/jarvis/lib/trading/forward-breadth.json`.
+
 ## Security / isolation
 
 - `realMoneyEnabled` forced false; emergency stop / pause controls

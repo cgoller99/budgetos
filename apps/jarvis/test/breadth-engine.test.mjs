@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   buildPanel, precompute, simulate, searchTraining, indexAt, parseBreadthSpec,
@@ -122,4 +123,78 @@ test("parsers, passive exposure, and multiple testing stay defined", () => {
   const adjusted = benjaminiHochberg([0.01, 0.2, null]);
   assert.ok(adjusted[0] <= adjusted[1]);
   assert.equal(bonferroni(0.02, 10), 0.2);
+});
+
+test("a blocked winner is skipped and a name cap lowers exposure", () => {
+  const prepared = precompute(panel());
+  const spec = { signal: "momentum", lookback: 20, hold: 20, topK: 1, regime: "any", liquidity: "any", cap: "any", stopPct: 0, minScore: 0, gross: 1 };
+  const blocked = simulate(prepared, { ...spec, blockSymbols: ["FAST"] }, 40, 200, { recordTrades: true });
+  assert.equal(blocked.tradeLog.some(trade => trade.symbol === "FAST"), false);
+  assert.ok(blocked.trades >= 1);
+  const capped = simulate(prepared, { ...spec, maxNameWeight: 0.1 }, 40, 200);
+  const full = simulate(prepared, spec, 40, 200);
+  assert.ok(capped.avgExposure < 0.2);
+  assert.ok(capped.avgExposure > 0.05);
+  assert.ok(full.ending > capped.ending);
+});
+
+test("a drawdown brake can be overshot and then stays in cash", () => {
+  const start = Date.parse("2018-01-01T00:00:00Z");
+  const prices = [];
+  let price = 30;
+  for (let i = 0; i < 80; i += 1) {
+    price *= 1.004;
+    prices.push(price);
+  }
+  const crashed = price * 0.6;
+  prices.push(crashed);
+  prices.push(crashed * 0.6);
+  prices.push(crashed * 0.6);
+  const prepared = precompute(buildPanel([
+    { symbol: "FALL", sector: "Tech", cap: "large", asset: "stock", bars: bars(start, prices, 2_000_000) },
+    { symbol: "SPY", sector: "Index", cap: "etf", asset: "etf", bars: bars(start, prices.map(() => 100), 5_000_000) },
+  ]));
+  const spec = { signal: "momentum", lookback: 20, hold: 60, topK: 1, regime: "any", liquidity: "any", cap: "any", stopPct: 0, minScore: 0, gross: 1 };
+  const loose = simulate(prepared, spec, 30, prices.length, { recordTrades: true });
+  const stopped = simulate(prepared, { ...spec, drawdownBrake: 0.1 }, 30, prices.length, { recordTrades: true });
+  assert.ok(stopped.brake);
+  assert.ok(stopped.brake.overshoot > 0.2);
+  assert.ok(stopped.maxDrawdown > 0.1);
+  assert.ok(stopped.ending > loose.ending);
+  assert.ok(stopped.tradeLog.some(trade => trade.reason === "brake"));
+});
+
+test("inverse volatility gives the calmer stock more dollars", () => {
+  const start = Date.parse("2018-01-01T00:00:00Z");
+  const calm = [];
+  const wild = [];
+  let calmPrice = 40;
+  let wildPrice = 40;
+  for (let i = 0; i < 160; i += 1) {
+    calmPrice *= 1.002;
+    wildPrice *= i % 2 === 0 ? 1.08 : 0.94;
+    calm.push(calmPrice);
+    wild.push(wildPrice);
+  }
+  const prepared = precompute(buildPanel([
+    { symbol: "CALM", sector: "Tech", cap: "large", asset: "stock", bars: bars(start, calm, 3_000_000) },
+    { symbol: "WILD", sector: "Tech", cap: "large", asset: "stock", bars: bars(start, wild, 3_000_000) },
+    { symbol: "SPY", sector: "Index", cap: "etf", asset: "etf", bars: bars(start, calm.map(() => 100), 5_000_000) },
+  ]));
+  const result = simulate(prepared, {
+    signal: "momentum", lookback: 20, hold: 80, topK: 2, regime: "any", liquidity: "any", cap: "any", stopPct: 0, minScore: 0, gross: 1, weighting: "inverse_vol",
+  }, 40, 150, { recordTrades: true });
+  const calmEntry = result.tradeLog.find(trade => trade.symbol === "CALM");
+  const wildEntry = result.tradeLog.find(trade => trade.symbol === "WILD");
+  assert.ok(calmEntry && wildEntry);
+  assert.ok(calmEntry.entryDollars > wildEntry.entryDollars);
+});
+
+test("the consistency pass does not call a model or send an order", () => {
+  const source = readFileSync(new URL("../scripts/run-consistency.mjs", import.meta.url), "utf8");
+  const build = readFileSync(new URL("../../../package.json", import.meta.url), "utf8");
+  assert.equal(source.includes("chat/completions"), false);
+  assert.equal(source.includes("placeLiveOrder"), false);
+  assert.equal(source.includes("realMoney: false"), true);
+  assert.equal(build.includes("run-consistency.mjs"), false);
 });
