@@ -70,7 +70,31 @@ There are two untouched comparisons. One buys and holds the same mix with 100% o
 
 ## Production model study
 
-`apps/jarvis/scripts/run-ai-live.mjs` runs only on the production build of the `budgetos` Vercel project, where the gateway login exists. Other projects, preview builds, and local builds skip it. One build claims a lock in `jarvis_state`. It calls `openai/gpt-6-luna`, `openai/gpt-4o-mini`, and the stronger catalog models only while the next call still fits under a $2 run cap and the $3 and $30 ceilings. Choices for the 2025 test are made from bars through June 30, 2024. A separate choice for the three-year test is made only from bars before 2024. The test prices are not in the prompt. Replies, token counts, costs, and paper results are written to `settings.aiPaperStudy`. A failure exits 0 so the site build continues. No order is placed. Automatic credit reloading is not changed. The first production pass on December 2 connected all six models and spent $0.52, but the choice text was cut off before it could be scored. The next pass parses every complete choice and scores it. The first pass stays on the study record.
+`apps/jarvis/scripts/run-ai-live.mjs` runs only on the production build of the `budgetos` Vercel project, where the gateway login exists. Other projects, preview builds, and local builds skip it. One build claims a lock in `jarvis_state`. It calls `openai/gpt-6-luna`, `openai/gpt-4o-mini`, and the stronger catalog models only while the next call still fits under a $2 run cap and the $3 and $30 ceilings. Choices for the 2025 test are made from bars through June 30, 2024. A separate choice for the three-year test is made only from bars before 2024. The test prices are not in the prompt. Replies, token counts, costs, and paper results are written to `settings.aiPaperStudy`. A failure exits 0 so the site build continues. No order is placed. Automatic credit reloading is not changed. The first production pass on December 2 connected all six models and spent $0.52, but the choice text was cut off before it could be scored. The second pass parsed the completed choices and scored them. Both passes are stored. Together they cost $1.08. The day's AI ledger, including the earlier $0.03, is $1.11 of the $3 daily ceiling and $1.11 of the $30 monthly ceiling.
+
+Every model answered through the production gateway. GPT-6 Luna, GPT-4o Mini, GPT-6.2 Sol, Claude Sonnet 5.5, Claude Opus 5.5, and GPT-6.2 Astra each returned HTTP 200. The fair comparison uses 0.5% risk. The models chose that risk, so the separate adaptive-risk result matches, except GPT-4o Mini's adaptive book, which lost more. Luna's and Sol's validation revisions did not return a usable choice list, so those revisions were not scored. GDELT did not answer. SEC EDGAR answered and was not used to trade. On the 15-minute test from November 6, 2026, Luna chose cash for Bitcoin, Ether, and Solana. That test had no trades. Buy-and-hold of $1,000 lost about $222, $261, and $210.
+
+The four $2,000 books are major crypto, meme coins, US stocks, and ETFs. Buy-and-hold invests the whole book. The rules risk 0.5% per trade, so most of the simulated cash stays idle.
+
+Choices locked on data through June 30, 2024, then scored from January 1, 2025:
+
+| Window | Deterministic | GPT-6 Luna | GPT-4o Mini | GPT-6.2 Sol | Sonnet 5.5 | Opus 5.5 | Astra | Buy-and-hold |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| First 30 days | -$7.03 | -$23.96 | -$14.37 | -$17.31 | -$23.96 | -$15.87 | -$17.31 | +$174.48 |
+| First 90 days | -$22.91 | -$43.39 | -$32.97 | -$34.27 | -$43.39 | -$34.53 | -$34.27 | -$1,860.85 |
+| First 365 days | +$3.43 | +$19.24 | -$3.60 | +$19.24 | +$19.24 | +$21.98 | +$19.24 | -$951.85 |
+| Full test | -$74.15 | -$69.78 | -$86.85 | -$82.27 | -$69.78 | -$72.72 | -$82.27 | -$1,702.92 |
+
+Choices locked on data before 2024, then scored from January 2024 through the latest bar:
+
+| Window | Deterministic | GPT-6 Luna | GPT-4o Mini | GPT-6.2 Sol | Sonnet 5.5 | Opus 5.5 | Astra | Buy-and-hold |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| First 30 days | +$23.45 | +$35.50 | +$22.84 | +$29.67 | +$33.54 | +$33.54 | +$29.67 | -$309.70 |
+| First 90 days | +$57.82 | +$251.50 | +$114.22 | +$175.79 | +$204.05 | +$204.05 | +$175.79 | +$6,806.61 |
+| First 365 days | +$79.07 | +$286.69 | +$139.07 | +$221.21 | +$240.57 | +$240.57 | +$221.21 | +$13,728.41 |
+| Full test | +$5.01 | +$215.47 | +$51.23 | +$141.29 | +$192.38 | +$192.38 | +$141.29 | +$3,147.22 |
+
+Luna made the most of the model books on the three-year test, $215.47 after costs, against buy-and-hold of $3,147.22. On that same test the stock book buy-and-hold made $1,955.65 while the best model, GPT-4o Mini, made $12.94. The ETF buy-and-hold made $1,095.43 while the models made $38.46. The smaller losses in the 2025 crypto and meme windows come mostly from leaving cash idle while a fully invested buy-and-hold fell. No model beat buy-and-hold on the combined books across the three-year test. The earlier walk-forward losses of $43.74 and $127.66 remain in `simulation-results.json`.
 
 ## Broad universe, December 2, 2026
 
