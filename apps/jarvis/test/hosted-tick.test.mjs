@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { hostedDecision, hostedSlot } from "../lib/hostedTick.mjs";
+import { HOSTED_BREADTH_BUDGET_MS, hostedDecision, hostedSlot } from "../lib/hostedTick.mjs";
 
 const DAY = "2026-12-03";
 
@@ -74,6 +74,24 @@ test("hosted ticks ignore the cooldown, skip a finished slot, and keep every fin
   assert.equal(status.autonomy.hostedResults.length, 3);
   assert.equal(status.autonomy.hostedResult.finished, true);
   assert.equal(status.autonomy.research.successful, false);
+});
+
+test("a hosted inbox check leaves the long listing search to the day tick", async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), "jarvis-hosted-inbox-"));
+  const urls = [];
+  const app = createApp({
+    dataDir,
+    env: {},
+    now: () => Date.parse("2026-12-03T18:00:00.000Z"),
+    fetchImpl: async (url) => {
+      urls.push(String(url));
+      return { ok: false, status: 503, json: async () => ({}) };
+    },
+  });
+  const report = await app.collectInbox("hosted");
+  assert.equal(report.sent, false);
+  assert.equal(urls.some(url => /nominatim|overpass/i.test(url)), false);
+  assert.equal(HOSTED_BREADTH_BUDGET_MS < 15000, true);
 });
 
 test("a hosted trigger is not blocked by nextTickAt", () => {

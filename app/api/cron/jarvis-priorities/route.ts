@@ -15,12 +15,12 @@ const jarvis = createApp({
 });
 async function agencyInbox() {
   try {
-    return await jarvis.collectInbox();
+    return await jarvis.collectInbox("hosted");
   } catch {
     return { connected: false, reason: "Inbox check failed.", created: 0, duplicates: 0, drafts: [], sent: false };
   }
 }
-/** About every 15 minutes. Priority notes stay read-only. The inbox check saves drafts and does not send. */
+/** About every 15 minutes. The inbox check does not repeat the listing search. The day tick does one slice, then stores the finish. Priority notes stay read-only. Nothing is sent. */
 export async function GET(request: Request) {
   const allowed = await authorizeJarvisCron(request, process.env);
   if (!allowed.ok) {

@@ -1,4 +1,5 @@
 export const HOSTED_SLOT_MS = 15 * 60 * 1000;
+export const HOSTED_BREADTH_BUDGET_MS = 8000;
 
 export function hostedSlot(now) {
   const time = now instanceof Date ? now.getTime() : Number(now);

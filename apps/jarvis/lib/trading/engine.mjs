@@ -174,7 +174,7 @@ export async function runResearchPass({
   };
 }
 
-export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() } = {}) {
+export async function runPaperTick({ store, fetchImpl = fetch, now = new Date(), breadthBudgetMs } = {}) {
   const data = await fetchUniverse(fetchImpl, SYMBOLS);
   const agents = runAgentSuite(data.candles);
   const actions = [];
@@ -189,7 +189,7 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date() 
   let breadthPrepared = null;
   try {
     const preview = await store.read();
-    breadthPrepared = await prepareBreadthForward({ state: preview.breadthForward, fetchImpl, now });
+    breadthPrepared = await prepareBreadthForward({ state: preview.breadthForward, fetchImpl, now, ...(Number.isFinite(breadthBudgetMs) ? { budgetMs: breadthBudgetMs } : {}) });
   } catch {
     breadthPrepared = { session: null, reason: "Breadth forward check failed. Books were left unchanged." };
   }
