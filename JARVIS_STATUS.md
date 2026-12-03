@@ -1,6 +1,6 @@
 # JARVIS status
 
-Production (`https://buxme.co/jarvis`) includes #197 through #208. JARVIS is not complete.
+Production (`https://buxme.co/jarvis`) includes the Trading Intelligence dashboard through the 3 Dec 2026 merge `0cb4bfb`. JARVIS is not complete. An unsigned health check at 12:06 PM ET on 3 Dec 2026 returned `persistence: supabase`. The trading data API still requires a Buxme sign-in.
 
 ## Merged on main
 
@@ -13,11 +13,11 @@ Production (`https://buxme.co/jarvis`) includes #197 through #208. JARVIS is not
 
 ## Historical simulation
 
-A walk-forward on public prices, separate from the two $1,000 paper books, finished at 9:02 PM ET on December 1, 2026. Five $2,000 books ended at $9,956.26, a loss of $43.74. A separate $10,000 autonomous book ended at $9,872.34, a loss of $127.66. Details are in `JARVIS_TRADING.md`. This is not forward paper trading and not live trading. No stronger model has taken a trading decision. The free tier refused `openai/gpt-6-luna`. Purchased AI Gateway credits are still required before that test can run.
+The December 1 walk-forward is preserved in `JARVIS_TRADING.md`. Five $2,000 books lost $43.74 and a separate $10,000 book lost $127.66. Those results were not replaced. Four frozen $10,000 forward paper books are open and were not refit. On 3 Dec 2026 before 4:00 PM ET, no completed session after December 2 existed, so no forward fill was recorded. The owner verified the Trading Intelligence page. The hosted worker has not yet written that next completed session.
 
 ## Conversation brain
 
-Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices below match that catalog. Production can reach the gateway with OIDC. The recorded successful model is `openai/gpt-4o-mini`. Sol, Astra, Opus, and Luna stay blocked on the free tier until AI Gateway credits are purchased. The $3 and $30 ceilings stay in code.
+Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices below match that catalog. Production can reach the gateway with OIDC. Credits were purchased after the free tier refused `openai/gpt-6-luna`. This audit did not spend a new model call, so a fresh production reply was not captured on 3 Dec 2026. When the gateway is disconnected or every model fails, chat returns the failure reason. It does not invent a personality reply. The $3 and $30 ceilings stay in code.
 
 - Conversation defaults to `openai/gpt-6.2-sol` ($2 / $10 per million tokens). A hard decision uses `openai/gpt-6.2-astra` ($8 / $40) while today's spend is under the $1 target and the month is on that pace. After that, the decision stays on Sol. Research and coding start on `anthropic/claude-opus-5.5` ($4 / $20), then `anthropic/claude-sonnet-5.5`, and drop to Sonnet once the $1 target is passed. Routine background notes use `openai/gpt-6-luna`. `openai/gpt-4o` is the fallback, then `openai/gpt-4o-mini`.
 - GPT-6.2, Claude Opus 5.5, and Claude Sonnet 5.5 do not accept temperature. Those requests omit it.
@@ -32,14 +32,14 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 
 - Work Now runs a business pass when the owner is signed in. Drafts are not sent mail.
 - Memory survives a new process when the store directory or Supabase `jarvis_state` is the same. A local disk store does not survive a production restart.
-- The 15-minute GitHub Actions worker ran once from the schedule on 2 Dec 2026 at 12:02 PM ET. The run succeeded in 30 seconds: `status=200 via=github-oidc`. GitHub Actions has no `CRON_SECRET` set, so the workflow used this repository's OIDC token. Production recorded `lastHostedTick` at 12:03 PM ET with `via` `github-oidc`. The 12:20 PM and 12:35 PM ET slots had not created a run by 12:41 PM ET, so one success is not yet a recurring schedule. This environment still cannot dispatch the workflow (HTTP 403) or read Actions secrets. A fork or pull-request token is rejected.
+- The 15-minute GitHub Actions worker has one recorded scheduled success: 2 Dec 2026 at 12:02 PM ET, 30 seconds, `status=200 via=github-oidc`. Checked again at 12:06 PM ET on 3 Dec 2026, that was still the only run. This environment cannot dispatch the workflow (HTTP 403). The Vercel cron remains `15 7 * * *`, which is 2:15 AM Eastern. The Automations screen now labels a hosted run as recorded and a later clock time as planned.
 - Outreach, Buxme publishing, DriveNest publishing, and phone calls stay blocked until the owner completes Guided setup.
 - Trading remains paper-only. Real money is forced off.
 
 ## Owner steps
 
 1. [Vercel env vars](https://vercel.com/cgoller99s-projects/budgetos/settings/environment-variables) — confirm AI Gateway / OIDC for Production. Leave `JARVIS_ENABLE_NEURAL_SPEECH` unset. Leave `JARVIS_DAILY_SPEND_CENTS` and `JARVIS_MONTHLY_SPEND_CENTS` unset. A stored value above 300 or 3000 is ignored. It does not raise the ceiling.
-2. After this branch is deployed, [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) once. The run can authenticate with the repository's GitHub token. `CRON_SECRET` in Actions remains valid and is no longer the only path. A log line `status=200` is the proof. The schedule has never fired on its own.
+2. [Run jarvis-autonomy-tick](https://github.com/cgoller99/budgetos/actions/workflows/jarvis-autonomy-tick.yml) from the Actions page. The repository token can authenticate. A log line `status=200` is the proof. The schedule fired once, on 2 Dec 2026 at 12:02 PM ET, and had not fired again by 12:06 PM ET on 3 Dec 2026.
 3. Guided setup inside Jarvis Settings: postal address, inbox or Composio, Shopify token plus supplier cost, Twilio SID, token, from-number, and verified phone.
 4. Sign in on production and use Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 
