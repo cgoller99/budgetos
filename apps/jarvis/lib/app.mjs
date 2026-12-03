@@ -80,7 +80,7 @@ function tradingActivity(day, breadth, env, now) {
     nextTickLabel: settings.nextTickAt
       ? "Recorded by the last tick as the next planned run. It is not itself a completed run."
       : "No next run is recorded.",
-    schedule: "Planned, not a recorded run: GitHub Actions at minutes 5, 20, 35, and 50, and the Vercel cron at 2:15 AM Eastern.",
+    schedule: "Planned, not a recorded run: Vercel calls the hosted tick about every 15 minutes. GitHub Actions at minutes 5, 20, 35, and 50 is only a backup.",
     tasks: {
       completed: tasks.filter(task => task.status === "completed").length,
       failed: tasks.filter(task => task.status === "failed").length,
@@ -794,7 +794,7 @@ export function createApp(options = {}) {
             research,
             hostedSeen: Boolean(state.settings?.lastHostedTick || lastAutonomy),
             hostedWorker: state.settings?.lastHostedTick ?? null,
-            schedule: "Planned, not a recorded run: GitHub Actions at minutes 5, 20, 35, and 50, and the Vercel cron at 2:15 AM Eastern.",
+            schedule: "Planned, not a recorded run: Vercel calls the hosted tick about every 15 minutes. GitHub Actions at minutes 5, 20, 35, and 50 is only a backup.",
             note: state.settings?.lastHostedTick
               ? "A hosted tick is recorded. Later clock times are the plan, not extra completed runs."
               : lastAutonomy

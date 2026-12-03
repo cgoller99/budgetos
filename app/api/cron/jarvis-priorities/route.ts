@@ -20,7 +20,7 @@ async function agencyInbox() {
     return { connected: false, reason: "Inbox check failed.", created: 0, duplicates: 0, drafts: [], sent: false };
   }
 }
-/** Daily schedule. Priority notes stay read-only. The inbox check saves drafts and does not send. */
+/** About every 15 minutes. Priority notes stay read-only. The inbox check saves drafts and does not send. */
 export async function GET(request: Request) {
   const allowed = await authorizeJarvisCron(request, process.env);
   if (!allowed.ok) {

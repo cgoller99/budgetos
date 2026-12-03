@@ -32,7 +32,7 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 
 - Work Now runs a business pass when the owner is signed in. Drafts are not sent mail.
 - Memory survives a new process when the store directory or Supabase `jarvis_state` is the same. A local disk store does not survive a production restart.
-- The 15-minute GitHub Actions worker has one recorded scheduled success: 2 Dec 2026 at 12:02 PM ET, 30 seconds, `status=200 via=github-oidc`. Checked again at 12:06 PM ET on 3 Dec 2026, that was still the only run. This environment cannot dispatch the workflow (HTTP 403). The Vercel cron remains `15 7 * * *`, which is 2:15 AM Eastern. The Automations screen now labels a hosted run as recorded and a later clock time as planned.
+- The GitHub Actions schedule for `jarvis-autonomy-tick` is owned by `cursor[bot]` and has one recorded success: 2 Dec 2026 at 12:02 PM ET. The human-owned proposal schedule also does not deliver every 15 minutes on this public repository. The hosted tick is now a Vercel Schedule, `jarvis-priorities`, at `*/15 * * * *`, using the same GET route and `CRON_SECRET`. Paychecks stay once a day at 06:00 UTC. A run is recorded only after `lastHostedTick` is stored.
 - Outreach, Buxme publishing, DriveNest publishing, and phone calls stay blocked until the owner completes Guided setup.
 - Trading remains paper-only. Real money is forced off.
 

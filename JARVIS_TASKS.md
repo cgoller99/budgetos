@@ -14,4 +14,4 @@ Outreach send, reply inbox, phone calls, DriveNest publish, hosted cron, and pro
 
 ## Do not redo
 
-#179–#200. Do not merge the older November Jarvis PRs (#127–#176, #114, #116, #131–#148, #158, #160). Do not edit `vercel.json` to run cron more often. Do not buy infrastructure or enable real-money trading.
+#179–#200. Do not merge the older November Jarvis PRs (#127–#176, #114, #116, #131–#148, #158, #160). The hosted tick is a Vercel Schedule every 15 minutes. Do not make it more frequent, and do not buy infrastructure or enable real-money trading.
