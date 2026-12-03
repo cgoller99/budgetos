@@ -44,6 +44,8 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /supplierCost/);
   assert.match(script, /shippingCost/);
   assert.match(script, /research\.vexora === true \? "Usable evidence" : "No usable evidence"/);
+  assert.match(script, /No checked Vexora prospect\. Nothing was contacted\./);
+  assert.doesNotMatch(script, /name === "Customer acquisition" && research\?\.note/);
   assert.match(script, /No video posted/);
   assert.match(script, /Evidence missing/);
   assert.match(script, /Open orders/);

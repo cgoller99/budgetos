@@ -987,7 +987,13 @@ function agentRows() {
     else if (name === "Task scheduling" && autonomy?.hostedWorker?.at) status = "Last run recorded";
     else if (name === "Task scheduling" && autonomy?.nextTickAt) status = "Planned";
     else if (name === "Paper trading" && state.trading?.paperOnly !== false) status = state.trading?.emergencyStop ? "Paused" : "Paper only";
-    return { name, status, task: hit?.title || (name === "Customer acquisition" && research?.note) || "No assigned task" };
+    const task = hit?.title
+      || (name === "Customer acquisition" && research
+        ? (research.vexora === true
+          ? "A checked Vexora prospect is recorded. Nothing was contacted."
+          : "No checked Vexora prospect. Nothing was contacted.")
+        : "No assigned task");
+    return { name, status, task };
   });
 }
 function modelRouterPanel() {
