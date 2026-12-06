@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { dirname, join, normalize, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   authConfigured,
@@ -1830,7 +1830,8 @@ export function createApp(options = {}) {
 async function serveStatic(path) {
   const requested = path === "/" ? "/index.html" : path;
   const file = resolve(publicDir, normalize(`.${requested}`));
-  if (file !== publicDir && !file.startsWith(`${publicDir}/`)) return json({ error: "Not found." }, 404);
+  const inside = relative(publicDir, file);
+  if (inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside)) return json({ error: "Not found." }, 404);
   try {
     const body = await readFile(file);
     const type = file.endsWith(".css") ? "text/css; charset=utf-8" : file.endsWith(".js") || file.endsWith(".mjs") ? "text/javascript; charset=utf-8" : file.endsWith(".webmanifest") ? "application/manifest+json" : file.endsWith(".wav") ? "audio/wav" : file.endsWith(".ico") ? "image/x-icon" : "text/html; charset=utf-8";
