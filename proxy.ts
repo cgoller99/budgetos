@@ -14,6 +14,15 @@ type CookieToSet = {
 };
 
 export async function proxy(request: NextRequest) {
+  // JARVIS owns authentication in app/jarvis/[[...path]]/route.ts. Running
+  // getUser() here as well doubles Supabase auth traffic for every dashboard API
+  // request without adding an independent access check. Keep all other routes
+  // on the existing proxy path; the JARVIS handler still denies anonymous APIs.
+  const pathname = request.nextUrl.pathname;
+  if (pathname === "/jarvis" || pathname.startsWith("/jarvis/")) {
+    return NextResponse.next({ request });
+  }
+
   const { url, anonKey, isConfigured } = getSupabaseConfig();
 
   if (!isConfigured || !url || !anonKey) {
@@ -44,8 +53,6 @@ export async function proxy(request: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  const pathname = request.nextUrl.pathname;
 
   if (pathname.startsWith("/admin") || pathname.startsWith("/api/admin")) {
     if (!user) {

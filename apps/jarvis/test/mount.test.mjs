@@ -82,3 +82,17 @@ test("the Buxme mount admits only the server-confirmed admin and ignores a passw
   }), app);
   assert.equal(anonymous.status, 401);
 });
+
+test("Jarvis requests bypass duplicate proxy auth but remain protected in route handler", async () => {
+  const proxy = await readFile(new URL("../../../proxy.ts", import.meta.url), "utf8");
+  const pathGuard = proxy.indexOf('pathname === "/jarvis" || pathname.startsWith("/jarvis/")');
+  const authCall = proxy.indexOf("await supabase.auth.getUser()");
+  assert.ok(pathGuard > 0 && pathGuard < authCall, "JARVIS bypass happens before the redundant auth request");
+  assert.match(proxy, /if \(pathname\.startsWith\("\/admin"\)/, "admin routes retain their own proxy gate");
+  const route = await readFile(new URL("../../../app/jarvis/[[...path]]/route.ts", import.meta.url), "utf8");
+  assert.match(route, /const admin = await adminWithin\(\)/);
+  assert.match(route, /if \(!admin\.ok\) return denied/);
+  const gate = await readFile(new URL("../../../lib/jarvis/buxmeAdmin.ts", import.meta.url), "utf8");
+  assert.match(gate, /await supabase\.auth\.getUser\(\)/);
+  assert.match(gate, /admin\.auth\.admin\.getUserById\(user\.id\)/);
+});
