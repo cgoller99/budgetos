@@ -2158,8 +2158,12 @@ function render() {
   if (focused && content) content.scrollTop = focused.offsetTop - 12;
 }
 window.jarvisHandleTranscript = handleTranscript;
+// Avoid continuously downloading the large persisted state while JARVIS is idle.
+// Manual refresh and task actions still fetch immediately.
+let dashboardPollInFlight = false;
 setInterval(async () => {
-  if (!state.authenticated) return;
+  if (!state.authenticated || document.hidden || dashboardPollInFlight) return;
+  dashboardPollInFlight = true;
   const active = document.activeElement;
   const typing = active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA");
   try {
@@ -2188,7 +2192,8 @@ setInterval(async () => {
     maybeTick(false);
     if (changed && !typing) render();
   } catch { /* keep the last saved state on screen */ }
-}, 15000);
+  finally { dashboardPollInFlight = false; }
+}, 60_000);
 function bootStage(label) {
   state.setup = label;
   renderBooting();

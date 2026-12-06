@@ -70,3 +70,11 @@ test("the dashboard client keeps voice, model display, and live updates", async 
   assert.match(script, /createHologram/);
   assert.match(script, /Owner authorization still required/);
 });
+
+test("the dashboard avoids unnecessary polling in background tabs", async () => {
+  const script = await readFile(new URL("../public/app.js", import.meta.url), "utf8");
+  assert.match(script, /!state\.authenticated \|\| document\.hidden \|\| dashboardPollInFlight/);
+  assert.match(script, /dashboardPollInFlight = true/);
+  assert.match(script, /finally \{ dashboardPollInFlight = false; \}/);
+  assert.match(script, /\}, 60_000\);/);
+});

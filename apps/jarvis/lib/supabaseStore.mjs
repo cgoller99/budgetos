@@ -8,9 +8,14 @@ export function supabaseCredentials(env = {}) {
   return url && key ? { url, key } : null;
 }
 
-export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current" }) {
+export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current", readCacheMs = 10_000, now = Date.now }) {
   const base = `${String(url).replace(/\/$/, "")}/rest/v1/jarvis_state`;
   let tail = Promise.resolve();
+  // Each read returns the full JARVIS document (hundreds of KB). Collapse bursts of
+  // dashboard requests while never serving cached data to a write transaction.
+  let cachedRow = null;
+  let cacheUntil = 0;
+  let pendingRead = null;
 
   function exclusive(operation) {
     const run = tail.then(operation, operation);
@@ -34,10 +39,22 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
     return { ok: response?.ok === true, status: response?.status || 0, rows };
   }
 
-  async function readRow() {
-    const result = await request(`?id=eq.${encodeURIComponent(id)}&select=document,version`, { method: "GET" });
-    if (!result.ok || !Array.isArray(result.rows)) throw new Error("Jarvis state store is unavailable.");
-    return result.rows[0] ?? null;
+  async function readRow(fresh = false) {
+    if (!fresh && cachedRow !== null && now() < cacheUntil) return cachedRow;
+    if (!fresh && pendingRead) return pendingRead;
+    const load = async () => {
+      const result = await request(`?id=eq.${encodeURIComponent(id)}&select=document,version`, { method: "GET" });
+      if (!result.ok || !Array.isArray(result.rows)) throw new Error("Jarvis state store is unavailable.");
+      const row = result.rows[0] ?? null;
+      if (!fresh) {
+        cachedRow = row;
+        cacheUntil = now() + readCacheMs;
+      }
+      return row;
+    };
+    if (fresh) return load();
+    pendingRead = load();
+    try { return await pendingRead; } finally { pendingRead = null; }
   }
 
   function parse(row, day) {
@@ -65,14 +82,18 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
 
   async function updateOnce(day, mutator) {
     for (let attempt = 0; attempt < 4; attempt += 1) {
-      const row = await readRow();
+      const row = await readRow(true);
       const next = parse(row, day);
       await mutator(next);
       const version = Number.isInteger(row?.version) ? row.version + 1 : 1;
       const saved = await save(next, version);
       if (saved.status === 409) continue;
       if (!saved.ok) throw new Error("Jarvis state store is unavailable.");
-      if (Array.isArray(saved.rows) && saved.rows.length === 1) return structuredClone(next);
+      if (Array.isArray(saved.rows) && saved.rows.length === 1) {
+        cachedRow = null;
+        cacheUntil = 0;
+        return structuredClone(next);
+      }
     }
     throw Object.assign(new Error("Jarvis store is locked; retry shortly."), { status: 503 });
   }
