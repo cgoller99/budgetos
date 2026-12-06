@@ -605,6 +605,14 @@ export function createApp(options = {}) {
    * @param {{ buxme?: string, userId?: string, shareToken?: string, publicAsset?: boolean } | null} [access]
    */
   async function handle(request, access = null) {
+    // Read only the JSONB fields needed by each dashboard view. Full reads
+    // remain available for conversation, worker operations and all writes.
+    const dashboardState = paths => {
+      const day = dayKey(new Date(nowFn()));
+      return typeof store.readSelected === "function"
+        ? store.readSelected(day, paths)
+        : store.read(day);
+    };
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, "") || "/";
     const buxme = access?.buxme === "required";
@@ -769,7 +777,12 @@ export function createApp(options = {}) {
       }
       if (request.method === "GET" && path === "/api/services") return json({ services: visibleServices() });
       if (request.method === "GET" && path === "/api/status") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState([
+          "tasks", "leads", "drafts", "messages", "usage",
+          "settings.gates", "settings.sources", "settings.lastAutonomy",
+          "settings.nextTickAt", "settings.tickLockUntil", "settings.lastHostedTick",
+          "settings.lastHostedResult", "settings.hostedResults",
+        ]);
         const research = state.settings?.sources?.research ?? null;
         const lastAutonomy = state.settings?.lastAutonomy ?? null;
         const nextTickAt = state.settings?.nextTickAt ?? null;
@@ -825,7 +838,7 @@ export function createApp(options = {}) {
         });
       }
       if (request.method === "GET" && path === "/api/chat") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState(["messages", "usage"]);
         return json({ messages: state.messages, connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers) });
       }
       if (request.method === "POST" && (path === "/api/chat" || path === "/api/voice/turn")) {
@@ -1149,7 +1162,7 @@ export function createApp(options = {}) {
         });
       }
       if (request.method === "GET" && path === "/api/tasks") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState(["tasks"]);
         return json({ tasks: state.tasks });
       }
       if (request.method === "POST" && path === "/api/tasks") {
@@ -1197,11 +1210,11 @@ export function createApp(options = {}) {
         return json({ tasks: state.tasks.filter(task => task.status === "proposed") });
       }
       if (request.method === "GET" && path === "/api/logs") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState(["logs"]);
         return json({ logs: state.logs.slice(-100) });
       }
       if (request.method === "GET" && path === "/api/integrations") {
-        const current = await store.read(dayKey(new Date(nowFn())));
+        const current = await dashboardState(["vault"]);
         return json(publicIntegrations(env, current.vault));
       }
       if (request.method === "POST" && path === "/api/integrations") {
@@ -1298,7 +1311,12 @@ export function createApp(options = {}) {
         return json({ ...result, sent: result.sent === true });
       }
       if (request.method === "GET" && path === "/api/desk") {
-        const current = await store.read(dayKey(new Date(nowFn())));
+        const current = await dashboardState([
+          "drafts", "logs", "previews", "runs", "calls", "leads", "issues",
+          "reports", "usage", "notifications", "memory", "settings.sources",
+          "settings.discoveryArea", "settings.researchRetries",
+          "settings.researchCursor", "settings.dayPlan",
+        ]);
         return json({
           ...briefing(current, new Date(nowFn())),
           businesses: businessDesk(current),
@@ -1313,7 +1331,7 @@ export function createApp(options = {}) {
         });
       }
       if (request.method === "GET" && path === "/api/businesses") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState(["leads", "drafts"]);
         return json({
           businesses: Object.values(BUSINESSES).map(business => ({
             ...business,
@@ -1430,7 +1448,7 @@ export function createApp(options = {}) {
         }, 202);
       }
       if (request.method === "GET" && path === "/api/settings") {
-        const state = await store.read(dayKey(new Date(nowFn())));
+        const state = await dashboardState(["settings.gates"]);
         return json({ gates: state.settings.gates });
       }
       if (request.method === "POST" && path === "/api/settings") {

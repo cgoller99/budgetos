@@ -62,18 +62,40 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
     return normalizeState(row.document, day);
   }
 
+  // Query individual JSONB fields server-side instead of downloading the
+  // entire persisted document for read-only dashboard endpoints.
+  async function readSelected(paths) {
+    if (!Array.isArray(paths) || !paths.length || paths.length > 24 ||
+        paths.some(path => !/^[a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z][a-zA-Z0-9]*)*$/.test(path))) {
+      throw new Error("Invalid Jarvis dashboard projection.");
+    }
+    const select = paths.map((path, index) =>
+      `f${index}:document->${path.split(".").join("->")}`).join(",");
+    const result = await request(`?id=eq.${encodeURIComponent(id)}&select=${encodeURIComponent(select)}`, { method: "GET" });
+    if (!result.ok || !Array.isArray(result.rows)) throw new Error("Jarvis dashboard projection is unavailable.");
+    const row = result.rows[0] ?? {};
+    const state = {};
+    for (let index = 0; index < paths.length; index += 1) {
+      let target = state;
+      const keys = paths[index].split(".");
+      for (const part of keys.slice(0, -1)) target = target[part] ??= {};
+      target[keys.at(-1)] = row[`f${index}`] ?? null;
+    }
+    return state;
+  }
+
   async function save(state, version) {
     const body = JSON.stringify(state);
     if (body.length > STATE_LIMIT) throw new Error("Jarvis state is too large to store.");
     const payload = { id, document: state, version, updated_at: new Date().toISOString() };
     if (version === 1) {
-      return request("", {
+      return request("?select=version", {
         method: "POST",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify(payload),
       });
     }
-    return request(`?id=eq.${encodeURIComponent(id)}&version=eq.${version - 1}`, {
+    return request(`?id=eq.${encodeURIComponent(id)}&version=eq.${version - 1}&select=version`, {
       method: "PATCH",
       headers: { Prefer: "return=representation" },
       body: JSON.stringify({ document: state, version, updated_at: payload.updated_at }),
@@ -100,6 +122,9 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
 
   return {
     mode: "supabase",
+    readSelected(_day, paths) {
+      return readSelected(paths);
+    },
     read(day) {
       return exclusive(async () => structuredClone(parse(await readRow(), day)));
     },

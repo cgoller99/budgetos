@@ -19,6 +19,7 @@ function database() {
       const row = rows.get("current");
       return { ok: true, status: 200, json: async () => (row ? [{ document: structuredClone(row.document), version: row.version }] : []) };
     }
+    assert.equal(address.searchParams.get("select"), "version", "write responses return version only");
     const body = JSON.parse(options.body);
     if (method === "POST") {
       if (rows.has("current")) return { ok: false, status: 409, json: async () => ({}) };
@@ -81,4 +82,73 @@ test("dashboard reads reuse a short cache while every write reads fresh", async 
   assert.equal(db.readCount() - before, 3, "writes bypass read cache for version safety");
   assert.equal((await store.read(day)).settings.researchCursor, 2);
   assert.equal(db.readCount() - before, 4, "successful writes invalidate cached reads");
+});
+
+test("dashboard projection selects only requested JSON paths and never downloads full saved memory", async () => {
+  const original = {
+    tasks: [{ id: "task-one", status: "approved" }],
+    usage: { requests: 12 },
+    settings: { gates: { requireApproval: true }, enormousHistory: "x".repeat(500_000) },
+    memory: [{ text: "preserve this private memory" }],
+  };
+  let projectedUrl = null;
+  const fetchImpl = async (url, options) => {
+    assert.equal(options.method, "GET");
+    projectedUrl = new URL(String(url));
+    const selector = projectedUrl.searchParams.get("select");
+    const row = {};
+    for (const item of selector.split(",")) {
+      const [alias, expression] = item.split(":");
+      assert.match(expression, /^document->/);
+      row[alias] = expression.slice("document->".length).split("->").reduce((value, key) => value?.[key], original) ?? null;
+    }
+    assert.ok(JSON.stringify(row).length < 1_000);
+    return { ok: true, status: 200, json: async () => [row] };
+  };
+  const store = createSupabaseStore({ url: "https://example.supabase.co", key, fetchImpl });
+  const selected = await store.readSelected(day, ["tasks", "usage", "settings.gates"]);
+  assert.deepEqual(selected, {
+    tasks: original.tasks, usage: original.usage, settings: { gates: original.settings.gates },
+  });
+  assert.equal("memory" in selected, false);
+  assert.equal("enormousHistory" in selected.settings, false);
+  assert.match(projectedUrl.searchParams.get("select"), /document->settings->gates/);
+  await assert.rejects(store.readSelected(day, ["settings.gates,document"]), /Invalid Jarvis dashboard projection/);
+});
+
+test("projected Supabase state serves dashboard endpoints without full document fetches", async () => {
+  const { emptyState } = await import("../lib/store.mjs");
+  const original = emptyState(day);
+  original.tasks.push({ id: "one", title: "Draft quote", status: "proposed", business: "website-agency" });
+  original.logs.push({ id: "log-one", message: "Quote drafted", at: "2026-11-30T12:00:00Z" });
+  original.messages.push({ id: "msg-one", content: "Status?", role: "user" });
+  original.settings.aiPaperStudy = { history: "x".repeat(450_000) };
+  let fullReads = 0;
+  let projectedReads = 0;
+  const fetchImpl = async (url, options) => {
+    if (options.method !== "GET") throw new Error("Unexpected write in dashboard check");
+    const query = new URL(String(url)).searchParams.get("select");
+    if (query === "document,version") {
+      fullReads++;
+      return { ok: true, status: 200, json: async () => [{ document: original, version: 1 }] };
+    }
+    projectedReads++;
+    const projected = {};
+    for (const expression of query.split(",")) {
+      const [alias, access] = expression.split(":");
+      projected[alias] = access.slice("document->".length).split("->").reduce((value, key) => value?.[key], original) ?? null;
+    }
+    return { ok: true, status: 200, json: async () => [projected] };
+  };
+  const app = createApp({
+    env: { NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co", SUPABASE_SERVICE_ROLE_KEY: key },
+    fetchImpl,
+  });
+  for (const path of ["/api/tasks", "/api/chat", "/api/logs", "/api/settings", "/api/status", "/api/desk", "/api/businesses", "/api/integrations"]) {
+    const response = await app.handle(new Request("https://example.com" + path), { buxme: "required", userId: "user-1" });
+    assert.equal(response.status, 200, path + ": " + await response.clone().text());
+    assert.equal(JSON.stringify(await response.json()).includes("x".repeat(100)), false, path);
+  }
+  assert.equal(fullReads, 0, "dashboard must not retrieve the entire persisted document");
+  assert.equal(projectedReads, 8);
 });
