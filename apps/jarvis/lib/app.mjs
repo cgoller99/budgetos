@@ -700,7 +700,17 @@ export function createApp(options = {}) {
 
       if (path.startsWith("/api/trading")) {
         if (request.method === "GET" && path === "/api/trading/state") {
-          const trading = await tradingStore.read();
+          let trading;
+          try {
+            trading = await tradingStore.read();
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            // Do not reset or fabricate a paper ledger when its saved JSON is invalid.
+            return json({
+              error: "Saved paper trading state could not be read. No records were changed.",
+              code: "paper_state_invalid",
+            }, 503);
+          }
           const model = tradingDashboardModel(trading);
           let worker = { recorded: false, note: "No autonomy store was read." };
           try {

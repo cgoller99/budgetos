@@ -4,6 +4,7 @@ const state = {
   error: "",
   notice: "",
   speaking: false,
+  refreshing: false,
   view: { book: "combined", portfolio: "all", strategy: "all", asset: "", from: "", to: "", limit: 40 },
 };
 
@@ -160,6 +161,7 @@ function render() {
         el("button", { onclick: () => run("pause", { paused: !(portfolio.paused) }) }, [portfolio.paused ? "Resume" : "Pause"]),
         el("button", { class: "danger", onclick: () => run("stop", { emergencyStop: true }) }, ["Emergency stop"]),
       ]),
+      el("button", { onclick: refresh, disabled: state.refreshing }, ["Refresh paper status"]),
       el("button", { onclick: () => speak(voiceBrief(data)) }, ["Voice report"]),
     ]),
     el("main", { class: "grid" }, [
@@ -711,12 +713,16 @@ function voiceBrief(data) {
 }
 
 async function refresh() {
+  if (state.refreshing) return;
+  state.refreshing = true;
   state.error = "";
   try {
     state.data = await api("/state");
     state.notice = state.data?.portfolio?.emergencyStop ? "Emergency stop is engaged." : state.data?.portfolio?.paused ? "Paused." : "";
   } catch (error) {
-    state.error = error.message;
+    state.error = state.data ? error.message + " Showing the last loaded snapshot." : error.message;
+  } finally {
+    state.refreshing = false;
   }
   render();
 }
@@ -749,4 +755,3 @@ async function run(action, body = {}) {
 }
 
 refresh();
-setInterval(() => { refresh().catch(() => undefined); }, 60000);
