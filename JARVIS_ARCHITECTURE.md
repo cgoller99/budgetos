@@ -23,3 +23,16 @@ Leads, drafts, tasks, logs, and runs live in the same document. Outreach, calls,
 Model auth uses `AI_GATEWAY_API_KEY` when present, otherwise Vercel OIDC written into `VERCEL_OIDC_TOKEN` by the Next jarvis/cron routes via `getVercelOidcTokenSync`. The approved ceilings are $3 per day and $30 per month, with monthly alerts at $15, $25, and $28. A higher environment value is ignored.
 
 Jarvis diffs stay at or under 12 files and 600 changed lines, with no deletions, binaries, or protected paths. The GitHub guard job runs only on `jarvis/` branches. Run `node scripts/jarvis-guard-diff.mjs` before opening a pull request.
+
+## Infrastructure proposals, 8 Dec 2026 (Claude). Counts are derived from the schedules in the repo. Anything marked "measure" needs Vercel data nobody here has yet.
+
+| # | Change | Expected effect | How to measure | Needs owner approval |
+|---|--------|-----------------|----------------|----------------------|
+| P1 | Skip a duplicate slot before OIDC, inbox and tick (branch `claude/cron-early-skip-20261208`, implemented, app-level test passes, route file not type-checked here) | Up to 96 full-path calls a day (the second caller per 15-minute slot) become one store read. Upper bound; the real number depends on how often Vercel jitter and the :05/:20/:35/:50 Actions run land in the same slot. | Vercel function duration and Active CPU for `/api/cron/jarvis-priorities`, 3 days before and after. Count responses with `"early": true`. | Merge and deploy |
+| P2 | One scheduler. Vercel Schedule stays, the Actions `jarvis-autonomy-tick` schedule is removed or cut to hourly as a watchdog | Endpoint requests fall from 192 to 96 a day (-50%), or to 120 with an hourly watchdog. | Request count on the route in Vercel. | Yes: the workflow's schedule is owned by the account that last edited it, and STATUS says not to edit `jarvis-proposals.yml` |
+| P3 | Take `run-ai-breadth/design/live` out of `npm run build`. They are version-gated, so they only do work the first time, and every later production build still pays for startup, a Supabase read and market-data checks. | Shorter production builds. Size unknown. A first-run study can spend up to 200 cents of the shared $3/day ledger. | Build duration in the Vercel deployments list, compare builds before and after. | Yes: changes the build |
+| P4 | Isolate Jarvis background work from Buxme. Option A: Vercel route becomes a thin trigger, and research runs in GitHub Actions against Supabase. Option B: a second Vercel project. | A: removes Jarvis CPU from Buxme's function quota. B: only helps if the plan's limits are per project, not per account, which is not verified. | Compare Buxme-only vs Jarvis function time in Vercel's usage view by route. | Yes |
+
+Do not do P2 before P1 is on production and measured. P1 alone may be enough, and it changes no schedule.
+
+Recommended order: P1, then read the Vercel usage graph, then decide P2, P3 and P4 from real numbers. Without the owner's Vercel notice for 9 Dec, these are ranked by code reading only.

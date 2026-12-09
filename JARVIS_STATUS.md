@@ -44,3 +44,11 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 4. Sign in on production, send one chat, and open Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 
 Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.
+
+## Claude update, 8 Dec 2026 evening
+
+- PR #236 (clock injection) and PR #237 (early skip of a finished slot) are open. GitHub CI passed on both: `npm ci`, lint, `next build`, calculation tests and the Jarvis regression scripts. This also type-checks `route.ts`, which the Claude sandbox cannot.
+- CI does NOT run the 36 files in `apps/jarvis/test`. That gap let `realtime-voice` and `voice-memory` fail unnoticed. The three tests that need `acorn`/`jose` should pass under `npm ci`, but that is unverified.
+- GitHub Actions `jarvis-autonomy-tick` on `main` succeeded at 01:00 UTC on 9 Dec. One success is not reliability proof.
+- Claude still cannot run `npm install` in its sandbox. Dependency-dependent checks run only in CI.
+- Nothing is deployed. Merging #236 or #237 triggers a production deploy only if the owner merges to `main`.
