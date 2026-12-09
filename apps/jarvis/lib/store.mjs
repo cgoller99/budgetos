@@ -20,7 +20,7 @@ export function defaultGates() {
   };
 }
 
-export function normalizeState(parsed, day) {
+export function normalizeState(parsed, day, now = () => Date.now()) {
   if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.tasks)) throw new Error("Jarvis store is unreadable.");
   parsed.settings ??= { gates: defaultGates() };
   parsed.settings.gates = { ...defaultGates(), ...(parsed.settings.gates ?? {}) };
@@ -33,7 +33,7 @@ export function normalizeState(parsed, day) {
   parsed.runs ??= [];
   parsed.calls ??= [];
   parsed.quotes ??= [];
-  parsed.usage = openUsage(parsed.usage ?? emptyState(day).usage, new Date());
+  parsed.usage = openUsage(parsed.usage ?? emptyState(day).usage, new Date(now()));
   return parsed;
 }
 
@@ -55,7 +55,7 @@ export function emptyState(day) {
   };
 }
 
-export function createStore(directory) {
+export function createStore(directory, { now } = {}) {
   const file = join(directory, "state.json");
   const lockPath = `${file}.lock`;
   let tail = Promise.resolve();
@@ -86,7 +86,7 @@ export function createStore(directory) {
   async function readUnlocked(day) {
     try {
       const parsed = JSON.parse(await readFile(file, "utf8"));
-      return normalizeState(parsed, day);
+      return normalizeState(parsed, day, now ?? undefined);
     } catch (error) {
       if (error.code === "ENOENT") return emptyState(day);
       throw error;
