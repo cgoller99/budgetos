@@ -44,3 +44,11 @@ Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `
 ## Current gap
 
 The $3 daily and $30 monthly ceilings are on main. Routing can select Sol, Astra, Opus 5.5, and Luna, with GPT-4o and GPT-4o-mini as fallbacks. Purchased AI Gateway credits are required before a stronger model can answer in production. The historical simulation lost $43.74 across five books and $127.66 on the separate $10,000 book. Those losses stay. The hosted tick accepts `CRON_SECRET` or a GitHub OIDC token. Guided setup supplies postal, inbox, Shopify, and Twilio. Mail send, owner calls, and DriveNest publish stay gated until those values exist. Neural playback on production is unproven until a signed-in Preview voice shows Finished playback. Revenue work continues as unsent drafts until an authorized send exists.
+
+## Claude handoff, 8 Dec 2026
+
+- Branch `claude/store-injected-clock-20261208` (commit pending push, see STATUS) contains the only code change. Review the `store.mjs` and `app.mjs` diff.
+- Claude cannot push yet. If the owner installs the Claude GitHub App, Claude will push and open the PR. Otherwise Dot can pull the patch from the owner's copy.
+- Claude has no production, Vercel, Supabase or Stripe access. Treat every production statement as unverified until a signed-in check records it.
+- Next for Claude: review Dot's C5 and C6, then draft the C3/C4 proposals with numbers once the owner supplies the Vercel usage data.
+- Stage 2 trading stays locked. The 20 Dec frozen forward test is untouched. Nothing in this branch touches trading, payments, auth or customer data.

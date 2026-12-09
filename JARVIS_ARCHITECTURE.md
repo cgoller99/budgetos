@@ -23,3 +23,9 @@ Leads, drafts, tasks, logs, and runs live in the same document. Outreach, calls,
 Model auth uses `AI_GATEWAY_API_KEY` when present, otherwise Vercel OIDC written into `VERCEL_OIDC_TOKEN` by the Next jarvis/cron routes via `getVercelOidcTokenSync`. The approved ceilings are $3 per day and $30 per month, with monthly alerts at $15, $25, and $28. A higher environment value is ignored.
 
 Jarvis diffs stay at or under 12 files and 600 changed lines, with no deletions, binaries, or protected paths. The GitHub guard job runs only on `jarvis/` branches. Run `node scripts/jarvis-guard-diff.mjs` before opening a pull request.
+
+## Claude notes, 8 Dec 2026
+
+- The file store (`store.mjs`) now takes an optional clock. `normalizeState` rolls spend over by day and month, so a clock that differs from the app's would credit or lose spend. Supabase and Redis stores still use the real clock in `normalizeState`. They match production but are not injectable in tests yet.
+- Spend metering is one document per store, not one per day: `store.read(day)` returns the single document and the day argument is only a default. Anything that assumes per-day rows is wrong.
+- Heavy work shares Buxme's Vercel project: the 15-minute cron route, the build-time AI studies, and the mounted Jarvis app. Isolation options, none verified: (a) leave the Vercel route as a thin trigger and run research in GitHub Actions against Supabase; (b) a second Vercel project, which helps only if the plan's limits are per project, not per account, so check first. Neither is chosen yet.

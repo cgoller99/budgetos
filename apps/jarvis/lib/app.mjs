@@ -283,7 +283,7 @@ export function createApp(options = {}) {
     ? createSupabaseStore({ url: database.url, key: database.key, fetchImpl })
     : redis
       ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
-      : createStore(dataDir));
+      : createStore(dataDir, { now: nowFn }));
   const tradingDir = options.tradingDir ?? join(dataDir, "trading");
   const tradingStore = options.tradingStore ?? createTradingStore({ directory: tradingDir, now: nowFn });
   const limiter = options.limiter ?? createLimiter({ fetchImpl, now: nowFn });

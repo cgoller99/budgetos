@@ -44,3 +44,23 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 4. Sign in on production, send one chat, and open Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 
 Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.
+
+## Claude audit, 8 Dec 2026 (verified from a fresh clone at `890c504`; no Vercel, Supabase or production access)
+
+**Access.** Claude can read and clone `cgoller99/budgetos`. A push check at attach time was refused ("Claude GitHub App not installed for this org"). Work is committed on `claude/store-injected-clock-20261208`; it is not on GitHub until the owner installs the Claude GitHub App or someone pushes the branch.
+
+**Baseline.** `node --test` on each of the 36 files in `apps/jarvis/test`: 31 passed, 5 failed.
+- `breadth-forward`, `dashboard-client` (missing `acorn`) and `github-oidc` (missing `jose`) fail only because `npm install` is blocked in the Claude sandbox. They are not code failures. CI runs `npm ci`. Unverified here.
+- `realtime-voice` and `voice-memory` failed on a real defect in test setup: `store.mjs` normalized spend with the real clock while the app and tests inject a clock. Tests that mock 1–2 Dec stopped passing once the real date moved on. Production uses one clock, so the $3/$30 meter is not affected. Fixed on the branch; 33 of 36 pass afterwards, the remaining 3 being the missing-package ones.
+- Not run: the root `test:*` calculation suite and `next build` (no `node_modules`, no install). CI covers them. Unverified here.
+
+**Hotfix `fede44c`.** Not found. `git cat-file`, a fetch by SHA, `GET /repos/cgoller99/budgetos/commits/fede44c` (422) and the branch list all fail to find it. It may live in another repo, an unpushed branch or a Vercel-only deploy. Nothing here can preserve or verify it until the owner says where it is.
+
+**Load on the Buxme project (read from code, not measured).**
+1. Vercel Schedule `jarvis-priorities` runs every 15 minutes: 96 calls a day, each `maxDuration = 60`. Each call runs an inbox check plus `runDayTick` inside the same Vercel project and plan as Buxme.
+2. GitHub Actions `jarvis-autonomy-tick` calls the same URL at :05, :20, :35 and :50: another 96 requests a day. Each pays for auth and a token exchange before the slot check can skip it. A slot is skipped only after a finish is stored.
+3. The open dashboard also posts `/api/work/tick` and polls about every 15 seconds.
+4. `npm run build` runs three AI paper-study scripts before `next build`. They only act on a production build and skip when the study version is already recorded, but they add network calls and time to every production build, and each may spend up to 200 cents of the shared ledger.
+5. The 9 Dec restriction. Claude cannot read the Vercel dashboard. The cause is unknown. Items 1–4 are the likely candidates, not a diagnosis. The owner should paste the exact Vercel notice and the usage graph.
+
+**Not changed.** Cron schedule, `package.json` build script, deployment settings and anything touching payments, auth or customer data. Those need approval.
