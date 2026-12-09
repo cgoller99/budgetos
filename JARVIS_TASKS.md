@@ -16,3 +16,11 @@ Outreach send, reply inbox, phone calls, DriveNest publish, production neural pl
 ## Do not redo
 
 #179–#200. Do not merge the older November Jarvis PRs (#127–#176, #114, #116, #131–#148, #158, #160). The hosted tick is a Vercel Schedule every 15 minutes. Do not make it more frequent, and do not buy infrastructure or enable real-money trading.
+
+### Claude Stage 1, 8 Dec 2026
+
+- C10 done in part: dates, clock, memory follow-ups, tool-result reporting (branch `claude/stage1-intelligence-20261208`). Not done: voice, planning, entity tracking beyond recent-turn retrieval.
+- C11 (Dot): merge order is #235, then #236, #237 and Stage 1. All three of mine append to these files, so expect a trivial text conflict at the end of each.
+- C12 (owner or Dot): identify `fede44c`. If it is `1264a52` (#235), say so and the item closes.
+- C13 (Dot): surface `toolResults` in the dashboard so failed tool calls show as failed.
+- C14 (ChatGPT): write 20 unseen multi-turn scripts (deadlines, corrections, follow-ups, a tool that fails) for a live-model run once the owner approves spend. Claude can score them against the expected facts.
