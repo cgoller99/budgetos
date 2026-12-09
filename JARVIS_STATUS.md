@@ -57,3 +57,8 @@ Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.
 - 10 new tests in `stage1-intelligence.test.mjs`, expected values worked out by hand. Mutation-checked: removing the clock, ignoring recent turns, or always reporting ok each fails the intended test. `tools.test.mjs` now lists `calculate_date` in its exact tool list. Jarvis suite: 32 of 37 files pass; the 5 failures are the pre-existing ones (2 fixed by #236, 3 need `acorn` and `jose`).
 
 **Not measured, and why.** No live model call was made, so reasoning quality against any ChatGPT-level bar is untested. A call spends the shared $3/$30 ceiling and needs approval. There is no CPU inference in this stack: inference runs through the AI Gateway, so "CPU" here means Vercel function CPU, covered by PR #237. Voice latency and interruption behaviour were not measured (needs a signed-in device).
+
+**Voice, same branch (verified by unit tests with a fake socket and audio context only; NOT heard on a device).**
+- Defect: when the owner talked over Jarvis, queued audio was stopped but chunks of the cancelled reply still in flight were played afterwards. Fix: audio is dropped for 700 ms after `speech-started` (`INTERRUPT_GUARD_MS`). A real new reply cannot start before the owner finishes speaking, so this should not clip one.
+- Defect: the audio player kept every chunk it had ever played for the whole segment. Finished chunks are now released.
+- Not done: the transcript carried into the next segment can include words the owner never heard because they were cut off. Latency was not measured. Neither the British voice nor the personality was changed. A signed-in device test is still the acceptance proof.

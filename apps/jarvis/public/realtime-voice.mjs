@@ -20,6 +20,9 @@ export function pcm16Base64(pcm) {
   return btoa(binary);
 }
 
+/** How long after the owner starts speaking that audio from the cancelled response is dropped. A new reply cannot begin before they finish, so this never clips a real one. */
+export const INTERRUPT_GUARD_MS = 700;
+
 function usageOf(event) {
   return event?.usage || event?.response?.usage || null;
 }
@@ -51,6 +54,7 @@ export function createRealtimeClient({
   let generation = 0;
   let quickCloses = 0;
   let segments = 0;
+  let discardAudioUntil = 0;
 
   const summary = reason => ({
     reason,
@@ -135,8 +139,12 @@ export function createRealtimeClient({
       for (const item of events) {
         if (!item || typeof item !== "object") continue;
         if ((item.type === "audio-delta" || item.type === "response.audio.delta") && item.delta) {
-          assistantSpeaking = true;
-          play?.(item.delta);
+          // Chunks of a response the owner has just talked over can still be in flight. Playing them
+          // after the stop is the burst of stale speech that makes an interruption feel broken.
+          if (now() >= discardAudioUntil) {
+            assistantSpeaking = true;
+            play?.(item.delta);
+          }
         }
         if (item.type === "audio-transcript-delta" || item.type === "response.audio_transcript.delta") assistant += item.delta || "";
         if (item.type === "input-transcription-completed" && item.transcript) user = item.transcript;
@@ -147,6 +155,7 @@ export function createRealtimeClient({
         }
         if (item.type === "speech-started") {
           assistantSpeaking = false;
+          discardAudioUntil = now() + INTERRUPT_GUARD_MS;
           play?.stop?.();
         }
         const found = usageOf(item);
@@ -191,7 +200,7 @@ export function createRealtimeClient({
   };
 }
 
-function player(context) {
+export function player(context) {
   const sources = [];
   let next = 0;
   return {
@@ -208,6 +217,11 @@ function player(context) {
       source.buffer = buffer;
       source.connect(context.destination);
       const startAt = Math.max(context.currentTime + 0.05, next);
+      // Drop a finished source so a long session does not keep every chunk it has ever played.
+      source.onended = () => {
+        const at = sources.indexOf(source);
+        if (at >= 0) sources.splice(at, 1);
+      };
       source.start(startAt);
       next = startAt + buffer.duration;
       sources.push(source);

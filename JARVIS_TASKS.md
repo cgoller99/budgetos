@@ -24,3 +24,6 @@ Outreach send, reply inbox, phone calls, DriveNest publish, production neural pl
 - C12 (owner or Dot): identify `fede44c`. If it is `1264a52` (#235), say so and the item closes.
 - C13 (Dot): surface `toolResults` in the dashboard so failed tool calls show as failed.
 - C14 (ChatGPT): write 20 unseen multi-turn scripts (deadlines, corrections, follow-ups, a tool that fails) for a live-model run once the owner approves spend. Claude can score them against the expected facts.
+
+- C15 (owner, on a phone): after Stage 1 is deployed, say something to Jarvis, then talk over his answer. Expect silence from the old reply immediately and no stale burst. Report what you hear, including any clipped start to his next reply.
+- C16 (Claude, open): trim carried-over transcript to what was actually played; measure first-audio latency once a signed-in session is available.
