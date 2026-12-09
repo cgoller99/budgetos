@@ -1841,7 +1841,14 @@ export function createApp(options = {}) {
     };
   }
 
-  return { handle, ingest, collectInbox, recordCallStatus, runDayTick, store, tradingStore, env, setFailOnce(value) { failOnce = value; } };
+  /** Read-only look at whether a hosted tick would run. It never writes, so a caller can skip cheap and let runDayTick re-check under the lock. */
+  async function peekHostedTick({ trigger = "" } = {}) {
+    const now = new Date(nowFn());
+    const state = await store.read(dayKey(now));
+    return hostedDecision({ now, trigger, force: false, settings: state?.settings ?? {} });
+  }
+
+  return { handle, ingest, collectInbox, recordCallStatus, runDayTick, peekHostedTick, store, tradingStore, env, setFailOnce(value) { failOnce = value; } };
 
 }
 

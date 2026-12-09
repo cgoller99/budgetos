@@ -26,6 +26,13 @@ export async function GET(request: Request) {
   if (!allowed.ok) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401, headers });
   }
+  // A second caller in the same 15-minute slot (Vercel plus GitHub Actions) should cost one store read, not an OIDC exchange, an inbox pull and a tick.
+  try {
+    const peek = await jarvis.peekHostedTick({ trigger: allowed.via });
+    if (peek.action === "skip") {
+      return NextResponse.json({ enabled: false, skipped: true, early: true, duplicate: peek.duplicate === true, note: peek.note, slot: peek.slot }, { headers });
+    }
+  } catch { /* fall through to the full path, which re-checks under the lock */ }
   try {
     const token = (await getVercelOidcToken())?.trim() || getVercelOidcTokenSync()?.trim();
     if (token) process.env.VERCEL_OIDC_TOKEN = token;
