@@ -16,3 +16,10 @@ Outreach send, reply inbox, phone calls, DriveNest publish, production neural pl
 ## Do not redo
 
 #179–#200. Do not merge the older November Jarvis PRs (#127–#176, #114, #116, #131–#148, #158, #160). The hosted tick is a Vercel Schedule every 15 minutes. Do not make it more frequent, and do not buy infrastructure or enable real-money trading.
+
+### Claude update, 8 Dec 2026 evening
+
+- C1 -> PR #236. C5 (early return) was done by Claude in PR #237 so Dot is not blocked on it; Dot reviews instead.
+- C8 (Dot): add `node --test apps/jarvis/test` to `.github/workflows/ci.yml` so Jarvis tests gate merges. Check the three package-dependent tests pass under `npm ci` first.
+- C9 (ChatGPT can take): write the acceptance checklist for "autonomous around the clock" (three stored hosted ticks in a row, a signed-in voice Preview showing Finished, one evidence-backed Vexora prospect), and draft the Vercel usage questions for the owner.
+- C10 (Claude, next): intelligence and voice review on a separate branch. Claude will read `brain.mjs`, `tools.mjs`, `routing.mjs` and the voice client for real defects before changing anything.
