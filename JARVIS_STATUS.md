@@ -44,3 +44,21 @@ Checked against the public AI Gateway catalog on 2 Dec 2026. The listed prices b
 4. Sign in on production, send one chat, and open Preview voice. The diagnostics panel must show playback Finished, or the exact error.
 
 Buy nothing. Do not contact Atlanta Auto Diesel or Reynolds and Sons Automotive.
+
+## Claude, Stage 1 intelligence, 8 Dec 2026 (branch `claude/stage1-intelligence-20261208`)
+
+**Verified (hosted-model-free, deterministic tests only).**
+- Production is running commit `1264a52`, the head of open PR #235 (fail closed on unreadable paper state, remove idle Trading polling). It was deployed to Production from that branch and is NOT on `main`. Deploying `main` without #235 would roll that change back. Merge #235 before #236, #237 or this branch.
+- `fede44c` is not in the repository, its branches, tags, GitHub deployments or commit search. `1264a52` and the 6 Dec commits (`686405a` Supabase egress cache, `87b5f55`, `890c504`) are the nearest candidates for the approved hotfix. Unconfirmed. The owner or Dot must name it.
+- New `calculate_date` tool and `datemath.mjs`: exact Eastern-time day counts, weekdays, business days, next weekday. Refuses impossible dates. Holidays are skipped only when listed.
+- The model prompt now states the current date and time. Before this it had no clock, so every deadline answer was a model guess.
+- Memory retrieval ignores filler words and uses the last three owner turns, so "and when is that due?" finds the note named earlier. Ranking cost: 0.62 ms vs 0.66 ms per call at 2,000 notes (local micro-benchmark, not production).
+- `think()` now returns `toolResults` (tool name and whether it returned ok), for accurate completed/failed reporting. Nothing in the UI reads it yet.
+- 10 new tests in `stage1-intelligence.test.mjs`, expected values worked out by hand. Mutation-checked: removing the clock, ignoring recent turns, or always reporting ok each fails the intended test. `tools.test.mjs` now lists `calculate_date` in its exact tool list. Jarvis suite: 32 of 37 files pass; the 5 failures are the pre-existing ones (2 fixed by #236, 3 need `acorn` and `jose`).
+
+**Not measured, and why.** No live model call was made, so reasoning quality against any ChatGPT-level bar is untested. A call spends the shared $3/$30 ceiling and needs approval. There is no CPU inference in this stack: inference runs through the AI Gateway, so "CPU" here means Vercel function CPU, covered by PR #237. Voice latency and interruption behaviour were not measured (needs a signed-in device).
+
+**Voice, same branch (verified by unit tests with a fake socket and audio context only; NOT heard on a device).**
+- Defect: when the owner talked over Jarvis, queued audio was stopped but chunks of the cancelled reply still in flight were played afterwards. Fix: audio is dropped for 700 ms after `speech-started` (`INTERRUPT_GUARD_MS`). A real new reply cannot start before the owner finishes speaking, so this should not clip one.
+- Defect: the audio player kept every chunk it had ever played for the whole segment. Finished chunks are now released.
+- Not done: the transcript carried into the next segment can include words the owner never heard because they were cut off. Latency was not measured. Neither the British voice nor the personality was changed. A signed-in device test is still the acceptance proof.

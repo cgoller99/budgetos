@@ -6,6 +6,7 @@ import { readBuxme, readShopify, rememberSources, outreachStatus } from "./sourc
 import { createTask, reviewTask, suggestTasks } from "./worker.mjs";
 import { BUSINESSES } from "./store.mjs";
 import { readPublicPage, searchPublicWeb } from "./webSearch.mjs";
+import { calculateDate } from "./datemath.mjs";
 
 const MAX_TOOL_CHARS = 6000;
 
@@ -199,6 +200,28 @@ export const TOOL_DEFINITIONS = [
       name: "list_tools",
       description: "List Jarvis tools and the one-line job of each. Use after a tool returns ok false, or when you are not sure which tool can answer.",
       parameters: { type: "object", properties: {}, additionalProperties: false },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "calculate_date",
+      description: "Exact calendar arithmetic in Eastern time. Use for any due date, days until or since a date, weekday of a date, or business-day count. Dates are YYYY-MM-DD. ops: today; weekday_of(date); days_between(from,to); add_days(from,days); add_business_days(from,days,holidays?); next_weekday(from,weekday,include_from?). Weekends are skipped for business days; holidays only when listed.",
+      parameters: {
+        type: "object",
+        properties: {
+          op: { type: "string", enum: ["today", "weekday_of", "days_between", "add_days", "add_business_days", "next_weekday"] },
+          date: { type: "string" },
+          from: { type: "string" },
+          to: { type: "string" },
+          days: { type: "integer" },
+          weekday: { type: "string" },
+          include_from: { type: "boolean" },
+          holidays: { type: "array", items: { type: "string" }, maxItems: 60 },
+        },
+        required: ["op"],
+        additionalProperties: false,
+      },
     },
   },
   {
@@ -506,6 +529,8 @@ export async function executeTool(name, rawArgs, ctx) {
           ok: true,
           tools: TOOL_DEFINITIONS.map(tool => ({ name: tool.function.name, description: tool.function.description })),
         });
+      case "calculate_date":
+        return clipJson(calculateDate(args, now));
       case "search_web": {
         const found = await searchPublicWeb({ query: args.query, fetchImpl: ctx.fetchImpl });
         return clipJson(found);

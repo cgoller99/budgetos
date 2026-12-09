@@ -1,6 +1,7 @@
 import { gatewayHeaders } from "./gatewayAuth.mjs";
 import { budgetStop, classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, openUsage, overSpendTarget, recordSpend, recordSpendAlerts, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
 import { TOOL_DEFINITIONS, executeTool } from "./tools.mjs";
+import { describeNow } from "./datemath.mjs";
 
 const SYSTEM = [
   "You are Jarvis, Christian Goller's personal AI. You know his businesses, Buxme, Vexora Digital, and DriveNest Auto Care, and you are also good company.",
@@ -28,9 +29,27 @@ export function conversationInstructions(mode = "chat") {
   return "This reply is typed. Write the way a person would, as long as the subject deserves and no longer. A joke can be one sentence. A plan can be several paragraphs.";
 }
 
-export function memoriesForPrompt(memory, text, limit = 8) {
+/** Filler words that matched almost every note and drowned out the real topic. */
+const STOP_WORDS = new Set([
+  "that", "this", "with", "have", "what", "when", "where", "which", "there", "their", "about", "would", "could", "should",
+  "from", "your", "they", "them", "then", "than", "will", "just", "like", "also", "been", "were", "does", "into", "some",
+  "more", "much", "very", "here", "over", "still", "want", "need", "know", "tell", "give", "make", "take", "thing", "things",
+  "going", "doing", "okay", "yeah", "please", "thanks", "thank", "again", "other", "another", "because", "while", "after", "before",
+]);
+
+/** The last few things the owner said, so a follow-up like "and the second one?" still finds the topic. */
+export function recentOwnerText(messages, count = 3) {
+  return (Array.isArray(messages) ? messages : [])
+    .filter(item => item?.role === "user" && item.content)
+    .slice(-count)
+    .map(item => String(item.content).slice(0, 300))
+    .join(" ");
+}
+
+export function memoriesForPrompt(memory, text, limit = 8, recent = "") {
   const notes = (Array.isArray(memory) ? memory : []).filter(item => item?.text && !SECRET_NOTE.test(item.text));
-  const terms = String(text || "").toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3);
+  const words = `${text || ""} ${recent || ""}`.toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3 && !STOP_WORDS.has(word));
+  const terms = [...new Set(words)];
   const ranked = notes.map((item, index) => {
     const hay = String(item.text).toLowerCase();
     const hits = terms.reduce((count, term) => count + (hay.includes(term) ? 1 : 0), 0);
@@ -49,8 +68,8 @@ export function memoriesForPrompt(memory, text, limit = 8) {
   return chosen;
 }
 
-function memoryBlock(memory, text) {
-  const rows = memoriesForPrompt(memory, text);
+function memoryBlock(memory, text, recent = "") {
+  const rows = memoriesForPrompt(memory, text, 8, recent);
   if (!rows.length) return "Durable memory: none stored.";
   const lines = rows.map(item => `- ${String(item.text).replace(/\s+/g, " ").trim().slice(0, 240)}`);
   return `Durable memory already retrieved. These are the owner's words. Do not ask him to repeat them.\n${lines.join("\n")}`;
@@ -171,6 +190,19 @@ async function callGateway({ model, messages, token, authSource = "api-key", fet
   };
 }
 
+/** A tool succeeded only if it returned JSON that does not say ok:false. Anything unreadable counts as a failure. */
+export function toolOutputOk(output) {
+  try {
+    const parsed = JSON.parse(output);
+    if (!parsed || typeof parsed !== "object") return false;
+    // A clipped result keeps only a preview of the original JSON, so look for a leading ok:false there.
+    if (parsed.truncated === true && typeof parsed.preview === "string") return !/^\{"ok":false/.test(parsed.preview);
+    return parsed.ok !== false;
+  } catch {
+    return false;
+  }
+}
+
 function toolName(call) {
   return call?.function?.name || call?.name || "";
 }
@@ -262,7 +294,7 @@ export async function think({
   const messages = [
     {
       role: "system",
-      content: `${SYSTEM}\n\n${conversationInstructions(style === MODES.voice ? "voice" : mode)}\n\n${memoryBlock(state.memory, text)}\n\nConnected context: ${context.modelNote} Recorded tasks: ${context.taskCount}. Queue: ${context.tasks}. Persistence and live ops are reached through tools, not guesswork.`,
+      content: `${SYSTEM}\n\n${conversationInstructions(style === MODES.voice ? "voice" : mode)}\n\n${describeNow(now)}\n\n${memoryBlock(state.memory, text, recentOwnerText(state.messages))}\n\nConnected context: ${context.modelNote} Recorded tasks: ${context.taskCount}. Queue: ${context.tasks}. Persistence and live ops are reached through tools, not guesswork.`,
     },
     ...history,
     { role: "user", content: text },
@@ -273,6 +305,7 @@ export async function think({
     : null;
   let lastError = "No model responded.";
   const toolsUsed = [];
+  const toolResults = [];
 
   for (const model of routed.models) {
     if (usage.requests >= context.connection.cap.cap) break;
@@ -340,7 +373,10 @@ export async function think({
                   headers,
                 });
             seenCalls.add(signature);
-            if (allowed) toolsUsed.push(name);
+            if (allowed) {
+              toolsUsed.push(name);
+              toolResults.push({ name, ok: toolOutputOk(output) });
+            }
             roundMessages.push({
               role: "tool",
               tool_call_id: id,
@@ -366,6 +402,7 @@ export async function think({
           connected: true,
           error: null,
           toolsUsed,
+          toolResults,
         };
       } catch (error) {
         usage.byModel[model].errors += 1;
