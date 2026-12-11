@@ -22,12 +22,30 @@ export function parseMoney(value) {
   return /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : null;
 }
 
+export function researchCandidates(state, extra = []) {
+  const rows = [];
+  const seen = new Set();
+  for (const item of [...(state?.leads ?? []), ...(Array.isArray(extra) ? extra : [])]) {
+    if (item?.business && item.business !== "website-agency") continue;
+    if (item?.stage && item.stage !== "discovered") continue;
+    if (item?.contacted === true) continue;
+    const key = String(item?.sourceId || item?.sourceUrl || item?.name || "");
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    rows.push(item);
+  }
+  return rows;
+}
+
 export function usableProspect(item) {
   const name = String(item?.name || "").trim();
   const sourceUrl = String(item?.sourceUrl || "");
   const evidence = String(item?.evidence || "").trim();
   if (name.length < 2 || evidence.length < 20) return false;
-  if (!/^https:\/\/www\.openstreetmap\.org\/(node|way)\/\d+$/.test(sourceUrl)) return false;
+  const listed = /^https:\/\/www\.openstreetmap\.org\/(node|way)\/\d+$/.test(sourceUrl);
+  const request = item?.source === "public-request" && /^https:\/\/[^\s]+$/.test(sourceUrl) && /asks for a website/i.test(evidence) && !/duckduckgo\.com|wikipedia\.org/i.test(sourceUrl);
+  if (request) return true;
+  if (!listed) return false;
   const finding = /matches the name and (phone|address)|No website matched|outdated|unfinished|for sale/i.test(evidence);
   const reach = Boolean(item?.email) || /\bphone\b|\baddress\b|No website matched/i.test(evidence);
   return finding && reach;
@@ -39,7 +57,7 @@ export function assessResearch({ prospects = [], shop = {}, buxme = {}, env = {}
     ok: usable.length > 0,
     usable: usable.length,
     reason: usable.length
-      ? `${usable.length} Vexora prospect${usable.length === 1 ? "" : "s"} have a public listing and a checked website finding. Nothing was contacted.`
+      ? `${usable.length} Vexora prospect${usable.length === 1 ? "" : "s"} ${usable.some(item => item.source === "public-request") ? "asked for a website on a public page" : "have a public listing and a checked website finding"}. Nothing was contacted.`
       : "No usable Vexora evidence. A scanned listing without a checked website finding is not a result. Nothing was contacted.",
   };
   const supplier = shop?.supplierVerified === true;

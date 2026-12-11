@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../lib/app.mjs";
-import { applyDiscovery, chooseWork, industryFor, pageEvidence, pipeline, prepareUnsentOffers, publicHttpUrl, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "../lib/discover.mjs";
+import { applyDiscovery, chooseWork, industryFor, intentName, intentQuote, pageEvidence, pipeline, prepareUnsentOffers, publicHttpUrl, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "../lib/discover.mjs";
 import { advanceAutonomy } from "../lib/planner.mjs";
 import { createTask, reviewTask } from "../lib/worker.mjs";
 const now = new Date("2026-11-25T15:00:00Z");
@@ -249,4 +249,41 @@ test("saved prospects become separate unsent offers and listing search pauses at
   assert.equal(state.tasks.some(task => /Continue United States research/.test(task.title)), false);
   assert.equal(state.tasks.some(task => task.title === "Qualify saved prospects into unsent offers"), true);
   assert.equal(plan.created.length >= 1, true);
+});
+
+test("a failed map lookup keeps a named public website request", async () => {
+  assert.equal(intentQuote("Copyright 2014. All rights reserved."), "");
+  assert.equal(intentName("How to hire a web designer"), "");
+  const found = await searchRoute({
+    areas: ["Decatur, Georgia"],
+    now: new Date("2026-12-03T18:00:00Z"),
+    deadline: Date.now() + 5000,
+    fetchImpl: async (url) => {
+      const target = String(url);
+      if (target.includes("nominatim") || target.includes("overpass")) throw new Error("down");
+      if (target.includes("duckduckgo")) {
+        return { ok: true, text: async () => "[Northside Bakehouse](https://northside.example/hire)\n[How to hire a web designer](https://guide.example/how)\n[Reynolds and Sons Automotive](https://reynolds.example/shop)" };
+      }
+      if (target.includes("northside.example")) return { ok: true, text: async () => "We are looking for a web designer for the shop. mailto:owner@northside.example" };
+      if (target.includes("guide.example")) return { ok: true, text: async () => "Looking for a web designer? Read this guide." };
+      if (target.includes("reynolds.example")) return { ok: true, text: async () => "Reynolds and Sons Automotive is looking for a web designer." };
+      throw new Error(target);
+    },
+  });
+  assert.equal(found.retry[0], "Decatur, Georgia");
+  assert.equal(found.prospects.length, 1);
+  assert.equal(found.prospects[0].name, "Northside Bakehouse");
+  assert.equal(found.prospects[0].source, "public-request");
+  assert.equal(found.prospects[0].email, "owner@northside.example");
+  assert.match(found.prospects[0].evidence, /asks for a website/);
+  const state = { leads: [], drafts: [], logs: [], tasks: [], reports: [], approvals: [], previews: [], settings: {} };
+  applyDiscovery(state, found, { area: "Decatur, Georgia", now: new Date("2026-12-03T18:00:00Z") });
+  assert.equal(state.leads[0].stage, "discovered");
+  assert.equal(state.leads[0].source, "public-request");
+  assert.equal(state.drafts.length, 1);
+  assert.match(state.drafts[0].body, /public page/);
+  assert.doesNotMatch(state.drafts[0].body, /\$\s?\d/);
+  state.leads.unshift({ id: "map", business: "website-agency", source: "openstreetmap", name: "Gap Dental", stage: "discovered", industry: "dental", evidence: "No website matched Gap Dental.", sourceUrl: "https://www.openstreetmap.org/node/1", contacted: false });
+  state.drafts = [];
+  assert.deepEqual(prepareUnsentOffers(state, new Date("2026-12-03T18:00:00Z"), 1), ["Northside Bakehouse"]);
 });

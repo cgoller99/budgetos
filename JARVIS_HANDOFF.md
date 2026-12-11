@@ -14,7 +14,7 @@ ChatGPT coordinates direction. Cursor implements in this repository. Claude may 
 
 ## Where to edit
 
-- Research and retry: `apps/jarvis/lib/discover.mjs`, `places.mjs`, and the research block in `app.mjs`.
+- Research and retry: `apps/jarvis/lib/discover.mjs`, `places.mjs`, and the research block in `app.mjs`. A map timeout runs one DuckDuckGo page search through the public reader. A lead is saved only when the page names a business and asks for a website.
 - Accounts: `apps/jarvis/lib/vault.mjs` and Settings → Guided setup. Production env wins over a saved vault value.
 - Phone and desktop UI: `apps/jarvis/public/app.js`, `app.css`, `hologram.mjs`.
 - Tools / memory / personality: `apps/jarvis/lib/tools.mjs`, `brain.mjs`, `webSearch.mjs`. `routeJarvisTurn` in `routing.mjs` picks Sol for conversation, Astra for a hard decision while the day is under the $1 target, Opus 5.5 for research and coding until that target, and Luna for routine background notes. GPT-4o remains the fallback. Do not raise the daily ceiling above $3 or the monthly ceiling above $30. Live voice is `openai/gpt-realtime-2` with semantic turn detection. Segments renew and keep the transcript. Do not remove that meter.
@@ -29,8 +29,8 @@ Run the Jarvis tests under `apps/jarvis/test` that cover the files you change. F
 
 Updated 3 Dec 2026 in the afternoon, ET. ChatGPT and Dot can review this file, `JARVIS_STATUS.md`, `JARVIS_TASKS.md`, and `JARVIS_ARCHITECTURE.md` without changing production. Cursor is the only writer. Do not paste secrets into chat.
 
-- Active branch: `cursor/jarvis-vexora-row-f8a2`, from `origin/main` at `445f366` (merge of #229).
-- Production: #229 `445f366` deployed to budgetos at 2:47 PM ET. At 2:49 PM ET `https://buxme.co/jarvis` returned 200 and an unsigned worker call returned 401. The hosted time-budget change is server-side, so it is not in the public script. Three consecutive production finishes after 2:18 PM ET are not yet observed from this environment.
+- Active branch: `cursor/jarvis-intent-sources-6007`, from `origin/main` at `65d9211` (merge of #230). The public-request fallback is in this branch and is not on production until this change is deployed.
+- Production at 3:12 PM ET: state version 1008, 1,031 listings examined, research flag not successful, next city Denver, Colorado. Four finished slots are stored for 2:15, 2:30, 2:45, and 3:00 PM ET. Three unsent discovered leads are saved. Nothing was sent. This branch is not deployed yet.
 - Completed on main: #222 `d2f1ba6` moved the hosted tick to Vercel `*/15`. #223 `61de8a3` lets approved tasks search public pages, counts Shopify open orders without customer details or a fulfillment call, and lists failed, rejected, and completed tasks. #224 `f21410f` stores `lastHostedResult` when a tick returns.
 - #225 `f5aed01` lets a cron or OIDC tick ignore `nextTickAt`, skips a finished 15-minute slot, reruns an unfinished slot, and appends each finish to `settings.hostedResults`. Research is not successful from a scanned count.
 - #226 `b63ac6e` keeps an unsent Vexora offer only when the prospect has a public listing and a checked website finding. DriveNest stores the open-order count, including zero. Marketing stays "No video posted".

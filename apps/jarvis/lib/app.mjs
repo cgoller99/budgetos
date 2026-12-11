@@ -32,7 +32,7 @@ import { answerFromRecords, businessDesk, briefing, ingestAgencyReply, recordOpe
 import { applyDiscovery, chooseWork, clearRetry, dueRetries, prepareUnsentOffers, releaseCopyrightOnly, rememberRetry, searchBusinesses, searchRoute } from "./discover.mjs";
 import { nextResearch } from "./places.mjs";
 import { HOSTED_BREADTH_BUDGET_MS, hostedDecision } from "./hostedTick.mjs";
-import { assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchNote } from "./sources.mjs";
+import { assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus, probeRedis, probeResend, probeTwilio, readBuxme, readShopify, rememberSources, researchCandidates, researchNote } from "./sources.mjs";
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
@@ -353,13 +353,23 @@ export function createApp(options = {}) {
         await store.update(today, state => {
           offers = prepareUnsentOffers(state, now, 3);
           const priorResearch = state.settings?.sources?.research;
+          const evidence = assessResearch({
+            prospects: researchCandidates(state),
+            shop: state.settings?.sources?.drivenest || {},
+            buxme: state.settings?.sources?.buxme || {},
+            env: live,
+          });
           rememberSources(state, {
             ...(state.settings?.sources || {}),
             research: {
               ...(priorResearch || {}),
               day: today,
               examined: priorExamined,
-              note: `Listing search is paused after ${priorExamined} public listings. The daily target is ${DAILY_RESEARCH_TARGET}. Saved prospects are being turned into unsent offers. Nothing was contacted.`,
+              successful: evidence.successful,
+              vexora: evidence.vexora.ok === true,
+              note: evidence.vexora.ok
+                ? `Listing search is paused after ${priorExamined} public listings. ${evidence.vexora.reason}`
+                : `Listing search is paused after ${priorExamined} public listings. The daily target is ${DAILY_RESEARCH_TARGET}. Saved prospects are being turned into unsent offers. Nothing was contacted.`,
             },
           }, now);
         });
@@ -373,7 +383,7 @@ export function createApp(options = {}) {
       const found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 12000, prefer });
       const examined = priorExamined + (Number(found?.scanned) || 0);
       const evidence = assessResearch({
-        prospects: found?.prospects || [],
+        prospects: researchCandidates(current, found?.prospects || []),
         shop: current.settings?.sources?.drivenest || {},
         buxme: current.settings?.sources?.buxme || {},
         env: live,
@@ -1599,7 +1609,7 @@ export function createApp(options = {}) {
       const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
       const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
       const evidence = assessResearch({
-        prospects: [...(retryFound?.prospects || []), ...(found?.prospects || [])],
+        prospects: researchCandidates(state, [...(retryFound?.prospects || []), ...(found?.prospects || [])]),
         shop,
         buxme: growth,
         env: live,
@@ -1614,10 +1624,10 @@ export function createApp(options = {}) {
           examined,
           prospects: (state.leads ?? []).filter(lead => lead.business === "website-agency").length,
           discovered,
-          successful: kept ? prior?.successful === true : evidence.successful,
-          vexora: kept ? prior?.vexora === true : evidence.vexora.ok === true,
+          successful: evidence.successful || (kept && prior?.successful === true),
+          vexora: evidence.vexora.ok === true || (kept && prior?.vexora === true),
           note: (() => {
-            const base = kept && prior?.note
+            const base = kept && prior?.note && evidence.vexora.ok !== true
               ? prior.note
               : researchNote(examined, found?.areas || [], nextPlace, evidence);
             const queued = (state.settings.researchRetries ?? []).map(item => item.area).filter(Boolean).slice(0, 3);
@@ -1741,7 +1751,7 @@ export function createApp(options = {}) {
         }
         const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
         const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
-        const evidence = assessResearch({ prospects: found?.prospects || [], shop, buxme: growth, env: live });
+        const evidence = assessResearch({ prospects: researchCandidates(state, found?.prospects || []), shop, buxme: growth, env: live });
         rememberSources(state, {
           buxme: growth,
           drivenest: shop,
@@ -1767,7 +1777,7 @@ export function createApp(options = {}) {
         examined,
         areas,
         prospects: found?.prospects?.length || 0,
-        successful: assessResearch({ prospects: found?.prospects || [], shop, buxme: growth, env: live }).successful,
+        successful: assessResearch({ prospects: researchCandidates(current, found?.prospects || []), shop, buxme: growth, env: live }).successful,
       };
       worker = await executeWorker();
     } finally {
