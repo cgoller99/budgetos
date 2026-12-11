@@ -48,9 +48,9 @@ const MAJORS = ["BTCUSDT", "ETHUSDT", "SOLUSDT", "XRPUSDT"];
 const MEMES = ["DOGEUSDT", "SHIBUSDT", "PEPEUSDT", "BONKUSDT"];
 const STOCKS = ["AAPL", "MSFT", "NVDA", "TSLA", "AMZN", "GOOGL", "META"];
 const ETFS = ["SPY", "QQQ", "VOO", "VTI", "SCHD"];
-const TRAIN_CUT = Date.parse("2024-07-01T00:00:00.000Z");
-const VALID_CUT = Date.parse("2025-01-01T00:00:00.000Z");
-const THREE_CUT = Date.parse("2024-01-01T00:00:00.000Z");
+export const TRAIN_CUT = Date.parse("2024-07-01T00:00:00.000Z");
+export const VALID_CUT = Date.parse("2025-01-01T00:00:00.000Z");
+export const THREE_CUT = Date.parse("2024-01-01T00:00:00.000Z");
 const NASDAQ_HEADERS = {
   Accept: "application/json",
   Origin: "https://www.nasdaq.com",
@@ -213,7 +213,7 @@ function passiveNet(bars, from, to, cash, costModel, dividends) {
   return held.endEquity + dividendCash - cash;
 }
 
-function rowsFor(bars, costModel, borrow) {
+export function rowsFor(bars, costModel, borrow) {
   const rows = [];
   for (const strategyId of STRATEGY_IDS) {
     const result = runBacktest({ bars, strategyFilter: strategyId, startingCash: 1000, costModel, riskFraction: 0.005 });
@@ -236,7 +236,7 @@ function rowsFor(bars, costModel, borrow) {
   return rows.map(row => ({ ...row, eligible: row.trades >= 8 && row.net > 0 && row.pf > 1 }));
 }
 
-function scoreLocked(history, from, locked, costModel, borrow) {
+export function scoreLocked(history, from, locked, costModel, borrow) {
   if (!locked || locked.strategy === "cash") return [];
   const cut = history.findIndex(bar => bar.openTime >= from);
   if (cut < 80) return [];
@@ -343,7 +343,7 @@ async function complete(credential, model, content, maxTokens) {
   };
 }
 
-function bookDefinitions(loaded) {
+export function bookDefinitions(loaded) {
   const byBook = {
     major_crypto: { id: "major_crypto", label: "Major cryptocurrencies", cash: 2000, symbols: MAJORS },
     meme_alt: { id: "meme_alt", label: "Meme coins and altcoins", cash: 2000, symbols: MEMES },
@@ -360,7 +360,7 @@ function bookDefinitions(loaded) {
   return books;
 }
 
-function assemble(book, scored, windows) {
+export function assemble(book, scored, windows) {
   const symbols = book.symbols.filter(symbol => scored[symbol]);
   if (!symbols.length) return null;
   const scaleFor = cash => (cash / symbols.length) / 1000;
@@ -387,7 +387,7 @@ function assemble(book, scored, windows) {
   return result;
 }
 
-function windowsFor(from, to) {
+export function windowsFor(from, to) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return [];
   return [
     { id: "first_30_days", from, to: Math.min(to, from + 30 * DAY) },
