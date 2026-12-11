@@ -83,6 +83,18 @@ const LINKS = {
   resend: "https://resend.com/domains",
 };
 
+export function ownerChecklist() {
+  return [
+    { id: "postal", title: "Postal address", url: LINKS.vercel, instruction: "In Jarvis Settings, enter the street address on the Postal step and save it there. The same value can be Production JARVIS_POSTAL_ADDRESS on the budgetos environment page. Do not paste it into chat. Leave JARVIS_DAILY_SPEND_CENTS and JARVIS_MONTHLY_SPEND_CENTS unset." },
+    { id: "inbox", title: "Agency inbox", url: LINKS.composioAuth, instruction: "Authorize Gmail in Composio and save that key in Settings, or save the one agency inbox and From email. Environment names are COMPOSIO_API_KEY, JARVIS_AGENCY_INBOX, and RESEND_FROM_EMAIL. Resend is already connected." },
+    { id: "shopify", title: "DriveNest Shopify and supplier cost", url: LINKS.shopify, instruction: "Install the custom app for unungx-1m, then save the Admin API token, the delivered cost, the shipping you already pay, and a public supplier page in Settings. Environment names are SHOPIFY_ADMIN_TOKEN, JARVIS_DRIVENEST_COST, JARVIS_DRIVENEST_SHIPPING, and JARVIS_DRIVENEST_SUPPLIER_URL. Do not buy inventory." },
+    { id: "buxme", title: "Buxme source URL", url: "https://buxme.co/jarvis", instruction: "If a footage or screenshot URL already exists, save it as JARVIS_BUXME_SOURCE. No publisher is connected, so no video is posted. Do not buy a publisher." },
+    { id: "twilio", title: "Owner call line", url: LINKS.twilioKeys, instruction: "Only if the Twilio account already exists, save the account SID, auth token, Twilio number, and verified owner phone in Settings. Calls go only to that verified number, from 8 AM to 9 PM ET, after an approved deal is accepted. Do not buy a Twilio account." },
+    { id: "hosted", title: "Hosted clock and gateway", url: LINKS.vercel, instruction: "Confirm Production CRON_SECRET and the AI Gateway OIDC connection exist. Do not reveal either value. The ceilings stay $3 per day and $30 per month." },
+    { id: "builds", title: "Extra Vercel projects", url: "https://vercel.com/cgoller99s-projects/budgetos/settings/git", instruction: "Leave the budgetos Git connection on. It is the buxme.co project. Disconnect Git only on budgetos-lskx and workspace if those copies should stop taking a build slot. Do not buy Vercel capacity." },
+  ];
+}
+
 export function connectionGuide(env = {}, vault = {}) {
   const live = applyVault(env, vault);
   const set = value => Boolean(clean(value));
@@ -154,7 +166,7 @@ export function connectionGuide(env = {}, vault = {}) {
       "A manual Run workflow on Jarvis autonomy tick is optional. One successful GitHub run does not keep the assistant running.",
     ],
   };
-  return { ready, steps, missing, links: LINKS, activation };
+  return { ready, steps, missing, links: LINKS, activation, checklist: ownerChecklist() };
 }
 
 export function publicIntegrations(env = {}, vault = {}) {
@@ -179,6 +191,7 @@ export function publicIntegrations(env = {}, vault = {}) {
       })),
       missing: guide.missing,
       activation: guide.activation,
+      checklist: guide.checklist,
     },
   };
 }

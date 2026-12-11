@@ -69,6 +69,28 @@ test("an approval outranks an unpriced offer", () => {
   assert.doesNotMatch(chooseWork({ settings: { sources: { research: { successful: true } } } }).reason, /not a successful research result/);
   assert.match(chooseWork({}).reason, /not limited to one city/);
   assert.match(chooseWork({}).reason, /Georgia/);
+  const asked = {
+    id: "ask", business: "website-agency", source: "public-request", stage: "discovered", contacted: false,
+    name: "Northside Bakehouse", email: "owner@northside.example",
+    sourceUrl: "https://northside.example/hire",
+    evidence: "The public page asks for a website. We are looking for a web designer.",
+  };
+  assert.equal(pipeline({ leads: [asked], drafts: [] }).discovered, 1);
+  const picked = chooseWork({
+    leads: [
+      { id: "chain", name: "Pep Boys", email: "", source: "openstreetmap", sourceUrl: "https://www.openstreetmap.org/node/1", evidence: "The page says it is unfinished or for sale. The page matches the name and phone." },
+      asked,
+    ],
+    drafts: [
+      { kind: "offer", status: "draft", leadId: "chain", title: "Offer for Pep Boys" },
+      { kind: "offer", status: "draft", leadId: "ask", title: "Offer for Northside Bakehouse" },
+    ],
+    settings: { sources: { outreach: { reason: "Outreach is not sent. Set JARVIS_POSTAL_ADDRESS on the budgetos project." } } },
+  });
+  assert.match(picked.reason, /Northside Bakehouse/);
+  assert.match(picked.reason, /postal address/);
+  assert.match(picked.reason, /public email is saved/);
+  assert.doesNotMatch(picked.reason, /owner@northside.example/);
 });
 test("page evidence and private urls stay factual", () => {
   assert.match(pageEvidence("This domain is parked", now), /unfinished or for sale/);
