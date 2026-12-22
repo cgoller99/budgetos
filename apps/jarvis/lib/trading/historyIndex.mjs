@@ -1,19 +1,20 @@
 /** Slim index of stored simulations. Nothing here is a live fill or real-money result. */
-import { readFileSync, statSync } from "node:fs";
+import { dashboardArtifactStamp, readDashboardArtifact } from "./dashboardArtifact.mjs";
 
-const FILES = [
-  "simulation-breadth.json",
-  "simulation-consistency.json",
-  "simulation-results.json",
-  "simulation-ai-compare.json",
-];
+// Literal URL references let Next's file tracer package every research input.
+const FILES = {
+  "simulation-breadth.json": new URL("./simulation-breadth.json", import.meta.url),
+  "simulation-consistency.json": new URL("./simulation-consistency.json", import.meta.url),
+  "simulation-results.json": new URL("./simulation-results.json", import.meta.url),
+  "simulation-ai-compare.json": new URL("./simulation-ai-compare.json", import.meta.url),
+};
 
 let cache = null;
 
 function readJson(name) {
-  const url = new URL(`./${name}`, import.meta.url);
-  return { stamp: statSync(url).mtimeMs, data: JSON.parse(readFileSync(url, "utf8")) };
+  return { data: readDashboardArtifact(FILES[name]) };
 }
+
 
 function portfolioRow(fields) {
   return {
@@ -186,7 +187,7 @@ function build() {
 }
 
 export function historyIndex() {
-  const stamp = FILES.map(name => statSync(new URL(`./${name}`, import.meta.url)).mtimeMs).join(":");
+  const stamp = Object.values(FILES).map(dashboardArtifactStamp).join(":");
   if (!cache || cache.stamp !== stamp) cache = { stamp, value: build() };
   return cache.value;
 }

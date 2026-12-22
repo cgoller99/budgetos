@@ -94,7 +94,7 @@ th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid rgba(126, 
 .tag.recorded { color: var(--ok); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 12px; }
 .filters input, .filters select {
-  min-height: 44px; font-size: 16px; background: #071421; color: inherit;
+  min-height: 44px; min-width: 0; max-width: 100%; font-size: 16px; background: #071421; color: inherit;
   border: 1px solid var(--line); border-radius: 12px; padding: 0 10px;
 }
 button[aria-pressed="true"] { outline: 1px solid var(--cyan); color: var(--cyan); }
@@ -103,4 +103,26 @@ button[aria-pressed="true"] { outline: 1px solid var(--cyan); color: var(--cyan)
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .book-grid { grid-template-columns: 1fr; }
   .chart { height: 220px; }
+}
+
+.shell { grid-template-areas: "nav main side"; align-items: start; }
+.shell > .nav { grid-area: nav; }
+.trading-main { grid-area: main; }
+.shell > aside.grid { grid-area: side; }
+.account-focus { overflow-wrap: anywhere; border-color: #438bec; background: radial-gradient(ellipse at 90% 0%, #123464, transparent 65%), #071322; }
+.account-focus .kicker, .hosted-intro .kicker { color: #8ac2ff; }
+.account-focus h1 { margin: 7px 0 10px; font-size: clamp(1.35rem, 4vw, 2rem); }
+.watch-badge { display: inline-block; border: 1px solid #4d91ee; border-radius: 999px; padding: 4px 10px; background: #112d51; color: #cbe4ff; font-weight: 650; font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; }
+.account-lead { line-height: 1.45; }
+.account-source { font-size: .88rem; }
+.account-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; }
+.account-metrics div { border: 1px solid #284a70; border-radius: 12px; padding: 8px; }
+.account-metrics dt { color: #afc9e5; font-size: .8rem; }
+.account-metrics dd { margin: 4px 0 0; font-weight: 650; }
+.account-jump, .nav > a { display: inline-flex; align-items: center; min-height: 44px; }
+.nav-title { font-size: 1.15rem; font-weight: 650; }
+.hosted-intro h2 { margin-top: 6px; }
+@media (max-width: 980px) {
+  .shell { grid-template-areas: "main" "nav" "side"; }
+  .account-focus { padding: 14px; }
 }

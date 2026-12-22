@@ -37,3 +37,37 @@ export function commandFromSpeech(text) {
   if (/^(open|show) (that|the) preview$/.test(clean)) return { type: "open-preview", text: clean };
   return { type: "ask", text: clean };
 }
+
+/** Wait longer for incomplete thoughts and never treat interim input as a final turn. */
+export function voicePauseMs(transcript, final = false) {
+  const text = String(transcript ?? "").trim();
+  if (!text) return 0;
+  if (UNFINISHED.test(text)) return final ? 2200 : 2600;
+  return final ? 1250 : 1850;
+}
+
+/** Validate and prefer a British device voice, avoiding a Female/Male substring match. */
+export function deviceVoice(voices = []) {
+  const british = voices.filter(v => /^en[-_]GB$/i.test(v.lang || "") || /\b(?:British|UK English)\b/i.test(v.name || ""));
+  const preferred = british.find(v => /\b(?:male|daniel|george|oliver|thomas|arthur)\b/i.test(v.name || "") && !/\b(?:female|woman)\b/i.test(v.name || ""));
+  return preferred || british[0] || voices.find(v => v.default && /^en\b/i.test(v.lang || "")) ||
+    voices.find(v => /^en\b/i.test(v.lang || "")) || null;
+}
+
+/** Deliver at most one line for a recognition session. Revised fragments reset the timer. */
+export function createTurnGate(deliver, { setTimer = setTimeout, clearTimer = clearTimeout, finalOnly = false } = {}) {
+  let timer, closed = false, previous = "";
+  return {
+    hear(line, final = false) {
+      const text = String(line ?? "").trim();
+      const key = JSON.stringify([text,final]);
+      if (closed || !text || key === previous) return;
+      previous = key;
+      clearTimer(timer);
+      if (finalOnly && !final) return;
+      const revision = key;
+      timer = setTimer(() => { if (!closed && previous === revision) { closed = true; deliver(text); } }, voicePauseMs(text,final));
+    },
+    cancel() { closed = true; clearTimer(timer); },
+  };
+}

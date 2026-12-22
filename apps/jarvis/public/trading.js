@@ -4,6 +4,7 @@ const state = {
   error: "",
   notice: "",
   speaking: false,
+  refreshing: false,
   view: { book: "combined", portfolio: "all", strategy: "all", asset: "", from: "", to: "", limit: 40 },
 };
 
@@ -39,13 +40,13 @@ async function api(path, options = {}) {
 }
 
 function money(value) {
-  const n = Number(value);
+  const n = value == null ? NaN : Number(value);
   if (!Number.isFinite(n)) return "—";
   return n.toLocaleString(undefined, { style: "currency", currency: "USD" });
 }
 
 function pct(value) {
-  const n = Number(value);
+  const n = value == null ? NaN : Number(value);
   if (!Number.isFinite(n)) return "—";
   return `${(n * 100).toFixed(1)}%`;
 }
@@ -135,6 +136,19 @@ async function speak(text) {
   }
 }
 
+function exploratoryStatus() {
+  return el("section", { class: "panel account-focus", id: "exploratory-account", "aria-labelledby": "exploratory-title" }, [
+    el("p", { class: "kicker" }, ["Your JARVIS trading"]),
+    el("h1", { id: "exploratory-title" }, ["$500 exploratory account"]),
+    el("span", { class: "watch-badge" }, ["Watch-only"]),
+    el("p", { class: "account-lead" }, ["This account watches markets. Its signal cannot place paper orders. Real-money trading is disabled."]),
+    el("dl", { class: "account-metrics" }, ["Balance", "Net profit or loss", "Simulated trades"].map(label =>
+      el("div", {}, [el("dt", {}, [label]), el("dd", {}, ["Not available in Buxme"])]))),
+    el("p", { class: "muted account-source" }, ["Buxme does not have a verified connection to this account’s ledger. The test books below are separate."]),
+    el("div", { class: "row" }, [el("a", { href: "/jarvis", class: "account-jump" }, ["Back to JARVIS"]), el("a", { href: "#hosted-paper", class: "account-jump" }, ["View separate hosted tests"])]),
+  ]);
+}
+
 function render() {
   const scrollY = window.scrollY;
   const data = state.data;
@@ -147,10 +161,10 @@ function render() {
   root.replaceChildren(el("div", { class: "shell" }, [
     el("aside", { class: "panel nav" }, [
       el("p", { class: "kicker" }, ["Jarvis"]),
-      el("h1", {}, ["Trading"]),
-      el("a", { href: "/jarvis", class: "primary" }, ["Command"]),
-      el("a", { href: "/jarvis/trading", "aria-current": "page" }, ["Trading Intelligence"]),
-      el("p", { class: "muted" }, ["Paper only. Isolated from Buxme funds."]),
+      el("div", { class: "nav-title" }, ["Trading controls"]),
+      el("a", { href: "/jarvis", class: "primary" }, ["Back to JARVIS"]),
+      el("p", { class: "muted" }, ["These controls apply only to the hosted test books."]),
+
       el("div", { class: "row" }, [
         el("button", { class: "primary", onclick: () => run("tick") }, ["Run paper tick"]),
         el("button", { onclick: () => run("research") }, ["Backtest"]),
@@ -160,12 +174,21 @@ function render() {
         el("button", { onclick: () => run("pause", { paused: !(portfolio.paused) }) }, [portfolio.paused ? "Resume" : "Pause"]),
         el("button", { class: "danger", onclick: () => run("stop", { emergencyStop: true }) }, ["Emergency stop"]),
       ]),
+      el("button", { onclick: refresh, disabled: state.refreshing }, ["Refresh hosted results"]),
       el("button", { onclick: () => speak(voiceBrief(data)) }, ["Voice report"]),
     ]),
-    el("main", { class: "grid" }, [
-      el("div", { class: "banner" }, [
-        "Two virtual accounts start at $1,000 each: crypto and US stocks/ETFs. Max 0.5% risk/trade, 3% daily loss, 10% drawdown, no leverage, no real-money execution. Stocks trade only in the regular US session.",
+    el("main", { class: "grid trading-main" }, [
+      exploratoryStatus(),
+      el("section", { id: "hosted-paper", class: "panel hosted-intro" }, [
+        el("p", { class: "kicker" }, ["Separate simulations"]),
+        el("h2", {}, ["Hosted paper test books"]),
+        el("p", {}, ["These crypto and stock/ETF simulations started at $1,000 each. Historical and other forward tests have separate balances. None uses real money."]),
+        state.error ? el("p", { class: "danger", role: "status" }, [state.error]) : null,
+        state.notice ? el("p", { class: "ok", role: "status" }, [state.notice]) : null,
       ]),
+      ...(data?.unavailableSections || []).map(({ section }) => el("p", { class: "banner", role: "status" }, [
+        section === "forward" ? "Frozen forward-paper report unavailable." : "Historical research index unavailable.",
+      ])),
       forwardBlock(data?.breadthForward, data?.worker),
       historyBlock(data?.history),
       el("section", { class: "panel" }, [
@@ -181,17 +204,15 @@ function render() {
         ]),
         simulationBlock(data?.simulation),
       ]),
-      state.error ? el("p", { class: "danger" }, [state.error]) : null,
-      state.notice ? el("p", { class: "ok" }, [state.notice]) : null,
       el("section", { class: "stats" }, [
-        stat("Equity", money(portfolio.equity)),
+        stat("Hosted test equity", money(portfolio.equity)),
         stat("Cash", money(portfolio.cash)),
         stat("Realized", money(portfolio.realizedPnl)),
         stat("Unrealized", money(portfolio.unrealizedPnl)),
         stat("Win rate", pct(data?.winRate)),
         stat("Profit factor", data?.profitFactor == null ? "—" : Number(data.profitFactor).toFixed(2)),
-        stat("Open", String(portfolio.openCount ?? 0)),
-        stat("Closed", String(portfolio.closedCount ?? 0)),
+        stat("Open", String(portfolio.openCount ?? "—")),
+        stat("Closed", String(portfolio.closedCount ?? "—")),
       ]),
       el("section", { class: "panel" }, [
         el("h2", {}, [`${symbol} candles`]),
@@ -711,12 +732,16 @@ function voiceBrief(data) {
 }
 
 async function refresh() {
+  if (state.refreshing) return;
+  state.refreshing = true;
   state.error = "";
   try {
     state.data = await api("/state");
     state.notice = state.data?.portfolio?.emergencyStop ? "Emergency stop is engaged." : state.data?.portfolio?.paused ? "Paused." : "";
   } catch (error) {
-    state.error = error.message;
+    state.error = state.data ? error.message + " Showing the last loaded snapshot." : error.message;
+  } finally {
+    state.refreshing = false;
   }
   render();
 }
@@ -749,4 +774,3 @@ async function run(action, body = {}) {
 }
 
 refresh();
-setInterval(() => { refresh().catch(() => undefined); }, 60000);

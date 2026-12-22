@@ -111,7 +111,7 @@ test("the hosted check records the city, the store, and the research target with
   assert.equal(saved.settings.sources.research.target, 1000);
   assert.match(saved.settings.sources.research.note, /No prospect was invented/);
   assert.match(saved.settings.sources.drivenest.reason, /margin is unknown/);
-  assert.equal(saved.settings.sources.drivenest.openOrders, 0);
+  assert.equal(saved.settings.sources.drivenest.openOrders, null);
   assert.equal(saved.settings.sources.research.successful, false);
   assert.equal(saved.settings.sources.outreach.ready, false);
   assert.equal(saved.leads.length, 0);
@@ -212,13 +212,13 @@ test("research is successful only when a business has usable evidence", async ()
     if (String(url).includes("/orders.json")) return { ok: true, status: 200, json: async () => ({ orders: [] }) };
     return { ok: true, status: 200, json: async () => ({ products: [{ title: "Red V410 Scanner", status: "active", variants: [{ price: "40.00" }] }] }) };
   });
-  assert.equal(shop.successful, true);
-  assert.equal(shop.supplierVerified, true);
+  assert.equal(shop.successful, false);
+  assert.equal(shop.supplierVerified, false);
   assert.equal(shop.shipping, 8.5);
   const sourced = assessResearch({ shop, buxme: { connected: true, subscriptions: 0 }, env: { JARVIS_BUXME_SOURCE: "https://cdn.example/frame.png" } });
-  assert.equal(sourced.drivenest.ok, true);
+  assert.equal(sourced.drivenest.ok, false);
   assert.equal(sourced.vexora.ok, false);
-  assert.equal(sourced.successful, true);
+  assert.equal(sourced.successful, false);
   assert.equal(sourced.buxme.ok, false);
   const state = { settings: {}, reports: [] };
   rememberSources(state, {

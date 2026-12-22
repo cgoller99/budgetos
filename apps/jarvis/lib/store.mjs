@@ -33,7 +33,9 @@ export function normalizeState(parsed, day) {
   parsed.runs ??= [];
   parsed.calls ??= [];
   parsed.quotes ??= [];
-  parsed.usage = openUsage(parsed.usage ?? emptyState(day).usage, new Date());
+  // Use the same Eastern business day as the caller, including replay and recovery.
+  const noon = new Date(day + "T12:00:00Z");
+  parsed.usage = openUsage(parsed.usage ?? emptyState(day).usage, Number.isFinite(noon.getTime()) ? noon : new Date());
   return parsed;
 }
 

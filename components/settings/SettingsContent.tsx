@@ -118,7 +118,7 @@ function formatSessionDate(value: string | number | undefined): string {
   });
 }
 
-export function SettingsContent() {
+export function SettingsContent({ showJarvis = false }: { showJarvis?: boolean } = {}) {
   const nativeIos = useNativeIos();
   const router = useRouter();
   const { showToast } = useToast();
@@ -312,8 +312,10 @@ export function SettingsContent() {
     }
   }
 
+  const jarvisHref = showJarvis && !!user?.id && isConfigured && !isDemoMode ? "/jarvis" : null;
+
   if (nativeIos) {
-    return <IosSettingsScreen />;
+    return <IosSettingsScreen jarvisHref={jarvisHref} />;
   }
 
   if (isLoading) {
@@ -362,6 +364,17 @@ export function SettingsContent() {
           </CardContent>
         </Card>
       )}
+
+      {jarvisHref ? (
+        <Card padding="lg" id="jarvis">
+          <CardHeader title="JARVIS" description="Your private Command Center." />
+          <CardContent>
+            <a href={jarvisHref} className="focus-ring inline-flex min-h-11 items-center rounded-xl bg-[var(--accent)]/10 px-4 text-sm font-medium text-[var(--accent-light)]">
+              Open JARVIS
+            </a>
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div id="delete-account">
         <AccountDeletionSection />

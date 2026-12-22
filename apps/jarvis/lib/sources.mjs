@@ -153,8 +153,9 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   const shippingRaw = String(env.JARVIS_DRIVENEST_SHIPPING ?? "").trim();
   const shipping = parseMoney(shippingRaw);
   const price = scanner?.price && /^\d+(\.\d{1,2})?$/.test(scanner.price) ? Number(scanner.price) : null;
-  const supplier = await readSupplierAvailability(env, fetchImpl);
+  const supplier = {verified:false, reason:"No authenticated supplier receipt for this item and destination."};
   let openOrders = [];
+  let orderReadStatus = "unavailable";
   let ordersNote = "Open orders were not read. Nothing was purchased or fulfilled.";
   try {
     const ordersResponse = await fetchImpl(`https://${shop}/admin/api/2024-10/orders.json?status=open&limit=20`, {
@@ -163,7 +164,9 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     });
     if (ordersResponse?.ok && typeof ordersResponse.json === "function") {
       const orderBody = await ordersResponse.json();
-      openOrders = (Array.isArray(orderBody?.orders) ? orderBody.orders : []).slice(0, 20).map(order => ({
+      if(!Array.isArray(orderBody?.orders)||orderBody.orders.some(o=>!o||typeof o.name!=="string"||!o.name.trim()||!(o.fulfillment_status===null||typeof o.fulfillment_status==="string"))) throw Error("Unreadable order response");
+      orderReadStatus=(orderBody.orders.length>=20||ordersResponse.headers?.get?.("link"))?"partial":"complete";
+      openOrders = orderBody.orders.slice(0, 20).map(order => ({
         name: clip(order?.name).slice(0, 20),
         financial: clip(order?.financial_status).slice(0, 20),
         fulfillment: clip(order?.fulfillment_status || "unfulfilled").slice(0, 20),
@@ -171,7 +174,8 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
       const waiting = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
       ordersNote = openOrders.length
         ? `${openOrders.length} open order${openOrders.length === 1 ? "" : "s"} on file, ${waiting} unfulfilled. Customer details were not stored. Nothing was purchased or fulfilled.`
-        : "Shopify returned no open orders. Nothing was purchased or fulfilled.";
+        : orderReadStatus==="complete" ? "Shopify returned no open orders. Nothing was purchased or fulfilled." : "Shopify returned no orders on this page; total unknown.";
+      if(orderReadStatus==="partial")ordersNote+=" Partial page only; total unknown.";
     } else {
       ordersNote = `Open orders were not readable (${ordersResponse?.status || "no status"}). Nothing was purchased or fulfilled.`;
     }
@@ -202,8 +206,9 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     supplierVerified: supplier.verified,
     successful,
     price,
-    openOrders: openOrders.length,
-    unfulfilled,
+    orderReadStatus,
+    openOrders: orderReadStatus==="complete" ? openOrders.length : null,
+    unfulfilled: orderReadStatus==="complete" ? unfulfilled : null,
     reason: `${reason} ${ordersNote} ${evidenceNote}`,
   };
 }
@@ -248,8 +253,9 @@ export function rememberSources(state, snapshot, now = new Date()) {
       supplierVerified: snapshot.drivenest?.supplierVerified === true,
       shipping: parseMoney(snapshot.drivenest?.shipping),
       cost: parseMoney(snapshot.drivenest?.cost),
-      openOrders: Number.isInteger(snapshot.drivenest?.openOrders) ? snapshot.drivenest.openOrders : null,
-      unfulfilled: Number.isInteger(snapshot.drivenest?.unfulfilled) ? snapshot.drivenest.unfulfilled : null,
+      orderReadStatus: ["complete","partial"].includes(snapshot.drivenest?.orderReadStatus) ? snapshot.drivenest.orderReadStatus : "unavailable",
+      openOrders: snapshot.drivenest?.orderReadStatus==="complete" && Number.isSafeInteger(snapshot.drivenest?.openOrders) && snapshot.drivenest.openOrders>=0 ? snapshot.drivenest.openOrders : null,
+      unfulfilled: snapshot.drivenest?.orderReadStatus==="complete" && Number.isSafeInteger(snapshot.drivenest?.unfulfilled) && snapshot.drivenest.unfulfilled>=0 ? snapshot.drivenest.unfulfilled : null,
       reason: clip(snapshot.drivenest?.reason),
     },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },
@@ -265,6 +271,7 @@ export function rememberSources(state, snapshot, now = new Date()) {
     },
   };
   state.settings.sources = sources;
+  state.settings.proactiveSourcesAt = new Date(now).toISOString();
   const live = item => ({ configured: item?.configured === true, connected: item?.connected === true, reason: clip(item?.reason) });
   state.settings.connections = {
     gmail: live(snapshot.gmail),
@@ -342,6 +349,7 @@ export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = 
     const email = String(item.email || "").toLowerCase();
     if (item.business !== "website-agency" || item.stage !== "discovered" || item.contacted === true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
     if (EXCLUSIONS.some(rule => rule.test.test(item.name) || rule.test.test(email))) return false;
+    if ((state.previews ?? []).some(p => p.leadId === item.id && p.salesConceptApprovedAt) || Object.values(state.salesOutreach ?? {}).some(r => String(r.email || '').toLowerCase() === email)) return false;
     return !(state.inbox ?? []).some(message => {
       const opted = message.optOut === true || /\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(message.text || "");
       const haystack = `${message.from || ""} ${message.text || ""}`.toLowerCase();

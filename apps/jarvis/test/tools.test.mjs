@@ -23,8 +23,12 @@ function baseState() {
 test("tool definitions cover the operational agent surface", () => {
   const names = TOOL_DEFINITIONS.map(item => item.function.name).sort();
   assert.deepEqual(names, [
+    "get_delegated_work",
+    "propose_delegated_work",
+    "propose_pc_draft",
     "get_business_desk",
     "get_business_metrics",
+    "get_business_workflows",
     "get_integrations",
     "get_system_health",
     "get_trading_status",

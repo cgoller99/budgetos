@@ -252,16 +252,17 @@ export function routeJarvisTurn({
     }
     return { kind, role: "background", models: uniqueModels([MODEL_CATALOG.background, MODEL_CATALOG.cheap, MODEL_CATALOG.fallback]) };
   }
-  const hard = /\b(decide|decision|trade-?off|architecture|critically|which option)\b/i.test(text);
+  const hard = /\b(decide|decision|trade[ -]?offs?|architecture|critically|which option|think carefully|reason through|evaluate alternatives)\b/i.test(text);
+    const deliberateVoice = mode === "voice" && /\b(think carefully|reason through|evaluate alternatives)\b/i.test(text);
   const roomForReasoning = Number(spentCents) + REASONING_ROOM_CENTS <= Number(ceilingCents)
     && Number(monthSpentCents) + REASONING_ROOM_CENTS <= Number(monthCeilingCents);
   if ((kind === "coding" || kind === "research") && mode !== "voice") {
     return { kind, role: economy ? "economy-analysis" : "analysis", models: uniqueModels(analysis) };
   }
-  if (hard && mode !== "voice" && roomForReasoning && !economy) {
+  if (hard && (mode !== "voice" || deliberateVoice) && roomForReasoning && !economy) {
     return { kind, role: "reasoning", models: uniqueModels([MODEL_CATALOG.reasoning, MODEL_CATALOG.conversation, ...tail]) };
   }
-  if (hard && mode !== "voice") {
+  if (hard && (mode !== "voice" || deliberateVoice)) {
     return { kind, role: "budget-held", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };
   }
   return { kind, role: "conversation", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };

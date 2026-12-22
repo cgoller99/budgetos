@@ -11,6 +11,7 @@ import { researchGate, reviewUnsuccessfulTrades, statsForStrategy } from "./revi
 import { snapshot } from "./indicators.mjs";
 import { simulationDashboard } from "./simulationReport.mjs";
 import { historyIndex } from "./historyIndex.mjs";
+import { DashboardArtifactError } from "./dashboardArtifact.mjs";
 import { prepareForwardUpdate, commitForward } from "./forward.mjs";
 import { prepareBreadthForward, commitBreadthForward, breadthPublic } from "./breadthForward.mjs";
 
@@ -176,6 +177,15 @@ export async function runResearchPass({
 
 export async function runPaperTick({ store, fetchImpl = fetch, now = new Date(), breadthBudgetMs } = {}) {
   const data = await fetchUniverse(fetchImpl, SYMBOLS);
+  if((await store.read()).hostedBooks){
+    for(const symbol of SYMBOLS){
+      const bars=data.candles[symbol]||[],last=bars.at(-1)
+      if(!last||!(last.openTime<=+now && +now<=last.closeTime && +now-last.openTime<3600000)){
+        data.errors[symbol] ||= "Missing current hourly bar"
+        data.candles[symbol]=[]
+      }
+    }
+  }
   const agents = runAgentSuite(data.candles);
   const actions = [];
   let forwardPrepared = null;
@@ -210,6 +220,7 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date(),
     current.candlesCache = data.candles;
     current.lastDataAt = data.fetchedAt;
     current.lastTickAt = now.toISOString();
+    current.paperQuotes=Object.fromEntries(SYMBOLS.map(symbol=>[symbol,data.candles[symbol]?.at(-1)?.close??null]));
     markPositions(current.portfolio, marksFrom(data.candles));
 
     const halt = riskHalt(current.portfolio, now);
@@ -268,7 +279,7 @@ export async function runPaperTick({ store, fetchImpl = fetch, now = new Date(),
         .filter(signal => current.strategies[signal.strategyId]?.enabled !== false)
         .sort((a, b) => b.strength - a.strength);
       const best = signals[0];
-      if (!best) continue;
+      if (!best) {actions.push({type:"hold",symbol,reason:"No qualifying signal"});continue;}
 
       const liveStats = statsForStrategy(current.portfolio.closed || [], best.strategyId);
       if (shouldDisable(liveStats)) {
@@ -375,6 +386,17 @@ export async function demoPaperCycle({ store, fetchImpl = fetch } = {}) {
 }
 
 export function tradingDashboardModel(state) {
+  const unavailableSections = [];
+  function optionalArtifact(section, read) {
+    try { return read(); }
+    catch (error) {
+      if (!(error instanceof DashboardArtifactError)) throw error;
+      const diagnostic = { section, asset: error.asset, reason: error.kind };
+      unavailableSections.push(diagnostic);
+      console.warn("Trading dashboard section unavailable", diagnostic);
+      return null;
+    }
+  }
   const marks = marksFrom(state.candlesCache || {});
   const snap = portfolioSnapshot(state.portfolio || {}, marks);
   const closed = state.portfolio?.closed || [];
@@ -447,8 +469,9 @@ export function tradingDashboardModel(state) {
     lastBacktestAt: state.lastBacktestAt,
     aiSpendUsed: false,
     simulation: simulationDashboard(),
-    history: historyIndex(),
-    breadthForward: breadthPublic(state.breadthForward),
+    history: optionalArtifact("history", historyIndex),
+    breadthForward: optionalArtifact("forward", () => breadthPublic(state.breadthForward)),
+    unavailableSections,
     simulationForward: state.simulationForward
       ? {
         realMoney: false,

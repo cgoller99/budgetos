@@ -126,11 +126,8 @@ async function resolveInstitutionName(params: {
     });
 
     return response.data.institution.name;
-  } catch (error) {
-    console.warn("[plaid/sync] institution name lookup failed", {
-      institutionId,
-      message: getPlaidErrorMessage(error),
-    });
+  } catch {
+    console.warn("[plaid/sync] institution name lookup failed");
     return "Linked institution";
   }
 }
@@ -233,9 +230,7 @@ async function syncPlaidTransactionsOnce(params: {
     const message = getPlaidErrorMessage(error);
 
     console.warn("[plaid/sync] transaction sync deferred", {
-      connectionId: connection.id,
       pending: isPlaidTransactionsPendingError(error),
-      message,
     });
 
     return {
@@ -421,17 +416,7 @@ export async function syncPlaidConnection(params: {
     );
 
     console.info("[plaid/sync] mapped accounts", {
-      connectionId: connection.id,
-      userId,
-      institutionName,
-      accounts: mappedAccounts.map((account) => ({
-        externalAccountId: account.externalAccountId,
-        name: account.name,
-        type: account.type,
-        recordKind: account.recordKind,
-        balance: account.balance,
-        lastFour: account.lastFour,
-      })),
+      accountCount: mappedAccounts.length,
     });
 
     summarizePlaidAccountMapping({
@@ -488,15 +473,7 @@ export async function syncPlaidConnection(params: {
 
     if (accountsNeedingBackfill.length > 0 && awaitHistoricalBackfill) {
       console.info("[plaid/sync] backfilling accounts with zero persisted transactions", {
-        connectionId: connection.id,
-        userId,
-        accounts: accountsNeedingBackfill.map((account) => ({
-          externalAccountId: account.externalAccountId,
-          name: account.name,
-          type: account.type,
-          recordKind: account.recordKind,
-          lastFour: account.lastFour ? `****${account.lastFour}` : null,
-        })),
+        accountCount: accountsNeedingBackfill.length,
       });
 
       backfillResult = await backfillHistoricalTransactions({
@@ -519,8 +496,6 @@ export async function syncPlaidConnection(params: {
     } else if (accountsNeedingBackfill.length > 0) {
       historyImportDeferred = true;
       console.info("[plaid/sync] deferring historical backfill for faster user response", {
-        connectionId: connection.id,
-        userId,
         deferredAccounts: accountsNeedingBackfill.length,
       });
     }
@@ -545,11 +520,8 @@ export async function syncPlaidConnection(params: {
         holdings: investmentsResponse.data.holdings,
         securities: investmentsResponse.data.securities,
       });
-    } catch (error) {
-      console.warn("[plaid/sync] investments sync skipped", {
-        connectionId: connection.id,
-        message: getPlaidErrorMessage(error),
-      });
+    } catch {
+      console.warn("[plaid/sync] investments sync skipped");
     }
 
     try {
@@ -572,11 +544,8 @@ export async function syncPlaidConnection(params: {
         liabilities: liabilitiesResponse.data.liabilities,
         accounts: liabilitiesResponse.data.accounts,
       });
-    } catch (error) {
-      console.warn("[plaid/sync] liabilities sync skipped", {
-        connectionId: connection.id,
-        message: getPlaidErrorMessage(error),
-      });
+    } catch {
+      console.warn("[plaid/sync] liabilities sync skipped");
     }
 
     const transactionCountsForDiagnostics = transactionCounts;
@@ -601,15 +570,9 @@ export async function syncPlaidConnection(params: {
 
     if (newCreditAccountsWithoutTransactions.length > 0) {
       console.warn("[plaid/sync] credit accounts still have zero transactions after backfill", {
-        connectionId: connection.id,
-        userId,
-        accounts: newCreditAccountsWithoutTransactions.map((account) => ({
-          externalAccountId: account.externalAccountId,
-          name: account.name,
-          lastFour: account.lastFour ? `****${account.lastFour}` : null,
-        })),
-        pendingError: transactionResult.pendingError,
-        backfillError: backfillResult?.error ?? null,
+        accountCount: newCreditAccountsWithoutTransactions.length,
+        hasPendingError: Boolean(transactionResult.pendingError),
+        hasBackfillError: Boolean(backfillResult?.error),
         backfillFetched: backfillResult?.fetchedFromPlaid ?? 0,
       });
     }
@@ -617,20 +580,11 @@ export async function syncPlaidConnection(params: {
     try {
       const reconciliation = await reconcileBillPaymentsForUser(supabase, userId);
       console.info("[plaid/sync] bill payment reconciliation", {
-        connectionId: connection.id,
-        userId,
         transactionsLinked: reconciliation.reconcile.transactionsLinked,
         billsUpdated: reconciliation.reconcile.billsUpdated.length,
       });
-    } catch (reconcileError) {
-      console.warn("[plaid/sync] bill payment reconciliation failed", {
-        connectionId: connection.id,
-        userId,
-        message:
-          reconcileError instanceof Error
-            ? reconcileError.message
-            : String(reconcileError),
-      });
+    } catch {
+      console.warn("[plaid/sync] bill payment reconciliation failed");
     }
 
     await repository.markConnectionSynced({
@@ -652,7 +606,6 @@ export async function syncPlaidConnection(params: {
     });
 
     console.info("[plaid/sync] connection synced", {
-      connectionId: connection.id,
       accountsSynced: mappedAccounts.length,
       newAccounts: newAccountExternalIds.length,
       transactionsAdded: transactionResult.added,
@@ -660,7 +613,6 @@ export async function syncPlaidConnection(params: {
       syncAttempts: transactionResult.syncAttempts,
       refreshRequested: transactionResult.refreshRequested,
       historyImportDeferred,
-      diagnostics,
     });
 
     return {

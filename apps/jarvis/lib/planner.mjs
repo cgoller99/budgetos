@@ -18,7 +18,11 @@ function remember(state, text, now = new Date()) {
   const note = String(text ?? "").trim().slice(0, 400);
   if (!note || state.memory.some(item => item.text === note)) return;
   state.memory.push({ id: randomUUID(), at: new Date(now).toISOString(), text: note });
-  if (state.memory.length > 60) state.memory.splice(0, state.memory.length - 60);
+  while (state.memory.length > 60) {
+    const idx=state.memory.findIndex(item=>!item.owner);
+    if(idx<0)break;
+    state.memory.splice(idx,1);
+  }
 }
 
 function scoreTask(task, now) {

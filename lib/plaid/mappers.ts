@@ -198,19 +198,7 @@ export function summarizePlaidAccountMapping(params: {
   accounts: PlaidMappedAccount[];
 }): void {
   console.info("[plaid/mapping] account ownership validation", {
-    userId: params.userId,
-    connectionId: params.connectionId,
-    itemId: params.itemId,
     accountCount: params.accounts.length,
-    accounts: params.accounts.map((account) => ({
-      externalAccountId: account.externalAccountId,
-      recordKind: account.recordKind,
-      type: account.type,
-      institution: account.institution,
-      name: account.name,
-      lastFour: account.lastFour ? `****${account.lastFour}` : null,
-      balance: account.balance,
-    })),
   });
 }
 

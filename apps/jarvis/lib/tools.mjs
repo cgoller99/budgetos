@@ -1,3 +1,6 @@
+import {businessOps} from './business-ops.mjs';
+import {boundMemory} from './approved-memory.mjs';
+import {planTool,proposePlan} from './plan-tool.mjs'
 import { randomUUID } from "node:crypto";
 import { briefing, businessDesk } from "./operator.mjs";
 import { chooseWork } from "./discover.mjs";
@@ -9,7 +12,8 @@ import { readPublicPage, searchPublicWeb } from "./webSearch.mjs";
 
 const MAX_TOOL_CHARS = 6000;
 
-export const TOOL_DEFINITIONS = [
+import {proposalTool,propose} from './phase4.mjs'
+export const TOOL_DEFINITIONS = [planTool,proposalTool,{type:'function',function:{name:'get_business_workflows',description:'Read three evidence-based business workflows, blockers, and private executable plan suggestions. No model or provider calls, no actions.',parameters:{type:'object',properties:{},additionalProperties:false}}},{type:'function',function:{name:'get_delegated_work',description:'Read the owner Windows task queue and signed completion status. Use before continuing unfinished work, reporting results, or proposing a retry. Never duplicates a task. No actions.',parameters:{type:'object',properties:{query:{type:'string',maxLength:120},limit:{type:'integer',minimum:1,maximum:8}},additionalProperties:false}}},
   {
     type: "function",
     function: {
@@ -275,6 +279,10 @@ export async function executeTool(name, rawArgs, ctx) {
 
   try {
     switch (name) {
+      case "get_business_workflows": {return clipJson(businessOps(state,env,now))}
+      case "get_delegated_work": {if(typeof ctx.ops?.delegatedWork!=='function')return clipJson({ok:false,error:'Owner task source unavailable'});return clipJson(await ctx.ops.delegatedWork({query:String(args.query??'').slice(0,120),limit:args.limit}))}
+      case "propose_delegated_work": {const p=proposePlan(args);if(!Array.isArray(ctx.delegations))return JSON.stringify({ok:false,error:'Delegation unavailable'});ctx.delegations.push(p.plan);return JSON.stringify(p)}
+      case "propose_pc_draft": return propose(args,ctx);
       case "get_system_health": {
         const services = servicesSnapshot({ ...ctx, env });
         return clipJson({
@@ -488,7 +496,7 @@ export async function executeTool(name, rawArgs, ctx) {
           kind: ["preference", "priority", "decision", "business", "instruction", "correction"].includes(args.kind) ? args.kind : "instruction",
         };
         state.memory.push(entry);
-        if (state.memory.length > 80) state.memory.splice(0, state.memory.length - 80);
+        boundMemory(state);
         state.logs ??= [];
         state.logs.push({ id: randomUUID(), at: now.toISOString(), level: "info", message: `Remembered: ${text}`, taskId: null });
         return clipJson({ ok: true, saved: true, entry, durable: true });

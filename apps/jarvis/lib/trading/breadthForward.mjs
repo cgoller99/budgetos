@@ -1,5 +1,5 @@
 /** Frozen breadth books, marked forward one completed session at a time. No model call and no broker order. */
-import { readFileSync } from "node:fs";
+import { readDashboardArtifact } from "./dashboardArtifact.mjs";
 import { etTimestamp } from "./session.mjs";
 
 const ENTRY = 0.0004;
@@ -15,12 +15,12 @@ let seedCache = null;
 let rosterCache = null;
 
 export function loadForwardSeed() {
-  if (!seedCache) seedCache = JSON.parse(readFileSync(new URL("./forward-breadth.json", import.meta.url), "utf8"));
+  if (!seedCache) seedCache = readDashboardArtifact(new URL("./forward-breadth.json", import.meta.url));
   return seedCache;
 }
 
 export function loadRoster() {
-  if (!rosterCache) rosterCache = JSON.parse(readFileSync(new URL("./breadth-roster.json", import.meta.url), "utf8")).map(row => ({
+  if (!rosterCache) rosterCache = readDashboardArtifact(new URL("./breadth-roster.json", import.meta.url)).map(row => ({
     symbol: row[0], sector: row[1], cap: row[2], asset: row[3],
   }));
   return rosterCache;

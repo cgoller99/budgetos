@@ -1,0 +1,21 @@
+import {salesStatus} from './salesDesk.mjs';
+import {proposePlan} from './plan-tool.mjs';
+
+const make=(objective, title, body, brand)=>proposePlan({objective,steps:[
+ ...(brand?[{id:'public-check',role:'research',tool:'browser-check',args:{brand},after:[]}]:[]),
+ {id:'private-brief',role:'business',tool:'desktop-draft',args:{title,body},after:brand?['public-check']:[]}
+]}).plan;
+const count=x=>Number.isSafeInteger(x)&&x>=0?x:null;
+export function businessOps(state,env={},now=new Date()){
+ const s=state.settings||{},src=s.sources||{},date=Date.parse(s.proactiveSourcesAt||''),fresh=Number.isFinite(date)&&date<=+now&&+now-date<=3600000;
+ const sales=salesStatus(state,env),ready=sales.leads.filter(x=>!x.blocked),shop=src.drivenest||{},buxme=src.buxme||{};
+ const agency=ready.length?ready.length+' saved prospects with verified email, website finding and concept; demand and payment are not verified.':'No saved prospect currently meets all outreach eligibility checks.';
+ const shopEvidence=!fresh?'No fresh Shopify source check.':shop.connected!==true?'Shopify read access not confirmed.':shop.orderReadStatus!=='complete'?'Shopify connected; total open orders not verified.':count(shop.unfulfilled)===null?'Unfulfilled order count unavailable.':shop.unfulfilled+' recorded unfulfilled orders.';
+ const growthEvidence=!fresh?'No fresh subscription source check.':buxme.connected!==true?'Subscription data access not confirmed.':count(buxme.subscriptions)===null?'Subscription count unavailable.':buxme.subscriptions+' recorded Stripe subscriptions (not combined Apple and Stripe).';
+ return {asOf:fresh?new Date(date).toISOString():null,sourceFresh:fresh,externalActions:false,modelCalls:0,workflows:[
+ {brand:'Buxme',status:'Prepare content',evidence:growthEvidence,blockers:['Actual footage/screenshots and publication readiness must be reviewed; no automatic post.'],plan:make('Prepare a private Buxme marketing brief','Buxme human-first video brief','20-second vertical edit. 0-4s: natural live-action footage of someone checking their phone after payday. Voice/caption: Where did your paycheck go? 4-9s: genuine Buxme transactions screen with demo amounts: See what you spent. 9-14s: actual Bills and Goals screenshots: Plan bills and keep your goals in view. 14-20s: person puts phone down; genuine app icon and CTA: Find Buxme on the App Store. Natural paced narration or clear captions, no invented testimonials or financial promises. Confirm footage rights, caption readability, audio and app link before approval. Record per-platform publication receipts and compare views, retention, clicks and downloads if available. Do not publish or spend.','Buxme')},
+ {brand:'Vexora Digital',status:ready.length?(sales.mail.ready?'Review eligible offers':'Sender setup required'):'Qualify prospects',evidence:agency,blockers:sales.mail.blockers,plan:make('Prepare a private Vexora outreach checklist','Vexora email-only outreach review','Prioritize explicit recent website requests and businesses with genuine verified website needs. Check public contact, source date, website findings, exclusions, opt-outs and duplicate outreach. Review saved concept and exact recipient in the existing Sales desk before any send. Offer written scope and quote by email only; no calls or meetings. If no eligible prospect exists, return evidence of the gap and qualify more rather than sending. Track replies and confirmed paying opportunities. No email is sent by this plan.')},
+ {brand:'DriveNest',status:'Verify fulfillment',evidence:shopEvidence,blockers:[...(fresh&&shop.connected===true?[]:['Shopify data access not verified.']),'Authenticated supplier receipt required for item, stock, destination shipping, landed cost and fulfillment.'],plan:make('Prepare a private DriveNest launch-readiness checklist','DriveNest launch-readiness review','Confirm the V410 exact variant and stock with the supplier, shipping to a US destination, tracking, landed cost at or below $10 and order synchronization. Verify actual Shopify product and checkout state without purchases or charges. A public storefront response is not a checkout, stock or supplier test. Do not publish, buy inventory, fulfill orders or advertise until the corresponding evidence is verified and authorized. Record missing evidence explicitly.','DriveNest')}
+ ]};
+}
+

@@ -37,6 +37,7 @@ export function createRealtimeClient({
   cancel = clearTimeout,
 }) {
   let socket = null;
+  let socketOpen = false;
   let closed = false;
   let timer = null;
   let assistant = "";
@@ -86,6 +87,7 @@ export function createRealtimeClient({
     generation += 1;
     const previous = socket;
     socket = null;
+    socketOpen = false;
     try { previous?.close(); } catch { /* already closed */ }
     Promise.resolve(typeof onSegment === "function" ? onSegment(result) : null).then(next => {
       if (closed) return;
@@ -116,10 +118,13 @@ export function createRealtimeClient({
     socket.onopen = () => {
       if (closed || token !== generation) return;
       socket.send(JSON.stringify({ type: "session-update", config: active.sessionConfig }));
+      socketOpen = true;
       if (!capturing && capture) {
         capturing = true;
         capture(chunk => {
-          if (!closed && socket) socket.send(JSON.stringify({ type: "input-audio-append", audio: chunk }));
+          if (!closed && socketOpen && socket && (socket.readyState === undefined || socket.readyState === 1)) {
+            socket.send(JSON.stringify({ type: "input-audio-append", audio: chunk }));
+          }
         });
       }
     };
@@ -145,7 +150,7 @@ export function createRealtimeClient({
           assistantSpeaking = false;
           pumpRenew();
         }
-        if (item.type === "speech-started") {
+        if (item.type === "speech-started" || item.type === "input_audio_buffer.speech_started") {
           assistantSpeaking = false;
           play?.stop?.();
         }
@@ -156,6 +161,7 @@ export function createRealtimeClient({
     };
     socket.onclose = () => {
       if (closed || token !== generation) return;
+      socketOpen = false;
       if (now() - segmentStarted < 3000) {
         quickCloses += 1;
         if (quickCloses >= 2) {
@@ -211,32 +217,76 @@ function player(context) {
       source.start(startAt);
       next = startAt + buffer.duration;
       sources.push(source);
+      source.onended = () => {
+        const index = sources.indexOf(source);
+        if (index !== -1) sources.splice(index, 1);
+        source.disconnect();
+      };
     },
     stop() {
-      for (const source of sources) {
+      for (const source of sources.splice(0)) {
         try { source.stop(); } catch { /* already ended */ }
       }
-      sources.length = 0;
       next = 0;
     },
   };
 }
 
-export async function openBrowserRealtime(session, { onEvent, onStop, onSegment } = {}) {
+// Call synchronously from the Talk handler, before awaiting a token request.
+export function prepareBrowserRealtime() {
   const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx || !navigator.mediaDevices?.getUserMedia) throw new Error("This browser cannot open live audio.");
   const context = new AudioCtx();
+  let stream = null;
+  let closed = false;
+  const dispose = () => {
+    if (closed) return;
+    closed = true;
+    stream?.getTracks().forEach(track => track.stop());
+    Promise.resolve(context.close?.()).catch(() => {});
+  };
+  const ready = (async () => {
+    let timer;
+    try {
+      const unlocked = Promise.race([
+        Promise.resolve(context.state === "suspended" ? context.resume() : undefined),
+        new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Audio did not unlock. Tap Talk again.")), 3000); }),
+      ]).then(() => {
+        if (context.state !== "running") throw new Error("Audio did not unlock. Tap Talk again.");
+      });
+      const mic = navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(open => {
+        if (closed) { open.getTracks().forEach(track => track.stop()); return; }
+        stream = open;
+      });
+      await Promise.all([unlocked, mic]);
+      if (closed || !stream) throw new Error("Listening stopped.");
+      return { context, stream, dispose };
+    } catch (error) {
+      dispose();
+      throw error;
+    } finally { clearTimeout(timer); }
+  })();
+  return { ready, dispose };
+}
+
+export function openBrowserRealtime(session, { device, onEvent, onStop, onSegment } = {}) {
+  const { context, stream, dispose } = device;
   const output = player(context);
   const play = chunk => output.push(chunk);
   play.stop = () => output.stop();
   let processor = null;
-  let stream = null;
+  let source = null;
+  let sink = null;
+  let released = false;
   const release = () => {
+    if (released) return;
+    released = true;
     processor?.disconnect();
     processor = null;
-    stream?.getTracks().forEach(track => track.stop());
-    stream = null;
+    source?.disconnect();
+    sink?.disconnect();
     output.stop();
-    context.close?.();
+    dispose();
   };
   const client = createRealtimeClient({
     session,
@@ -248,27 +298,28 @@ export async function openBrowserRealtime(session, { onEvent, onStop, onSegment 
       onStop?.(summary);
     },
     capture(send) {
-      const sink = context.createGain();
-      sink.gain.value = 0;
-      navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }).then(mic => {
-        stream = mic;
-        const input = context.createMediaStreamSource(mic);
+      if (released) return;
+      try {
+        sink = context.createGain();
+        sink.gain.value = 0;
+        source = context.createMediaStreamSource(stream);
         processor = context.createScriptProcessor(2048, 1, 1);
         processor.onaudioprocess = event => {
+          if (released || context.state !== "running") return;
           const channel = event.inputBuffer.getChannelData(0);
           const pcm = downsampleToPcm16(channel, event.inputBuffer.sampleRate, 24000);
           if (pcm.length) send(pcm16Base64(pcm));
         };
-        input.connect(processor);
+        source.connect(processor);
         processor.connect(sink);
         sink.connect(context.destination);
-      }).catch(error => onEvent?.({ type: "error", message: error?.message || "Microphone did not open." }));
+      } catch (error) {
+        onEvent?.({ type: "error", message: error?.message || "Microphone did not open." });
+        client.stop("device-error");
+      }
     },
-    onEvent(event) {
-      if (event.type === "speech-started") output.stop();
-      onEvent?.(event);
-    },
+    onEvent,
   });
-  client.start();
+  try { client.start(); } catch (error) { release(); throw error; }
   return client;
 }

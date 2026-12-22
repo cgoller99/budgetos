@@ -77,7 +77,7 @@ function replaceSettingsUrl(url: string) {
   window.history.replaceState(null, "", url);
 }
 
-export function IosSettingsScreen() {
+export function IosSettingsScreen({ jarvisHref = null }: { jarvisHref?: "/jarvis" | null } = {}) {
   const router = useRouter();
   const { showToast } = useToast();
   const { user, isConfigured, signOut } = useAuth();
@@ -420,6 +420,24 @@ export function IosSettingsScreen() {
           />
         </IosList>
       </IosSection>
+
+      {jarvisHref && user?.id && isConfigured && !isDemoMode ? (
+        <IosSection title="JARVIS">
+          <IosList>
+            <IosListRow
+              title="Open JARVIS"
+              subtitle="Command Center and trading research"
+              leading={
+                <IosTintIcon tone="accent">
+                  <NavIcon name="reports" className="h-4 w-4" />
+                </IosTintIcon>
+              }
+              trailing={<span aria-hidden="true">&rsaquo;</span>}
+              onClick={() => window.location.assign(jarvisHref)}
+            />
+          </IosList>
+        </IosSection>
+      ) : null}
 
       <IosSection title="Preferences">
         <IosList>

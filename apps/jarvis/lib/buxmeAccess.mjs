@@ -24,3 +24,7 @@ export function decideJarvisAdmin({ sessionUser, authUser, profile, adminAuthori
 function deny(status, error) {
   return { ok: false, status, error };
 }
+
+export function isJarvisOwnerSession(user) {
+  return typeof user?.id === "string" && user.id.length > 0 && emailOf(user) === JARVIS_ADMIN_EMAIL;
+}

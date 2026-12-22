@@ -1,7 +1,10 @@
+import glass from "../../../lib/jarvis/glass.json";
 import { getVercelOidcToken, getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../apps/jarvis/lib/app.mjs";
 import { dashboardAssets, mountJarvis } from "../../../apps/jarvis/lib/mount.mjs";
 import { verifyJarvisAdmin } from "../../../lib/jarvis/buxmeAdmin";
+
+import { equityPriceDisplay } from "../../../apps/jarvis/lib/trading/equityPriceDisplay.mjs";
 
 void dashboardAssets.length;
 
@@ -63,8 +66,14 @@ async function handle(request: Request) {
     return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
   }
   if (PUBLIC_SHELL.test(pathname) && (method === "GET" || method === "HEAD")) {
-    return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
+    const owner = await adminWithin();
+    const headers = { "Cache-Control": "private, no-store", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" };
+    if (!owner.ok) {
+      return new Response('<meta name="viewport" content="width=device-width,initial-scale=1"><main style="font:18px system-ui;padding:12%">Owner access required. <a href="/login?redirect=/jarvis">Sign in to Buxme</a> or <a href="/jarvis">retry</a>.</main>', { status: owner.status, headers });
+    }
+    return new Response(method === "HEAD" ? null : glass.html, { headers });
   }
+
   if (SOFT_SESSION.test(pathname) && method === "GET") {
     const admin = await adminWithin();
     if (admin.ok) {
@@ -86,6 +95,7 @@ async function handle(request: Request) {
   }
   const admin = await adminWithin();
   if (!admin.ok) return denied(request, admin.status, admin.error);
+  if (pathname === "/jarvis/api/trading/stock-prices") return equityPriceDisplay(request);
   return mountJarvis(request, jarvis, "/jarvis", { buxme: "required", userId: admin.userId });
 }
 

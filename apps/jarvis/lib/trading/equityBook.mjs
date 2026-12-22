@@ -84,6 +84,8 @@ export function applyEquityBook(state, pack, now = new Date(), { trade = true } 
   const sessionOpen = isUsEquitySessionOpen(now);
   const flatten = shouldFlattenDayTrade(now);
   const portfolio = state.equityPortfolio;
+  const fresh=symbol=>!state.hostedBooks||(sessionOpen && Number.isFinite(pack.intraday?.[symbol]?.at(-1)?.openTime)&& +now>=pack.intraday[symbol].at(-1).openTime && +now-pack.intraday[symbol].at(-1).openTime<600000);
+  if(state.hostedBooks&&!sessionOpen)actions.push({book:'equity',type:'skip',reason:'US session closed'});
 
   for (const symbol of EQUITY_SYMBOLS) {
     const daily = cache.daily[symbol] || [];
@@ -118,7 +120,8 @@ export function applyEquityBook(state, pack, now = new Date(), { trade = true } 
     if (price > 0) marks[symbol] = price;
   }
 
-  if (trade) for (const pos of [...portfolio.positions]) {
+  if (trade && !(state.hostedBooks&&(portfolio.emergencyStop||portfolio.paused))) for (const pos of [...portfolio.positions]) {
+    if(!fresh(pos.symbol))continue;
     const daily = cache.daily[pos.symbol] || [];
     const intra = cache.intraday[pos.symbol] || [];
     const bars = String(pos.strategyId).startsWith("day:") && intra.length >= 60 ? intra : daily;
@@ -149,6 +152,7 @@ export function applyEquityBook(state, pack, now = new Date(), { trade = true } 
   if (trade && !portfolio.paused && !portfolio.emergencyStop && sessionOpen) {
     for (const symbol of EQUITY_SYMBOLS) {
       if (portfolio.positions.some(pos => pos.symbol === symbol)) continue;
+      if(!fresh(symbol)){actions.push({type:'skip',book:'equity',symbol,reason:'Awaiting current intraday data'});continue;}
       const daily = cache.daily[symbol] || [];
       const intra = cache.intraday[symbol] || [];
       const earnings = new Set(cache.earnings[symbol] || []);

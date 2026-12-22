@@ -1,5 +1,5 @@
-import { bargeIn, commandFromSpeech, holdForThought, isEcho } from "./voice-commands.mjs";
-import { openBrowserRealtime } from "./realtime-voice.mjs";
+import { bargeIn, commandFromSpeech, createTurnGate, deviceVoice, isEcho } from "./voice-commands.mjs";
+import { openBrowserRealtime, prepareBrowserRealtime } from "./realtime-voice.mjs";
 import { createHologram } from "./hologram.mjs";
 
 const NAV = [
@@ -71,6 +71,8 @@ function storedNumber(key, fallback) {
   } catch { return fallback; }
 }
 let recognition = null;
+let cancelRecognitionTurn = null;
+let listenSeq = 0;
 let audio = null;
 let speakSeq = 0;
 let hologram = null;
@@ -207,6 +209,16 @@ function stopMic() {
   state.micStream?.getTracks().forEach(track => track.stop());
   state.micStream = null;
 }
+function stopRecognition() {
+  const active = recognition;
+  recognition = null;
+  cancelRecognitionTurn?.();
+  cancelRecognitionTurn = null;
+  try {
+    if (typeof active?.abort === "function") active.abort();
+    else active?.stop?.();
+  } catch { /* a recognizer may already have ended */ }
+}
 function stopPlayback() {
   speakSeq += 1;
   audio?.pause();
@@ -216,8 +228,8 @@ function stopPlayback() {
 }
 function interruptSpeech() {
   stopPlayback();
-  recognition?.abort?.();
-  recognition?.stop();
+  listenSeq += 1;
+  stopRecognition();
   stopMic();
   void closeRealtime("interrupt");
   setOrb(state.muted ? "muted" : "idle");
@@ -278,7 +290,7 @@ async function speak(text) {
         });
         if (sequence !== speakSeq || state.muted) return;
         setOrb(state.handsFree ? "listening" : "idle");
-        if (state.handsFree) setTimeout(() => { if (!state.muted && speakSeq === sequence) startListening(); }, 400);
+        if (state.handsFree) setTimeout(() => { if (state.handsFree && !state.muted && speakSeq === sequence) startListening(); }, 400);
         return;
       }
       const failure = await response.json().catch(() => ({}));
@@ -339,7 +351,7 @@ async function speak(text) {
     return;
   }
   setOrb(state.handsFree ? "listening" : "idle");
-  if (state.handsFree) setTimeout(() => { if (!state.muted && speakSeq === sequence) startListening(); }, 400);
+  if (state.handsFree) setTimeout(() => { if (state.handsFree && !state.muted && speakSeq === sequence) startListening(); }, 400);
 }
 async function maybeOwnerAlert() {
   if (state.muted || !state.voiceOn || !bootReady) return;
@@ -455,18 +467,30 @@ function talkHint() {
   return phoneMode() ? "tap Talk" : "click the globe";
 }
 let realtimeClient = null;
+let pendingRealtime = null;
 let realtimeDeclined = false;
 function closeRealtime(reason) {
+  pendingRealtime?.dispose();
+  pendingRealtime = null;
   const client = realtimeClient;
   realtimeClient = null;
   client?.stop(reason);
 }
-async function startRealtimeConversation() {
+async function startRealtimeConversation(device, current = () => true) {
   let prior = { userText: "", assistantText: "" };
   const session = await api("/api/voice/realtime", { method: "POST", body: { context: prior }, timeoutMs: 20000 });
-  if (session.sessionConfig?.turnDetection?.type !== "semantic-vad") throw new Error("Live voice did not enable semantic turn detection.");
+  if (!current()) {
+    if (session.id) void api("/api/voice/realtime/settle", {method:"POST",body:{id:session.id,reason:"interrupt",durationMs:0},timeoutMs:15000}).catch(() => {});
+    return false;
+  }
+  if (session.sessionConfig?.turnDetection?.type !== "semantic-vad") {
+    if (session.id) void api("/api/voice/realtime/settle", {method:"POST",body:{id:session.id,reason:"invalid-config",durationMs:0},timeoutMs:15000}).catch(() => {});
+    throw new Error("Live voice did not enable semantic turn detection.");
+  }
   let assistant = "";
-  const client = await openBrowserRealtime(session, {
+  let client;
+  try { client = openBrowserRealtime(session, {
+    device,
     async onSegment(summary) {
       prior = {
         userText: `${prior.userText} ${summary.userText || ""}`.trim().slice(-900),
@@ -491,16 +515,19 @@ async function startRealtimeConversation() {
       if (summary.reason !== "renew") {
         api("/api/voice/realtime/settle", { method: "POST", body: summary, timeoutMs: 15000 }).catch(() => {});
       }
-      if (summary.reason === "ceiling" || summary.reason === "renew-failed") {
+      if (["ceiling", "renew-failed", "device-error"].includes(summary.reason)) {
         state.handsFree = false;
-        state.notice = state.notice || "Live voice paused at the daily AI ceiling. Typed chat still works.";
+        state.notice = summary.reason === "device-error" ? "Live microphone stopped. Tap Talk to retry or type instead." : state.notice || "Live voice stopped. Typed chat still works.";
         setOrb("idle");
       }
       render();
     },
     onEvent(event) {
       if (state.muted) return;
-      if (event.type === "speech-started") setOrb("listening");
+      if (event.type === "speech-started" || event.type === "input_audio_buffer.speech_started") {
+        if (state.orb === "speaking") assistant = "";
+        setOrb("listening");
+      }
       if (event.type === "audio-delta" || event.type === "response.audio.delta") setOrb("speaking");
       if (event.type === "audio-transcript-delta" || event.type === "response.audio_transcript.delta") assistant += event.delta || "";
       if ((event.type === "input-transcription-completed" || event.type === "conversation.item.input_audio_transcription.completed") && event.transcript) {
@@ -518,7 +545,11 @@ async function startRealtimeConversation() {
         realtimeDeclined = true;
       }
     },
-  });
+  }); } catch (error) {
+    if (session.id) void api("/api/voice/realtime/settle", {method:"POST",body:{id:session.id,reason:"device-error",durationMs:0},timeoutMs:15000}).catch(() => {});
+    throw error;
+  }
+  if (!current()) { client.stop("interrupt"); return false; }
   realtimeClient = client;
   state.voiceDiag.lastEngine = "realtime";
   state.voiceDiag.recognition = "Semantic turn detection";
@@ -528,17 +559,39 @@ async function startRealtimeConversation() {
 async function startListening(options = {}) {
   if (options.fresh) realtimeDeclined = false;
   if (state.muted) { stopMic(); setOrb("muted"); return; }
-  if (realtimeClient) return;
+  if (realtimeClient || pendingRealtime) return;
+  const attempt = ++listenSeq;
+  const currentAttempt = () => attempt === listenSeq && !state.muted;
   if (state.services?.speech?.realtime && !realtimeDeclined) {
     try {
-      await startRealtimeConversation();
-      return;
+      // Do not consume the browser's Talk gesture on a network round trip.
+      const pending = pendingRealtime = prepareBrowserRealtime();
+      try {
+        const device = await pending.ready;
+        if (!currentAttempt()) { pending.dispose(); return; }
+        if (!await startRealtimeConversation(device, currentAttempt)) pending.dispose();
+        return;
+      } catch (error) {
+        pending.dispose();
+        throw error;
+      } finally {
+        if (pendingRealtime === pending) pendingRealtime = null;
+      }
     } catch (error) {
+      if (!currentAttempt()) return;
       realtimeDeclined = true;
       state.voiceDiag.lastError = error?.message || "Live voice did not open.";
+      if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
+        state.error = "Microphone permission was blocked. Allow it for this site or type instead.";
+        state.handsFree = false;
+        setOrb("idle");
+        render();
+        return;
+      }
       state.error = "Live voice did not open. Device listening will be used.";
     }
   }
+  if (!currentAttempt()) return;
   const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Ctor) {
     state.error = `This browser has no speech recognition. Use the latest Chrome or Edge, allow the microphone, then ${talkHint()}.`;
@@ -551,10 +604,14 @@ async function startListening(options = {}) {
       stopMic();
       const audioConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
       if (state.micId) audioConstraints.deviceId = { exact: state.micId };
-      state.micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      const acquired = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+      if (!currentAttempt()) { acquired.getTracks().forEach(track => track.stop()); return; }
+      state.micStream = acquired;
       state.voiceDiag.microphone = "Open";
       await loadMics(state.micStream);
     } catch (error) {
+      if (!currentAttempt()) return;
+      stopMic();
       if (error?.name === "NotAllowedError" || error?.name === "SecurityError") {
         state.error = `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`;
         setOrb("idle");
@@ -569,65 +626,71 @@ async function startListening(options = {}) {
       return;
     }
   }
-  recognition?.abort?.();
-  recognition?.stop();
-  recognition = new Ctor();
+  if (!currentAttempt()) return;
+  stopRecognition();
+  const active = recognition = new Ctor();
   state.voiceDiag.recognition = "Starting";
-  recognition.lang = "en-US";
-  recognition.interimResults = true;
-  recognition.continuous = true;
-  let latest = "";
-  let quietTimer = null;
-  const consider = () => {
-    clearTimeout(quietTimer);
-    const heard = latest.trim();
-    if (!heard || state.muted) return;
+  active.lang = "en-US";
+  active.interimResults = true;
+  active.continuous = true;
+  const current = () => currentAttempt() && recognition === active;
+  const gate = createTurnGate(line => {
+    if (current() && state.orb !== "speaking" && !isEcho(line,state.lastSpoken)) void handleTranscript(line);
+  }, { finalOnly: true });
+  cancelRecognitionTurn = gate.cancel;
+  let pendingFinal = false;
+  active.onresult = event => {
+    if (!current()) return;
+    const results = Array.from(event.results);
+    const latest = results.map(result => result[0]?.transcript || "").join(" ").trim();
+    if (!latest || isEcho(latest,state.lastSpoken)) return;
+    const final = results.length > 0 && results.every(result => result.isFinal);
     if (state.orb === "speaking") {
-      if (bargeIn(heard, state.lastSpoken)) stopPlayback();
-      return;
+      // Never interrupt playback on a provisional recognizer fragment or self-echo.
+      if (!final || !bargeIn(latest,state.lastSpoken)) return;
+      stopPlayback();
     }
-    quietTimer = setTimeout(() => {
-      if (holdForThought(heard, 900)) {
-        quietTimer = setTimeout(() => {
-          const line = latest.trim();
-          latest = "";
-          if (line && !state.muted) handleTranscript(line);
-        }, 1300);
-        return;
-      }
-      latest = "";
-      handleTranscript(heard);
-    }, 900);
+    pendingFinal = final;
+    gate.hear(latest,final);
   };
-  recognition.onresult = event => {
-    if (state.muted) return;
-    let text = "";
-    for (const result of event.results) text += `${result[0]?.transcript || ""} `;
-    latest = text.trim();
-    if (isEcho(latest, state.lastSpoken)) return;
-    consider();
-  };
-  recognition.onerror = event => {
+  active.onerror = event => {
+    if (!current()) return;
     const code = event.error;
-    if (code === "aborted" || state.muted || state.orb === "speaking") return;
+    if (code === "aborted" || state.muted) return;
+    stopRecognition();
+    stopMic();
+    if (state.orb === "speaking") return;
     state.error = code === "not-allowed"
       ? `Microphone permission was blocked. Allow it for this site, then ${talkHint()}.`
       : code === "no-speech"
         ? ""
         : `Listening failed. ${phoneMode() ? "Tap Talk" : "Click the globe"} to try again.`;
     if (code === "no-speech" && state.handsFree && !state.muted) {
-      setTimeout(() => { if (state.handsFree && !state.muted) startListening(); }, 300);
+      setTimeout(() => { if (state.handsFree && currentAttempt()) startListening(); }, 300);
       return;
     }
     setOrb("idle");
     render();
   };
-  recognition.onend = () => { if (state.orb === "listening" && !state.handsFree) setOrb("idle"); };
+  active.onend = () => {
+    if (!current()) return;
+    stopMic();
+    if (state.orb !== "listening") return;
+    if (!state.handsFree) { setOrb("idle"); return; }
+    const sequence = speakSeq;
+    // Allow the final transcript timer to deliver before replacing this session.
+    setTimeout(() => {
+      if (current() && state.handsFree && sequence === speakSeq &&
+          state.orb === "listening" && !realtimeClient && !pendingRealtime) startListening();
+    }, pendingFinal ? 2350 : 550);
+  };
   try {
-    recognition.start();
+    active.start();
     state.voiceDiag.recognition = "Listening";
     setOrb("listening");
   } catch (error) {
+    stopRecognition();
+    stopMic();
     state.error = `The microphone did not start. ${phoneMode() ? "Tap Talk" : "Click the globe"} once more.`;
     setOrb("idle");
     render();
@@ -2064,7 +2127,10 @@ function render() {
     root.replaceChildren(el("div", { class: "shell phone" }, [
       el("header", { class: "phone-top" }, [
         el("div", {}, [el("p", { class: "kicker" }, ["Jarvis"]), el("p", { class: "conn", "data-on": opsStatus().on ? "yes" : "no" }, [opsStatus().text])]),
-        exitButton(),
+        el("div", { class: "phone-top-actions" }, [
+          el("a", { href: base + "/trading", class: "phone-trading-link" }, ["Trading"]),
+          exitButton(),
+        ]),
       ]),
       el("main", { class: "content phone-feed" }, [
         state.error ? el("p", { class: "error notice-line", role: "alert" }, [state.error]) : null,

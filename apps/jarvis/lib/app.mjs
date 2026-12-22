@@ -1,3 +1,15 @@
+import {validApprovedNote,boundMemory} from './approved-memory.mjs';
+import {delegatedWork} from './continuity.mjs';
+import {delegation} from './delegation-api.mjs'
+import {purchaseReview} from './purchase-review.mjs'
+import {businessOps} from './business-ops.mjs';
+import {proactiveReview,recordProactiveReview} from './proactive.mjs'
+import {review as reviewDraft,privateMedia} from './review.mjs'
+import {prefs,reminders} from './phase4.mjs'
+import {draft} from './draft.mjs'
+import {relay} from './relay.mjs'
+import {glassChat} from './glassChat.mjs';
+import {ledger,hydrate,report} from './trading/ledger.mjs';
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
@@ -36,6 +48,7 @@ import { assessResearch, DAILY_RESEARCH_TARGET, deliverOutreach, outreachStatus,
 import { applyVault, publicIntegrations, saveVault } from "./vault.mjs";
 import { advanceAutonomy, prepareAgencyDemos, publicNotices } from "./planner.mjs";
 import { previewDocument, previewForToken, sharePreview } from "./preview.mjs";
+import { salesStatus, salesDraft, approveSalesConcept, salesPreviewForToken, salesConceptDocument, sendSalesOutreach } from "./salesDesk.mjs";
 import { estimateSpeechCents, modelChain, openUsage, recordSpend, recordSpendAlerts, releaseSpend, routeJarvisTurn, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
 import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
@@ -284,6 +297,7 @@ export function createApp(options = {}) {
     : redis
       ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
       : createStore(dataDir));
+  const books = database ? ledger(database,fetchImpl) : null;
   const tradingDir = options.tradingDir ?? join(dataDir, "trading");
   const tradingStore = options.tradingStore ?? createTradingStore({ directory: tradingDir, now: nowFn });
   const limiter = options.limiter ?? createLimiter({ fetchImpl, now: nowFn });
@@ -628,9 +642,10 @@ export function createApp(options = {}) {
         if (request.method !== "GET" && request.method !== "HEAD") return new Response("Not found.", { status: 404, headers });
         if (path !== `/share/${access.shareToken}`) return new Response("Not found.", { status: 404, headers });
         const sharedState = await store.read(dayKey(new Date(nowFn())));
-        const shared = previewForToken(sharedState.previews, access.shareToken);
+        const concept = salesPreviewForToken(sharedState.previews, access.shareToken);
+        const shared = concept || previewForToken(sharedState.previews, access.shareToken);
         if (!shared) return new Response("That preview is not available.", { status: 404, headers });
-        return new Response(request.method === "HEAD" ? null : previewDocument(shared), {
+        return new Response(request.method === "HEAD" ? null : concept ? salesConceptDocument(concept) : previewDocument(shared), {
           headers: {
             "Content-Type": "text/html; charset=utf-8",
             "Cache-Control": "no-store",
@@ -699,8 +714,22 @@ export function createApp(options = {}) {
       if (blocked) return blocked;
 
       if (path.startsWith("/api/trading")) {
+        if (request.method === "GET" && path === "/api/trading/books") {
+          if(!books)return json({error:"Paper ledger unavailable"},503);
+          return json(report(await books.load(dayKey(new Date(nowFn())))));
+        }
         if (request.method === "GET" && path === "/api/trading/state") {
-          const trading = await tradingStore.read();
+          let trading;
+          try {
+            trading = await tradingStore.read();
+          } catch (error) {
+            if (!(error instanceof SyntaxError)) throw error;
+            // Do not reset or fabricate a paper ledger when its saved JSON is invalid.
+            return json({
+              error: "Saved paper trading state could not be read. No records were changed.",
+              code: "paper_state_invalid",
+            }, 503);
+          }
           const model = tradingDashboardModel(trading);
           let worker = { recorded: false, note: "No autonomy store was read." };
           try {
@@ -758,6 +787,7 @@ export function createApp(options = {}) {
         }
         if (request.method === "POST" && path === "/api/trading/control") {
           const body = await readJson(request);
+          if(books)await books.control(dayKey(new Date(nowFn())),body);
           const trading = await tradingStore.update(current => {
             for (const book of [current.portfolio, current.equityPortfolio].filter(Boolean)) {
               if (body.paused === true || body.paused === false) book.paused = body.paused;
@@ -837,6 +867,42 @@ export function createApp(options = {}) {
           },
         });
       }
+      if (path === "/api/sales" || path.startsWith("/api/sales/")) {
+        if (!buxme || !access?.userId) return json({error:"Owner sign-in required."},401);
+        const day = dayKey(new Date(nowFn()));
+        if (request.method === "GET" && path === "/api/sales") {
+          const state = await store.read(day);
+          return json(salesStatus(state,env));
+        }
+        const target = path.match(/^\/api\/sales\/([0-9a-f-]{36})\/(draft|concept|approve|send)$/);
+        if (!target) return json({error:"Unknown sales route."},404);
+        const [,id,action]=target;
+        if (request.method === "GET" && (action === "draft" || action === "concept")) {
+          const state=await store.read(day);
+          const d=salesDraft(state,id);
+          if(action==="concept") return new Response(salesConceptDocument(d.preview),{headers:{"Content-Type":"text/html; charset=utf-8","Cache-Control":"no-store","X-Robots-Tag":"noindex","Referrer-Policy":"no-referrer","Content-Security-Policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"}});
+          return json({subject:d.subject,text:d.text,lead:d.row,mail:salesStatus(state,env).mail});
+        }
+        if(request.method==="POST" && action==="approve"){
+          const body=await readJson(request);let result;
+          await store.update(day,state=>{result=approveSalesConcept(state,id,body,new Date(nowFn()))});
+          return json(result);
+        }
+        if(request.method==="POST" && action==="send"){
+          const body=await readJson(request);
+          const result=await sendSalesOutreach({store,env,fetchImpl,now:()=>new Date(nowFn()),id,body});
+          return json(result,result.providerAccepted?200:502);
+        }
+        return json({error:"Method not allowed."},405);
+      }
+      if (request.method === "POST" && path === "/api/glass/chat") {
+        if (!buxme || !access?.userId) return json({error:"Owner sign-in required."},401);
+        const body = await readJson(request);
+        const result = await glassChat({owner:access.userId,body,store,env,fetchImpl,headers:request.headers,now:()=>new Date(nowFn()),
+          services:()=>services(env,request.headers,store.mode),
+          ops:{tradingDashboard:async()=>tradingDashboardModel(await tradingStore.read()),delegatedWork:args=>delegatedWork({...args,store:database?createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}):store,owner:access.userId,day:dayKey(new Date(nowFn())),now:nowFn()})}});
+        return json(result);
+      }
       if (request.method === "GET" && path === "/api/chat") {
         const state = await dashboardState(["messages", "usage"]);
         return json({ messages: state.messages, connection: connectionFor(env, state.usage, new Date(nowFn()), request.headers) });
@@ -889,7 +955,7 @@ export function createApp(options = {}) {
       }
       if (request.method === "GET" && path === "/api/memory") {
         const current = await store.read(dayKey(new Date(nowFn())));
-        return json({ memory: Array.isArray(current.memory) ? current.memory : [] });
+        return json({ memory: (current.memory||[]).filter(r=>!r.owner||r.owner===access?.userId) });
       }
       if (request.method === "POST" && path === "/api/memory") {
         const body = await readJson(request);
@@ -897,15 +963,18 @@ export function createApp(options = {}) {
         if (note.error) return json({ error: note.error }, 400);
         const saved = await store.update(dayKey(new Date(nowFn())), current => {
           current.memory ??= [];
+          if(access?.userId&&!validApprovedNote(note.text))throw Object.assign(Error('Use a short non-sensitive memory.'),{status:400});
+          if(access?.userId&&current.memory.some(r=>r.owner===access.userId&&r.text===note.text))return;
           current.memory.push({
             id: randomUUID(),
             at: new Date(nowFn()).toISOString(),
             text: note.text,
+            ...(access?.userId?{owner:access.userId,synced:false,supersedes:null}:{}),
             kind: ["preference", "priority", "decision", "business", "instruction"].includes(body.kind) ? body.kind : "instruction",
           });
-          if (current.memory.length > 80) current.memory.splice(0, current.memory.length - 80);
+          boundMemory(current);
         });
-        return json({ memory: saved.memory }, 201);
+        return json({ memory: (saved.memory||[]).filter(r=>!r.owner||r.owner===access?.userId) }, 201);
       }
       const memoryItem = path.match(/^\/api\/memory\/([0-9a-f-]{36})$/);
       if (memoryItem && request.method === "POST") {
@@ -913,18 +982,22 @@ export function createApp(options = {}) {
         const note = memoryNote(body.text);
         if (note.error) return json({ error: note.error }, 400);
         const saved = await store.update(dayKey(new Date(nowFn())), current => {
-          const row = (current.memory || []).find(item => item.id === memoryItem[1]);
+          const row = (current.memory || []).find(item => item.id === memoryItem[1]&&(!item.owner||item.owner===access?.userId));
           if (!row) throw Object.assign(new Error("That memory is not stored."), { status: 404 });
-          row.text = note.text;
-          row.editedAt = new Date(nowFn()).toISOString();
+          if(row.owner){
+            if(!validApprovedNote(note.text))throw Object.assign(Error('Use a short non-sensitive memory.'),{status:400});
+            if(row.text===note.text)return;
+            if(current.memory.some(x=>x!==row&&x.owner===row.owner&&x.text===note.text))throw Object.assign(Error('Replacement already exists.'),{status:409});
+            const previous=row.rev??row.id;Object.assign(row,{rev:randomUUID(),text:note.text,at:new Date(nowFn()).toISOString(),kind:'correction',synced:false,supersedes:previous});
+          }else{row.text = note.text;row.editedAt = new Date(nowFn()).toISOString();}
         });
-        return json({ memory: saved.memory });
+        return json({ memory: (saved.memory||[]).filter(r=>!r.owner||r.owner===access?.userId) });
       }
       if (memoryItem && request.method === "DELETE") {
         const saved = await store.update(dayKey(new Date(nowFn())), current => {
-          current.memory = (current.memory || []).filter(item => item.id !== memoryItem[1]);
+          current.memory = (current.memory || []).filter(item => item.id !== memoryItem[1]||(item.owner&&item.owner!==access?.userId));
         });
-        return json({ memory: saved.memory });
+        return json({ memory: (saved.memory||[]).filter(r=>!r.owner||r.owner===access?.userId) });
       }
       if (request.method === "POST" && path === "/api/voice/realtime") {
         const cred = gatewayCredential(env, request.headers);
@@ -1161,6 +1234,17 @@ export function createApp(options = {}) {
           },
         });
       }
+      if(request.method==="GET"&&path==="/api/proactive"){
+        if(access?.buxme!=="required"||!access.userId)return json({error:"Owner access required"},403);
+        const snapshot=await store.read(dayKey(new Date(nowFn())));return json({review:proactiveReview(snapshot,new Date(nowFn())),businessOps:businessOps(snapshot,env,new Date(nowFn())),lastRecorded:snapshot.settings?.proactiveReview?.at??null,history:snapshot.settings?.proactiveHistory??[],persistence:store.mode});
+      }
+      if(path==="/api/purchase-review")return await purchaseReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"purchase-reviews-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),json,readJson})
+        if(path==="/api/delegation")return await delegation({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"delegations-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),env,json,readJson})
+      if(path.startsWith("/api/review/"))return await reviewDraft({request,access,store,day:dayKey(new Date(nowFn())),json,path,media:options.media??(env.JARVIS_PRIVATE_DRAFTS==="1"?privateMedia(database,fetchImpl):null)})
+      if(path==="/api/reminders")return await reminders({access,request,store,day:dayKey(new Date(nowFn())),json,readJson})
+      if(path==="/api/owner-prefs")return await prefs({request,access,store,day:dayKey(new Date(nowFn())),env,json,readJson})
+      if(path==="/api/pc-draft")return await draft({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
+      if(path==="/api/pc-check")return await relay({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
       if (request.method === "GET" && path === "/api/tasks") {
         const state = await dashboardState(["tasks"]);
         return json({ tasks: state.tasks });
@@ -1632,6 +1716,7 @@ export function createApp(options = {}) {
       const guide = publicIntegrations(live, state.vault);
       advanceAutonomy(state, { now, ready: guide.ready });
       recordOperatorRun(state, { trigger, connected: pulled.connected, created: once.created, now });
+      recordProactiveReview(state, now);
     });
     const run = saved.runs.at(-1);
     const calls = await placeQueuedCalls();
@@ -1778,6 +1863,7 @@ export function createApp(options = {}) {
     }
     let trading = null;
     try {
+      const priorBooks = books ? await books.load(today) : null;
       const remembered = await store.read(today);
       const chosen = preferBreadth(null, remembered.settings?.breadthForward);
       if (chosen) {
@@ -1785,8 +1871,17 @@ export function createApp(options = {}) {
           current.breadthForward = preferBreadth(current.breadthForward, chosen);
         });
       }
+      if(books) {
+        const initial=hydrate(priorBooks,now)
+        await tradingStore.update(current=>{
+          for(const k of ['portfolio','equityPortfolio','strategies','equityStrategies','createdAt','equityCache'])current[k]=initial[k]
+          current.equityFocusIndex=initial.equityFocusIndex||0
+          current.hostedBooks=true
+        })
+      }
       trading = await runPaperTick({ store: tradingStore, fetchImpl, now, breadthBudgetMs: gate.hosted ? HOSTED_BREADTH_BUDGET_MS : undefined });
       const after = await tradingStore.read();
+      if(books)await books.commit(today,priorBooks,after,trading);
       const slim = durableBreadth(after.breadthForward);
       if (slim && JSON.stringify(slim).length < 400_000) {
         await store.update(today, state => {
@@ -1817,6 +1912,7 @@ export function createApp(options = {}) {
         sent: false,
       };
       state.settings.lastHostedResult = result;
+      recordProactiveReview(state, new Date(finishedAt));
       if (gate.hosted) {
         const history = Array.isArray(state.settings.hostedResults) ? state.settings.hostedResults : [];
         state.settings.hostedResults = [...history, result].slice(-8);

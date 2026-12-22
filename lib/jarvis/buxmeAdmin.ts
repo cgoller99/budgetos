@@ -1,7 +1,7 @@
 import "server-only";
 
 import { canAccessAdminDashboard } from "@/lib/admin/apiAuth";
-import { decideJarvisAdmin } from "../../apps/jarvis/lib/buxmeAccess.mjs";
+import { decideJarvisAdmin, isJarvisOwnerSession } from "../../apps/jarvis/lib/buxmeAccess.mjs";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -19,6 +19,7 @@ export async function verifyJarvisAdmin() {
 
   if (error || !user?.id) return { ok: false as const, status: 401, error: "Sign in to Buxme first." };
 
+  if (!isJarvisOwnerSession(user)) return { ok: false as const, status: 403, error: "This Buxme account cannot open Jarvis." };
   let admin;
   try {
     admin = createSupabaseAdminClient();
