@@ -127,18 +127,20 @@ async function pullComposio({ env, fetchImpl, seen, status, delay }) {
       skipIds.push(id);
       continue;
     }
-    let text = [item.subject, item.messageText, item.preview?.body, item.snippet].filter(Boolean).join("\n").trim();
-    if (text.length < 3) {
+    let replyBody = item.messageText || item.preview?.body || "";
+    let text = [item.subject, replyBody, item.snippet].filter(Boolean).join("\n").trim();
+    if (!replyBody && text.length < 3) {
       const detail = await composioTool(env, fetchImpl, "GMAIL_FETCH_MESSAGE_BY_MESSAGE_ID", { message_id: id });
       const row = messageRows(detail.body)[0] ?? detail.body?.data ?? {};
-      text = [item.subject, row.messageText, row.preview?.body, row.snippet, row.text].filter(Boolean).join("\n").trim();
+      replyBody = row.messageText || row.preview?.body || row.text || "";
+      text = [item.subject, replyBody, row.snippet].filter(Boolean).join("\n").trim();
     }
     const sender = senderName(from);
     if (sender.length < 3 || text.length < 3) {
       skipIds.push(id);
       continue;
     }
-    events.push({ messageId: id, from: sender, text: text.slice(0, 4000), repliedAt: item.messageTimestamp || item.date || "" });
+    events.push({ messageId: id, from: sender, senderEmail: addresses(from)[0] || "", threadId: item.threadId || item.thread_id || "", replyBody: String(replyBody).slice(0, 4000), text: text.slice(0, 4000), repliedAt: item.messageTimestamp || item.date || "" });
   }
   return { ...status, events, skipIds, remaining: 0, delay, reason: events.length ? "" : "No agency reply was waiting." };
 }
@@ -181,13 +183,14 @@ export async function pullAgencyInbox({ env = process.env, fetchImpl = fetch, se
         skipIds.push(id);
         continue;
       }
-      const text = [item.subject, detail.text, plain(detail.html)].filter(Boolean).join("\n").trim();
+      const replyBody = detail.text || plain(String(detail.html || "").replace(/<blockquote\b[^>]*>[\s\S]*?<\/blockquote>/gi, ""));
+      const text = [item.subject, replyBody].filter(Boolean).join("\n").trim();
       const from = senderName(detail.from || item.from);
       if (from.length < 3 || text.length < 3) {
         skipIds.push(id);
         continue;
       }
-      events.push({ messageId: id, from, text: text.slice(0, 4000) });
+      events.push({ messageId: id, from, senderEmail: addresses(detail.from || item.from)[0] || "", replyBody: String(replyBody).slice(0, 4000), text: text.slice(0, 4000) });
     }
     after = String(rows.at(-1)?.id ?? "");
     if (listed.body?.has_more === true && events.length >= PER_RUN) remaining = Math.max(remaining, PER_RUN);

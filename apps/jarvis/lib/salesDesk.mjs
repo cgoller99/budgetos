@@ -1,5 +1,6 @@
 import { createHash, randomUUID, randomBytes, timingSafeEqual } from 'node:crypto';
 import { EXCLUSIONS } from './operator.mjs';
+import { agencyIdentity } from './agency-followup.mjs';
 import { usableProspect } from './sources.mjs';
 import { dayKey } from './routing.mjs';
 
@@ -14,7 +15,7 @@ function eligibility(state,lead){
  const email=mailKey(lead.email);
  if(lead.business!=='website-agency'||!usableProspect(lead)||!mailPattern.test(email))return 'No verified public business email or checked website finding.';
  if(EXCLUSIONS.some(x=>x.test.test(lead.name)||x.test.test(email)))return 'Excluded prospect.';
- if((state.inbox||[]).some(m=>(m.optOut===true||/\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(m.text||''))&&mailKey(m.from).includes(email)))return 'Opt-out recorded.';
+ if((state.inbox||[]).some(m=>(m.optOut===true||/\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(m.text||''))&&(mailKey(m.from).includes(email)||m.senderKey===agencyIdentity(email))))return 'Opt-out recorded.';
  if((state.leads||[]).some(l=>mailKey(l.email)===email&&(l.contacted===true||['contacted','responded','closed'].includes(l.stage))))return 'Contact or subsequent stage already recorded; review before another email.';
  if(Object.values(state.salesOutreach||{}).some(x=>mailKey(x.email)===email&&pending.has(x.status)))return 'An outreach attempt already exists. No repeat send.';
  if((state.leads||[]).filter(l=>mailKey(l.email)===email).length!==1)return 'Duplicate or ambiguous recipient.';

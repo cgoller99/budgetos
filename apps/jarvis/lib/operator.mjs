@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { considerCall } from "./calls.mjs";
 import { pickupDelay } from "./inbox.mjs";
 import { chooseNext } from "./planner.mjs";
+import { agencyIdentity, agencyReplyIntent, prepareAgencyFollowup } from "./agency-followup.mjs";
 
 export const EXCLUSIONS = [
   { name: "Atlanta Auto Diesel", test: /atlanta auto diesel/i },
@@ -35,24 +36,33 @@ export function ingestAgencyReply(state, event, now = new Date()) {
   const replied = new Date(event?.repliedAt || now);
   const repliedAt = Number.isNaN(replied.getTime()) ? at : replied.toISOString();
   const pickupMs = Math.max(0, new Date(now).getTime() - new Date(repliedAt).getTime());
-  const optedOut = /\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(text);
-  const replyToOffer = /^\s*re\s*:/i.test(text);
-  const interested = /\b(interested|yes|let's|lets|quote|how much|available|website)\b/i.test(text);
-  const item = { messageId, from, text, at, repliedAt, pickedUpAt: at, pickupMs, business: "website-agency", excluded: Boolean(excluded), optOut: optedOut, interested: interested || replyToOffer, draftId: null };
+  const intent = agencyReplyIntent(event?.replyBody ?? text);
+  const senderKey = agencyIdentity(event?.senderEmail || from);
+  const threadId = MESSAGE_ID.test(String(event?.threadId || "")) ? String(event.threadId) : null;
+  const sameSender = m => senderKey && (m.senderKey || agencyIdentity(m.from)) ? senderKey === (m.senderKey || agencyIdentity(m.from)) : String(m.from || "").trim().toLowerCase() === from.toLowerCase();
+  const optedOut = intent.kind === "opt-out" || state.inbox.some(m => m.optOut === true && sameSender(m));
+  const followup = excluded || optedOut ? null : prepareAgencyFollowup(intent.kind);
+  const item = { messageId, from, senderKey, threadId, text, at, repliedAt, pickedUpAt: at, pickupMs, business: "website-agency", excluded: Boolean(excluded), optOut: optedOut, interested: Boolean(followup), intent: intent.kind, draftId: null };
+  if (optedOut || intent.kind === "declined") {
+    const previousIds = new Set(state.inbox.filter(sameSender).map(m => m.messageId));
+    state.drafts = state.drafts.map(d => d.business === "website-agency" && d.status === "needs-christian" && previousIds.has(d.messageId) ? {...d,status:"rejected",reason:optedOut?"Sender opted out":"Sender declined"} : d);
+  }
   state.inbox.push(item);
   let draft = null;
   if (excluded) {
     state.logs.push({ id: randomUUID(), at, level: "info", message: `Ignored a message from ${from}. ${excluded.name} is on the exclusion list. Nothing was sent.`, taskId: null });
   } else if (optedOut) {
     state.logs.push({ id: randomUUID(), at, level: "info", message: `Recorded an opt-out from ${from}. Nothing was sent.`, taskId: null });
-  } else if (interested || replyToOffer) {
+  } else if (followup) {
     draft = {
       id: randomUUID(),
       business: "website-agency",
       messageId,
+      threadId,
+      intent: intent.kind,
       kind: "outreach",
       title: `Reply to ${from}`.slice(0, 120),
-      body: `They wrote:\n${text.slice(0, 800)}\n\nDraft: Thanks for writing. I can prepare a website preview after you confirm the pages you want. This was not sent.`,
+      body: `They wrote:\n${intent.text.slice(0, 800)}\n\nDraft: ${followup} This was not sent.`,
       status: "needs-christian",
       externalAction: "not_performed",
       createdAt: at,
@@ -64,7 +74,7 @@ export function ingestAgencyReply(state, event, now = new Date()) {
   } else {
     state.logs.push({ id: randomUUID(), at, level: "info", message: `Recorded a reply from ${from}. It did not ask for a quote, so no draft was created.`, taskId: null });
   }
-  if (!excluded && !optedOut) considerCall(state, { messageId, from, text }, now);
+  if (followup && ["acceptance","negotiation"].includes(intent.kind)) considerCall(state, { messageId, from, text: intent.text }, now);
   return { created: true, duplicate: false, item, draft, preview: state.previews.find(preview => preview.messageId === messageId) ?? null };
 }
 

@@ -1,5 +1,6 @@
 import {salesStatus} from './salesDesk.mjs';
 import {proposePlan} from './plan-tool.mjs';
+import {agencyIdentity} from './agency-followup.mjs';
 
 const make=(objective, title, body, brand)=>proposePlan({objective,steps:[
  ...(brand?[{id:'public-check',role:'research',tool:'browser-check',args:{brand},after:[]}]:[]),
@@ -11,7 +12,7 @@ export function businessOps(state,env={},now=new Date()){
  const sales=salesStatus(state,env),ready=sales.leads.filter(x=>!x.blocked),shop=src.drivenest||{},buxme=src.buxme||{};
  const replies=new Set((state.drafts||[]).filter(d=>d.business==='website-agency'&&d.status==='needs-christian'&&typeof d.messageId==='string'&&d.messageId).map(d=>d.messageId));
  const inbox=Array.isArray(state.inbox)?state.inbox:[];
- const sender=m=>String(m?.from||'').toLowerCase().match(/[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+/)?.[0]||'';
+ const sender=m=>m?.senderKey||agencyIdentity(m?.from)||'';
  const blockedSenders=new Set(inbox.filter(m=>m.optOut||m.excluded).map(sender).filter(Boolean));
  const activeReplies=[...replies].filter(id=>inbox.some(m=>m.messageId===id&&m.business==='website-agency'&&m.interested===true&&!m.optOut&&!m.excluded&&!blockedSenders.has(sender(m))));
  const openOrders=fresh&&shop.connected===true&&shop.orderReadStatus==='complete'?count(shop.unfulfilled):null;
