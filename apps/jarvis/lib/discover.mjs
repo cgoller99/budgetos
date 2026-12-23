@@ -127,12 +127,12 @@ async function pageText(url, fetchImpl) {
     return String(await response.text()).slice(0, 500000);
   } catch { return ""; }
 }
-function resultLinks(html) {
+function resultLinks(html, includeDirectories = false) {
   const found = [];
   for (const match of String(html || "").matchAll(/uddg=([^&"]+)/g)) {
     let url = "";
     try { url = publicHttpUrl(decodeURIComponent(match[1])); } catch { url = ""; }
-    if (url && !DIRECTORY.test(hostOf(url)) && !found.includes(url)) found.push(url);
+    if (url && (includeDirectories || !DIRECTORY.test(hostOf(url))) && !found.includes(url)) found.push(url);
     if (found.length === 2) break;
   }
   return found;
@@ -154,9 +154,9 @@ function candidate(element, industry) {
   const identity = identityOf(tags);
   if (name.length < 2 || (element?.type !== "node" && element?.type !== "way") || !Number.isInteger(element?.id) || tags[industry.key] !== industry.value || !identity) return null;
   const sourceId = `${element.type}/${element.id}`;
-  return { name, sourceId, sourceUrl: `https://www.openstreetmap.org/${sourceId}`, industry: industry.label, listed: listedWebsite(tags), identity, email: publicEmail(tags) };
+  return { name, sourceId, sourceUrl: `https://www.openstreetmap.org/${sourceId}`, industry: industry.label, listed: listedWebsite(tags), noSiteTags: ['website','contact:website','url'].every(key=>!Object.hasOwn(tags,key)), identity, email: publicEmail(tags) };
 }
-async function judge(item, fetchImpl, now) {
+async function judge(item, fetchImpl, now, salesOnly = false) {
   const where = item.identity.number ? `${item.identity.number} ${item.identity.road}` : `phone ${item.identity.phone}`;
   const verdict = (html, site, matched) => {
     const old = pageEvidence(html, now) || (STALE.test(hostOf(site)) ? `The listed host is outdated (${hostOf(site)}).` : "");
@@ -171,11 +171,13 @@ async function judge(item, fetchImpl, now) {
   }
   let body = null;
   try {
-    const query = [item.name, item.identity.number, item.identity.road, item.identity.city].filter(Boolean).join(" ");
+    const query = [item.name, item.identity.number, item.identity.road, item.identity.city, !item.identity.number ? item.identity.phone : ""].filter(Boolean).join(" ");
     const search = await fetchImpl(`${SEARCH}?q=${encodeURIComponent(query)}`, { headers: { "User-Agent": UA, Accept: "text/html" }, signal: AbortSignal.timeout(8000) });
     body = search?.ok && typeof search.text === "function" ? await search.text() : null;
   } catch { return null; }
   if (!body || !/result__a|web-result|uddg=/i.test(body)) return null;
+  // For scheduled outreach, a bare search template or blocked response is not evidence.
+  if (salesOnly && !resultLinks(body, true).length) return null;
   let unread = false;
   for (const link of resultLinks(body)) {
     const html = await pageText(link, fetchImpl);
@@ -187,19 +189,19 @@ async function judge(item, fetchImpl, now) {
   const social = listedHost && SOCIAL.test(listedHost) ? ` OpenStreetMap lists only ${listedHost}.` : "";
   return { opportunity: true, site: "", evidence: `No website matched ${item.name} at ${where}.${social}` };
 }
-async function qualifyAll(elements, industry, fetchImpl, now, prefer = []) {
+async function qualifyAll(elements, industry, fetchImpl, now, prefer = [], salesOnly = false, deadline = Infinity) {
   const wanted = new Set(prefer);
   // Prefer contactable listings without a known standalone website. Keep the same eight-check budget.
   const rank = item => (item.email ? 0 : 8) + (publicHttpUrl(item.listed) && !DIRECTORY.test(hostOf(item.listed)) ? 4 : 0) + (wanted.has(item.sourceId) ? 0 : 1);
-  const ranked = elements.map(element => candidate(element, industry)).filter(Boolean).sort((a, b) => rank(a) - rank(b));
+  const ranked = elements.map(element => candidate(element, industry)).filter(Boolean).filter(item => !salesOnly || (item.email && item.noSiteTags && !EXCLUSIONS.some(rule => rule.test.test(item.name) || rule.test.test(item.email)))).sort((a, b) => rank(a) - rank(b));
   const prospects = [], checked = [];
   let attempts = 0;
   for (const item of ranked) {
-    if (attempts >= 8 || prospects.length >= 8) break;
+    if (Date.now() >= deadline || attempts >= 8 || prospects.length >= (salesOnly ? 1 : 8)) break;
     attempts += 1;
-    const verdict = await judge(item, fetchImpl, now);
+    const verdict = await judge(item, fetchImpl, now, salesOnly);
     if (!verdict) continue;
-    (verdict.opportunity ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "", email: item.email || verdict.email || "" });
+    (verdict.opportunity && (!salesOnly || /No website matched/i.test(verdict.evidence)) ? prospects : checked).push({ name: item.name, sourceId: item.sourceId, sourceUrl: item.sourceUrl, industry: item.industry, evidence: verdict.evidence, site: verdict.site || "", email: item.email || verdict.email || "" });
   }
   return { prospects, checked };
 }
@@ -213,9 +215,13 @@ async function geocode(area, fetchImpl) {
   if (![south, north, west, east].every(Number.isFinite) || !(south < north && west < east)) return null;
   return { bbox: { south, west, north, east }, tooLarge: north - south > 0.8 || east - west > 0.8 };
 }
-async function overpass(bbox, industry, fetchImpl) {
+async function overpass(bbox, industry, fetchImpl, salesOnly = false) {
   const box = `${bbox.south},${bbox.west},${bbox.north},${bbox.east}`;
-  const data = `[out:json][timeout:12];(node["${industry.key}"="${industry.value}"]["name"](${box});way["${industry.key}"="${industry.value}"]["name"](${box}););out center 80;`;
+  const core = `["${industry.key}"="${industry.value}"]["name"]`;
+  // Filter at the source so the 80-row result cap is spent on public-email listings
+  // with no listed standalone website rather than businesses that already have one.
+  const clauses = salesOnly ? ["node", "way"].flatMap(type => ["email", "contact:email"].map(key => `${type}${core}["${key}"][!"website"][!"contact:website"][!"url"](${box});`)).join("") : `node${core}(${box});way${core}(${box});`;
+  const data = `[out:json][timeout:12];(${clauses});out center 80;`;
   for (const host of OVERPASS) {
     try {
       const response = await fetchImpl(host, { method: "POST", headers: { ...HEADERS, "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(data)}`, signal: AbortSignal.timeout(8000) });
@@ -261,13 +267,13 @@ export function releaseCopyrightOnly(state) {
   }
   return released;
 }
-export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = [] }) {
+export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = [], salesOnly = false }) {
   const merged = { prospects: [], checked: [], scanned: 0, industry: "", error: "", areas: [], advanced: 0, retry: [] };
   let consecutive = 0;
   for (const [index, area] of areas.entries()) {
     if (Date.now() > deadline) break;
     let part;
-    try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index }); }
+    try { part = await searchBusinesses({ area, now, fetchImpl, prefer, industryOffset: index, salesOnly, deadline }); }
     catch { part = { prospects: [], checked: [], scanned: 0, industry: "", error: "The business search did not respond. No prospects were invented." }; }
     if (part.error && /did not respond/i.test(part.error)) {
       merged.retry.push(area);
@@ -285,10 +291,20 @@ export async function searchRoute({ areas, now, fetchImpl, deadline, prefer = []
     if (!merged.industry && part.industry) merged.industry = part.industry;
     if (part.error) merged.error = part.error;
     merged.advanced = index + 1;
+    if (salesOnly && merged.prospects.length) break;
   }
   return merged;
 }
-export async function searchBusinesses({ area, now, fetchImpl, prefer = [], industryOffset = 0 }) {
+export async function searchBusinesses({ area, now, fetchImpl, prefer = [], industryOffset = 0, salesOnly = false, deadline = Infinity }) {
+  if (salesOnly && Number.isFinite(deadline)) {
+    const original = fetchImpl;
+    fetchImpl = (url, options = {}) => {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw Error('Scheduled research deadline');
+      const cap = AbortSignal.timeout(Math.max(1, Math.min(remaining, 10000)));
+      return original(url, {...options, signal: options.signal ? AbortSignal.any([options.signal, cap]) : cap});
+    };
+  }
   const clean = String(area ?? "").trim();
   const empty = { prospects: [], checked: [], scanned: 0, industry: "", error: "" };
   if (!CITY.test(clean)) return { ...empty, error: "Enter a city name. No prospects were invented." };
@@ -303,14 +319,14 @@ export async function searchBusinesses({ area, now, fetchImpl, prefer = [], indu
   let checked = [];
   let scanned = 0;
   let industryName = "";
-  for (let offset = 0; offset < 2 && prospects.length === 0; offset += 1) {
+  for (let offset = 0; offset < 2 && prospects.length === 0 && (!salesOnly || Date.now() < deadline); offset += 1) {
     const industry = INDUSTRIES[(startIndex + offset) % INDUSTRIES.length];
     let elements;
-    try { elements = await overpass(place.bbox, industry, fetchImpl); }
+    try { elements = await overpass(place.bbox, industry, fetchImpl, salesOnly); }
     catch { return { prospects, checked, scanned, industry: industryName, error: "The business search did not respond. No prospects were invented." }; }
     scanned += elements.length;
     industryName = industryName ? `${industryName} and ${industry.label}` : industry.label;
-    const qualified = await qualifyAll(elements, industry, fetchImpl, now, prefer);
+    const qualified = await qualifyAll(elements, industry, fetchImpl, now, prefer, salesOnly, salesOnly ? deadline : Infinity);
     prospects = qualified.prospects;
     checked = checked.concat(qualified.checked);
   }

@@ -1829,7 +1829,7 @@ export function createApp(options = {}) {
         const prefer = (current.leads ?? []).filter(lead => /lists no website/i.test(`${lead.evidence || ""} ${lead.note || ""}`)).map(lead => lead.sourceId);
         const retries = dueRetries(current, now, 1);
         areas = retries.length ? retries : plan.places.slice(0, 1);
-        found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 10000, prefer });
+        found = await searchRoute({ areas, now, fetchImpl, deadline: Date.now() + 10000, prefer, salesOnly: gate.hosted });
         examined = priorExamined + (Number(found?.scanned) || 0);
       }
       await store.update(today, state => {
