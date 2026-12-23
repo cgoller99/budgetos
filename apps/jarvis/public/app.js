@@ -160,6 +160,8 @@ function scheduleRender() {
 function pickBritishVoice() {
   const voices = window.speechSynthesis?.getVoices?.() || [];
   const ranked = [
+    voices.find(v => /^en[-_]gb$/i.test(v.lang) && /\b(?:Microsoft )?George\b/i.test(v.name)),
+    voices.find(v => /^en[-_]gb$/i.test(v.lang) && /\bDaniel\b/i.test(v.name)),
     voices.find(v => /en-GB/i.test(v.lang) && /male|daniel|george|oliver|thomas|arthur/i.test(v.name)),
     voices.find(v => /en-GB/i.test(v.lang) && !/female|woman|zira|samantha|karen|moira/i.test(v.name)),
     voices.find(v => /en-GB/i.test(v.lang)),
