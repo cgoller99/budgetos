@@ -1673,6 +1673,25 @@ function renderPanel() {
     return el("section", { class: "section-body" }, [
       el("h2", {}, ["Marketing"]),
       el("p", { class: "muted" }, ["Buxme marketing drafts and recorded publishing status. Drafts are not counted as published."]),
+      el("article", { class: "item" }, [
+        el("h3", {}, ["Buxme native video draft"]),
+        button("Refresh video draft", async () => {
+          try { state.marketingReview = (await api("/api/marketing-review")).review; } catch (e) { state.error = e.message; }
+          render();
+        }),
+        ...(state.marketingReview ? [
+          el("p", {}, [state.marketingReview.draft.caption]),
+          el("p", {class:"muted"}, ["Instagram @buxmeapp · " + formatTime(state.marketingReview.draft.publishAt) + " · AI disclosure enabled · quoted 0 credits"]),
+          el("p", {class:"muted"}, ["Video SHA-256: " + state.marketingReview.draft.sha256]),
+          el("p", {}, [state.marketingReview.state === "approved" ? "Approval recorded. Publication is not started." : "Awaiting your quality review."]),
+          ...(state.marketingReview.state === "awaiting_review" ? [button("Record approval", async () => {
+            const current = state.marketingReview;
+            if (!confirm("I have watched the exact video, reviewed the caption and account, and approve the proposed publication time at zero quoted credits. This records approval only.")) return;
+            try {state.marketingReview=(await api("/api/marketing-review",{method:"POST",body:{action:"approve",digest:current.digest,reviewed:true}})).review;} catch(e){state.error=e.message;}
+            render();
+          },"primary")] : [])
+        ] : [el("p", {class:"muted"}, ["Refresh to check for a signed draft from the PC."])]),
+      ]),
       renderDesk("buxme"),
     ]);
   }

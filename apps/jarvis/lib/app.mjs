@@ -10,6 +10,7 @@ import {review as reviewDraft,privateMedia} from './review.mjs'
 import {prefs,reminders} from './phase4.mjs'
 import {draft} from './draft.mjs'
 import {relay} from './relay.mjs'
+import {marketingReview} from './marketing-review.mjs'
 import {glassChat} from './glassChat.mjs';
 import {inspectPrivateObjective,dispatchPrivateObjective} from './private-objective.mjs';
 import {ledger,hydrate,report} from './trading/ledger.mjs';
@@ -1258,6 +1259,7 @@ export function createApp(options = {}) {
       if(path==="/api/reminders")return await reminders({access,request,store,day:dayKey(new Date(nowFn())),json,readJson})
       if(path==="/api/owner-prefs")return await prefs({request,access,store,day:dayKey(new Date(nowFn())),env,json,readJson})
       if(path==="/api/pc-draft")return await draft({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
+      if(path==="/api/marketing-review")return await marketingReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"marketing-review-v1",readCacheMs:10000}):store,day:dayKey(new Date(nowFn())),env,json,readJson})
       if(path==="/api/pc-check")return await relay({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
       if (request.method === "GET" && path === "/api/tasks") {
         const state = await dashboardState(["tasks"]);
