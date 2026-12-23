@@ -1,0 +1,52 @@
+import {randomBytes,createHash} from 'node:crypto';
+import {proposalEnvelope} from './approval.mjs';
+import {businessOps} from './business-ops.mjs';
+import {dayKey} from './routing.mjs';
+
+export const POLICY='daily-private-business-v1';
+const DAY_LIMIT=40, FRESH_MS=150000;
+const pending=row=>row.status==='approved';
+const isToday=(row,owner,day)=>row.owner===owner&&row.authorization?.policy===POLICY&&row.authorization?.day===day;
+function eligibility(state,now,day){
+ const s=state.settings||{},h=s.pcHeartbeat,age=+now-Number(h?.at);
+ if(typeof h?.owner!=='string'||!h.owner||h.protocol!==12||!Number.isFinite(age)||age<0||age>FRESH_MS)return {reason:'Paired Windows worker not recently verified'};
+ const owner=h.owner,jobs=s.delegations||[];
+ const key=createHash('sha256').update(owner).digest('hex');
+ if(s.delegationControls?.[key]?.paused===true)return {reason:'Owner paused Windows execution'};
+ if(jobs.some(row=>isToday(row,owner,day)))return {reason:'Daily private task already recorded'};
+ if(jobs.some(row=>row.owner===owner&&pending(row)))return {reason:'Existing approved task has priority'};
+ if(jobs.length>=DAY_LIMIT)return {reason:'Delegation queue capacity reached'};
+ return {owner};
+}
+// Only this fixed allowlist is covered by the owner-authorized standing policy.
+// No model, user-provided text, untrusted prospect content, network write, external
+// message, payment, publication, browser operation, or shell command is authorized.
+export function dailyPlan(snapshot,env,now){
+ const priority=businessOps(snapshot,env,now).nextPriority;
+ const brand=priority==='Vexora Digital'?'Vexora':priority==='DriveNest'?'DriveNest':'Buxme';
+ const kind=brand==='Buxme'?'campaign':'review';
+ return {objective:'Daily private '+brand+' business review '+dayKey(now),steps:[
+  {id:'approved-knowledge',role:'research',tool:'knowledge',args:{query:brand+' approved business preferences and instructions'},after:[]},
+  {id:'private-report',role:'business',tool:'report',args:{brand,kind},after:['approved-knowledge']}
+ ]};
+}
+export async function scheduleDailyBusinessReview({queue,snapshot,env={},now=new Date()}){
+ if(env.JARVIS_DAILY_PRIVATE_WORK!=='true'||!queue||queue.mode!=='supabase')return {queued:false,reason:'Private daily policy disabled or durable queue unavailable'};
+ const day=dayKey(now);
+ try{
+  const prior=await queue.readSelected(day,['settings.pcHeartbeat','settings.delegationControls','settings.delegations']);
+  const first=eligibility(prior,now,day);
+  if(!first.owner)return {queued:false,reason:first.reason};
+  const plan=dailyPlan(snapshot,env,now),id=randomBytes(16).toString('hex');
+  let result={queued:false,reason:'Queue changed'};
+  await queue.update(day,state=>{
+   const next=eligibility(state,now,day);
+   if(!next.owner||next.owner!==first.owner){result={queued:false,reason:next.reason||'Paired owner changed'};return;}
+   const envelope=proposalEnvelope(next.owner,plan,id,+now+3600000);
+   state.settings.delegations??=[];
+   state.settings.delegations.push({...envelope,id,owner:next.owner,status:'approved',approvedAt:+now,authorization:{policy:POLICY,day,scope:'knowledge-and-private-report-only'}});
+   result={queued:true,id,brand:plan.steps[1].args.brand,policy:POLICY,externalActions:false,modelCalls:0};
+  });
+  return result;
+ }catch{return {queued:false,reason:'Private task queue unavailable; no completion claimed'};}
+}

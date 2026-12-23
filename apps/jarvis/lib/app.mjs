@@ -3,6 +3,7 @@ import {delegatedWork} from './continuity.mjs';
 import {delegation} from './delegation-api.mjs'
 import {purchaseReview} from './purchase-review.mjs'
 import {businessOps} from './business-ops.mjs';
+import {scheduleDailyBusinessReview} from './daily-private-work.mjs';
 import {proactiveReview,recordProactiveReview} from './proactive.mjs'
 import {review as reviewDraft,privateMedia} from './review.mjs'
 import {prefs,reminders} from './phase4.mjs'
@@ -307,6 +308,7 @@ export function createApp(options = {}) {
     if(direct?.connected || !bridgeStore)return direct;
     return pullGmailBridge({queue:bridgeStore,day:dayKey(now),seen,now,previous,force});
   }
+  const dailyQueue = database && store.mode==='supabase' && env.JARVIS_DAILY_PRIVATE_WORK==='true' ? createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}) : null;
   const books = database ? ledger(database,fetchImpl) : null;
   const tradingDir = options.tradingDir ?? join(dataDir, "trading");
   const tradingStore = options.tradingStore ?? createTradingStore({ directory: tradingDir, now: nowFn });
@@ -1935,7 +1937,9 @@ export function createApp(options = {}) {
       }
     });
     const saved = await store.read(today);
+    const dailyPrivateWork = gate.hosted && dailyQueue ? await scheduleDailyBusinessReview({queue:dailyQueue,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn())}) : null;
     return {
+      dailyPrivateWork,
       skipped: false,
       forced: force === true,
       worker,
