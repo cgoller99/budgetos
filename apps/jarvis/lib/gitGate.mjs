@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
 import { promisify } from "node:util";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 const exec = promisify(execFile);
 const branchPattern = /^jarvis\/[a-z0-9-]{3,40}$/;
@@ -10,8 +10,8 @@ const filePattern = /^[A-Za-z0-9_./-]{1,120}$/;
 
 async function ownRepository(repoDir, execFileImpl) {
   const { stdout } = await execFileImpl("git", ["-C", repoDir, "rev-parse", "--show-toplevel"]);
-  const toplevel = resolve(String(stdout).trim());
-  if (toplevel !== resolve(repoDir)) {
+  const toplevel = await realpath(String(stdout).trim());
+  if (toplevel !== await realpath(repoDir)) {
     throw new Error("Refusing to operate on a parent git repository.");
   }
 }

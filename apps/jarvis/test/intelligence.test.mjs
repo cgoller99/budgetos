@@ -160,7 +160,7 @@ test("typed chat uses the stronger model, longer reply budget, and stored memory
   }), access);
   assert.equal(voice.status, 200);
   const spoken = bodies.at(-1);
-  assert.equal(spoken.max_tokens, 700);
+  assert.equal(spoken.max_tokens, 260); // Intentional voice latency budget.
   assert.match(spoken.messages[0].content, /spoken/);
   assert.doesNotMatch(conversationInstructions("voice"), /two or three/);
   assert.equal(holdForThought("I was thinking and", 900), true);
