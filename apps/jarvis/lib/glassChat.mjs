@@ -25,11 +25,18 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
  if(!text||text.length>2000)throw err('Message must be 1 to 2000 characters.',400);
  const image=validateVision(body.image);
  const purchaseResearch=body.purchaseResearch===true;
- const planning=!image&&!purchaseResearch&&body.planning===true;
+ const execution=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?execute objective(?:\s*:\s*|\s+)(.+)$/i):null;
+ const objective=execution?.[1]?.trim();
+ const planning=!image&&!purchaseResearch&&(body.planning===true||!!execution);
  const briefing=!image&&!purchaseResearch&&!planning&&body.businessBriefing===true;
  if(image&&purchaseResearch)throw err('Choose one operation.',400);
  const date=now(),day=dayKey(date);
  if(env.VERCEL==='1'&&!['supabase','redis'].includes(store.mode))throw err('Durable JARVIS storage is unavailable; model calls are paused.');
+ if(execution){
+  if(objective.length<3||objective.length>600||secret.test(objective))throw err('Use a non-sensitive objective of 3–600 characters.',400);
+  const checked=await ops?.privateObjectiveStatus?.({objective});
+  if(checked?.kind!=='ready')return {reply:checked?.reply||'The private task queue is unavailable. Nothing queued.',source:'private-objective',model:''};
+ }
  // Explicit commands only. These do not invoke a model or execute a task.
  const correction=text.match(/^(?:jarvis[ ,]+)?(?:please )?correct memory:\s*(.+?)\s*=>\s*(.+)$/i);
  if(!image&&!purchaseResearch&&!planning&&!briefing&&correction){
@@ -79,11 +86,18 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
  if(!image)appendMessage(working,'user',text,date);
  let thought;
  try{
-  thought=await think({text:planning?'Think carefully. Plan this objective with dependencies, verification criteria and approval boundaries. Use only supported actions. Objective: '+text:briefing?'Think carefully. Read current business records, distinguish confirmed facts from missing data, and prioritize three feasible next actions. No execution. Request: '+text:purchaseResearch?'Research only. Quote exact prices only from readable merchant evidence; unknown shipping or tax must be marked unknown. Never say checkout is connected or order placed. '+text:text,image,enableTools:!image,state:working,env,fetchImpl,now:date,headers,mode:body.voice===true&&!planning&&!briefing?'voice':'chat',toolAllow:purchaseResearch?['search_web','read_page']:briefing?['get_system_health','get_integrations','get_business_desk','get_business_workflows','get_business_metrics','list_records']:planning?['get_delegated_work','propose_delegated_work','get_business_desk','get_business_workflows','get_business_metrics','get_system_health','get_integrations','list_records','recall_memory','search_web','read_page']:READ_TOOLS,maxCalls:reserved,deadlineMs:38000,clientContext:context(body),toolCtx:{proposals,delegations,ownerText:text,state:working,env,fetchImpl,now:date,headers,storeMode:store.mode,services,ops}});
+  thought=await think({text:execution?'Prepare one bounded private plan using propose_delegated_work. Only knowledge, report, and desktop-draft are authorized. No browser checks, sending, publication, purchasing, trading, or external action. Do not claim completion. Objective: '+objective:planning?'Think carefully. Plan this objective with dependencies, verification criteria and approval boundaries. Use only supported actions. Objective: '+text:briefing?'Think carefully. Read current business records, distinguish confirmed facts from missing data, and prioritize three feasible next actions. No execution. Request: '+text:purchaseResearch?'Research only. Quote exact prices only from readable merchant evidence; unknown shipping or tax must be marked unknown. Never say checkout is connected or order placed. '+text:text,image,enableTools:!image,state:working,env,fetchImpl,now:date,headers,mode:body.voice===true&&!planning&&!briefing?'voice':'chat',toolAllow:purchaseResearch?['search_web','read_page']:briefing?['get_system_health','get_integrations','get_business_desk','get_business_workflows','get_business_metrics','list_records']:planning?['get_delegated_work','propose_delegated_work','get_business_desk','get_business_workflows','get_business_metrics','get_system_health','get_integrations','list_records','recall_memory','search_web','read_page']:READ_TOOLS,maxCalls:reserved,deadlineMs:38000,clientContext:context(body),toolCtx:{proposals,delegations,ownerText:text,state:working,env,fetchImpl,now:date,headers,storeMode:store.mode,services,ops}});
  }catch{thought={source:'unavailable',reply:'The intelligence engine could not finish this request.',usage:working.usage,error:'Engine unavailable.'}}
  const actual=thought.usage||working.usage;
  const success=thought.source==='gateway'&&typeof thought.reply==='string'&&thought.reply.trim();
- const reply=success?(delegations.length?'I have prepared a task plan for your review. Nothing has executed.':proposals.length?'I can prepare a private draft on Windows. Please review it first. Nothing has been queued or posted.':thought.reply.trim()):'';
+ let reply=success?(delegations.length?'I have prepared a task plan for your review. Nothing has executed.':proposals.length?'I can prepare a private draft on Windows. Please review it first. Nothing has been queued or posted.':thought.reply.trim()):'';
+ if(success&&execution){
+  if(delegations.length!==1)reply='No single valid private plan was produced. Nothing queued.';
+  else {
+   try{const result=await ops?.dispatchPrivateObjective?.({objective,plan:delegations[0]});reply=result?.reply||'Private queue unavailable. Nothing queued.'}
+   catch{reply='Queue write could not be confirmed. Repeat the exact objective to check status.'}
+  }
+ }
  await store.update(day,current=>{
   const u=openUsage(current.usage,date);current.usage=u;
   if(u.glassHold?.id!==id)throw err('Usage reservation changed. No reply was committed; try again.');
@@ -105,5 +119,5 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
   const message=/ceiling|daily model cap|spending|request cap/i.test(e)?'The configured AI limit is blocking replies.':/401|403|auth|credential|key/i.test(e)?'The AI Gateway authentication or model access failed.':/402|billing|credit/i.test(e)?'The AI Gateway billing or credit limit blocked the request.':/429|rate.limit/i.test(e)?'The AI Gateway is rate limited.':/timeout|abort|deadline/i.test(e)?'JARVIS ran out of response time.': 'The configured models did not return a verified answer.';
   throw err(message);
  }
- return {reply,delegation:delegations[0],proposal:proposals[0],source:'gateway',model:thought.model,toolsUsed:thought.toolsUsed||[]};
+ return {reply,delegation:execution?undefined:delegations[0],proposal:execution?undefined:proposals[0],source:'gateway',model:thought.model,toolsUsed:thought.toolsUsed||[]};
 }
