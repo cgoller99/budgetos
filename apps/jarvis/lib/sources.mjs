@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
+import { agencyIdentity } from "./agency-followup.mjs";
 import { etDay, EXCLUSIONS } from "./operator.mjs";
 import { publicPageUrl } from "./webSearch.mjs";
 
@@ -348,12 +349,15 @@ export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = 
   const lead = (state.leads ?? []).find(item => {
     const email = String(item.email || "").toLowerCase();
     if (item.business !== "website-agency" || item.stage !== "discovered" || item.contacted === true || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return false;
+    if (!usableProspect(item) || !/No website matched/i.test(item.evidence || "")) return false;
+    if ((state.leads ?? []).filter(l => String(l.email || "").toLowerCase() === email).length !== 1) return false;
+    if (state.settings.autoOutreachAttempts?.[agencyIdentity(email)]) return false;
     if (EXCLUSIONS.some(rule => rule.test.test(item.name) || rule.test.test(email))) return false;
     if ((state.previews ?? []).some(p => p.leadId === item.id && p.salesConceptApprovedAt) || Object.values(state.salesOutreach ?? {}).some(r => String(r.email || '').toLowerCase() === email)) return false;
     return !(state.inbox ?? []).some(message => {
       const opted = message.optOut === true || /\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(message.text || "");
       const haystack = `${message.from || ""} ${message.text || ""}`.toLowerCase();
-      return opted && haystack.includes(email);
+      return (opted || message.excluded === true) && (haystack.includes(email) || message.senderKey === agencyIdentity(email) || agencyIdentity(message.from) === agencyIdentity(email));
     });
   });
   if (!lead) {
@@ -362,26 +366,33 @@ export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = 
   }
   const from = (env.RESEND_FROM_EMAIL || env.JARVIS_OUTREACH_FROM).trim();
   const postal = env.JARVIS_POSTAL_ADDRESS.trim();
-  const text = `${lead.name} is listed publicly without a matching website.\nSource: ${lead.sourceUrl}\nI can prepare a simple site. The price stays blank until you ask for one.\nReply STOP to opt out.\n${postal}`;
+  const text = `Hi, Christian from Vexora Digital here. I came across ${lead.name} and couldn't find a matching website in the public listing. If you're interested, I can prepare a mobile-friendly website concept and written quote by email, without a call. No obligation.\nListing: ${lead.sourceUrl}\nChristian | Vexora Digital\nReply STOP to opt out.\n${postal}`;
+  const identity = agencyIdentity(lead.email);
+  state.settings.autoOutreachAttempts ??= {};
+  const key = createHash("sha256").update("jarvis-vexora-first-contact:"+identity).digest("hex");
+  state.settings.autoOutreachAttempts[identity] = { status: "sending", at: new Date(now).toISOString() };
   let response;
   try {
     response = await fetchImpl("https://api.resend.com/emails", {
       method: "POST",
-      headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json" },
+      headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json", "Idempotency-Key": key },
+      signal: AbortSignal.timeout(12000),
       body: JSON.stringify({ from, to: [lead.email], subject: `Website for ${lead.name}`.slice(0, 120), text: text.slice(0, 2000) }),
     });
   } catch {
     response = null;
   }
   if (!response?.ok) {
-    state.settings.lastOutreach = { sent: false, reason: `Resend returned ${response?.status || "no status"}. Nothing was sent.` };
+    state.settings.autoOutreachAttempts[identity].status = "unconfirmed";
+    state.settings.lastOutreach = { sent: false, reason: `Resend outcome ${response?.status || "unknown"}; no verified acceptance. Manual reconciliation required before retry.` };
     return state.settings.lastOutreach;
   }
+  state.settings.autoOutreachAttempts[identity].status = "accepted";
   lead.contacted = true;
   lead.stage = "contacted";
   const at = new Date(now).toISOString();
   state.logs ??= [];
-  state.logs.push({ id: randomUUID(), at, level: "info", message: `Sent one email to the public address for ${lead.name}. This is not revenue.`, taskId: null });
-  state.settings.lastOutreach = { sent: true, reason: `Sent one email to the public address for ${lead.name}. This is not revenue.` };
+  state.logs.push({ id: randomUUID(), at, level: "info", message: `Mail provider accepted one offer for ${lead.name}. Delivery and revenue are unconfirmed.`, taskId: null });
+  state.settings.lastOutreach = { sent: true, reason: `Mail provider accepted one offer for ${lead.name}. Delivery and revenue are unconfirmed.` };
   return state.settings.lastOutreach;
 }

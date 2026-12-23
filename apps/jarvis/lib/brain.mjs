@@ -21,12 +21,12 @@ const SECRET_NOTE = /(sk-|api[_ -]?key|secret|password|bearer |private key|servi
 
 const MODES = {
   chat: { temperature: 0.7, maxTokens: 1400, history: 24, rounds: 6 },
-  voice: { temperature: 0.6, maxTokens: 700, history: 16, rounds: 4 },
+  voice: { temperature: 0.6, maxTokens: 260, history: 10, rounds: 4 },
   task: { temperature: 0.2, maxTokens: 450, history: 4, rounds: 3 },
 };
 
 export function conversationInstructions(mode = "chat") {
-  if (mode === "voice") return "This reply will be spoken. Use conversational British English and restrained wit when welcome. Start with the answer. For actions distinguish proposed, pending, blocked and verified. If blocked give the single useful next step. Match the length to the moment: one line for a joke or a yes, a short paragraph when the subject needs it. No lists, headings, or markdown. Leave him room to interrupt.";
+  if (mode === "voice") return "This reply will be spoken. Use conversational British English and restrained wit when welcome. Start with the answer. For actions distinguish proposed, pending, blocked and verified. If blocked give the single useful next step. Match the length to the moment: one line for a joke or a yes, up to two short sentences by default. Give more detail only when requested. No lists, headings, or markdown. Leave him room to interrupt.";
   if (mode === "task") return "This is an internal work note. Be factual and brief. Do not claim anything was sent, published, purchased, or deployed.";
   return "This reply is typed. Be direct, thoughtful and candid. For follow-ups use the last confirmed task and any newer correction. Use humour sparingly. Never guess an office is open. Write the way a person would, as long as the subject deserves and no longer. A joke can be one sentence. A plan can be several paragraphs.";
 }

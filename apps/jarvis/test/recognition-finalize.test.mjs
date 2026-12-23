@@ -26,17 +26,17 @@ test('an interim transcript is finalized by stopping recognition after speech en
  assert.deepEqual(h.calls,[[true,'hello Jarvis']]);
 });
 test('a stable interim transcript also requests final without speechend event',()=>{
- const h=harness();h.rec.result('what time is it');h.tick(2400);assert.equal(h.rec.stopped,1);
+ const h=harness();h.rec.result('what time is it');h.tick(1500);assert.equal(h.rec.stopped,1);
  h.rec.result('what time is it',true);assert.deepEqual(h.calls,[[true,'what time is it']]);
 });
 test('a final transcript on recognition end submits once rather than waiting indefinitely',()=>{
- const h=harness();h.rec.result('test voice',true);h.rec.onend();h.tick(1800);assert.deepEqual(h.calls,[[true,'test voice']]);
+ const h=harness();h.rec.result('test voice',true);h.rec.onend();h.tick(900);assert.deepEqual(h.calls,[[true,'test voice']]);
 });
 test('late final recognition after end is accepted during a bounded grace period',()=>{
  const h=harness();h.rec.result('hello');h.rec.onend();h.rec.result('hello',true);h.tick(450);assert.deepEqual(h.calls,[[true,'hello']]);
 });
 test('unconfirmed interim words remain an unsent draft and never trigger the model',()=>{
- const h=harness();h.rec.result('unfinished');h.tick(2400);h.tick(3000);
+ const h=harness();h.rec.result('unfinished');h.tick(1500);h.tick(3000);
  assert.equal(h.calls.length,0);assert.equal(h.ctx.ask.value,'unfinished');assert.match(h.messages[0],/press Send/);
 });
 test('the hard deadline requests finalization even if partial updates keep arriving',()=>{

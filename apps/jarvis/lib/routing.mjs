@@ -265,6 +265,9 @@ export function routeJarvisTurn({
   if (hard && (mode !== "voice" || deliberateVoice)) {
     return { kind, role: "budget-held", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };
   }
+  if (mode === "voice" && !hard && /^(?:(?:hey|hi|hello|good morning|good evening|thanks|thank you)(?:[, ]+jarvis)?|jarvis[, ]+(?:hi|hello|hey)|how are you(?:[, ]+jarvis)?)[.!? ]*$/i.test(text.trim())) {
+    return { kind, role: "fast-voice", models: uniqueModels([MODEL_CATALOG.cheap, MODEL_CATALOG.background, MODEL_CATALOG.conversation, MODEL_CATALOG.fallback]) };
+  }
   return { kind, role: "conversation", models: uniqueModels([MODEL_CATALOG.conversation, ...tail]) };
 }
 

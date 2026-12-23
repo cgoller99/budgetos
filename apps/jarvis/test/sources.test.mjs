@@ -151,7 +151,7 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
   const base = {
     leads: [
       { business: "website-agency", stage: "discovered", contacted: false, name: "Reynolds and Sons Automotive", email: "shop@example.com", sourceUrl: "https://www.openstreetmap.org/node/1" },
-      { business: "website-agency", stage: "discovered", contacted: false, name: "Gap Dental", email: "hello@gapdental.example", sourceUrl: "https://www.openstreetmap.org/node/9" },
+      { business: "website-agency", stage: "discovered", contacted: false, name: "Gap Dental", email: "hello@gapdental.example", sourceUrl: "https://www.openstreetmap.org/node/9", evidence: "No website matched Gap Dental at 12 Main Street." },
     ],
     inbox: [{ optOut: true, from: "Gap Dental", text: "stop emailing hello@gapdental.example" }],
     logs: [],
@@ -165,6 +165,7 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
   const sent = await deliverOutreach(open, env, async (url, options) => {
     posted = JSON.parse(options.body);
     assert.equal(String(url).includes(secret), false);
+    assert.match(options.headers["Idempotency-Key"], /^[a-f0-9]{64}$/);
     return { ok: true, status: 200 };
   });
   assert.equal(sent.sent, true);
