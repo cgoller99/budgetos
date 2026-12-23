@@ -56,10 +56,10 @@ def transfer_local(r,work,video,receiptpath):
     # Use explicit HTTP headers: urllib may add an unsigned form Content-Type.
     # Signed storage initiation must match provider header contract exactly.
     u=urlsplit(start_url)
-    http=http.client.HTTPSConnection(u.hostname,timeout=45)
+    conn=http.client.HTTPSConnection(u.hostname,timeout=45)
     try:
-        http.request("POST",u.path+("?" + u.query if u.query else ""),body=b"",headers={"Content-Length":"0","x-goog-resumable":"start","x-upload-content-type":"video/mp4","x-upload-content-length":str(data["sizeBytes"])})
-        resp=http.getresponse()
+        conn.request("POST",u.path+("?" + u.query if u.query else ""),body=b"",headers={"Content-Length":"0","x-goog-resumable":"start","x-upload-content-type":"video/mp4","x-upload-content-length":str(data["sizeBytes"])})
+        resp=conn.getresponse()
         if resp.status not in (200,201):
             raw=resp.read(4096).decode("utf-8","replace")
             m=re.search(r"<Code>([A-Za-z0-9]+)</Code>",raw)
@@ -67,7 +67,7 @@ def transfer_local(r,work,video,receiptpath):
             raise RuntimeError("Upload initialization refused: HTTP "+str(resp.status)+" "+r["storage_error"])
         session=gcs_url(resp.getheader("Location"))
     finally:
-        http.close()
+        conn.close()
     save(work/"upload-session-private.json",{"uploadId":r["uploadId"],"session":session})
     binary=video.read_bytes();n=len(binary)
     req=Request(session,data=binary,headers={"Content-Range":f"bytes 0-{n-1}/{n}","Content-Type":"video/mp4"},method="PUT")
