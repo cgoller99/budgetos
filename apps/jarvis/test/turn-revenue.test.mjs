@@ -27,7 +27,7 @@ test('short voice greetings use cheap model, deliberate reasoning still uses con
  assert.equal(routeJarvisTurn({text:'Think carefully about the business',mode:'voice'}).models[0],'openai/gpt-6.2-astra');
  assert.equal(routeJarvisTurn({text:'Hello Jarvis',mode:'chat'}).models[0],'openai/gpt-6.2-sol');
 });
-const env={RESEND_API_KEY:'synthetic',RESEND_FROM_EMAIL:'agency@example.com',JARVIS_POSTAL_ADDRESS:'1 Main Street'};
+const env={RESEND_API_KEY:'synthetic',RESEND_FROM_EMAIL:'agency@example.com',JARVIS_POSTAL_ADDRESS:'1 Main Street',JARVIS_VEXORA_REPLY_TO:'reply@example.com'};
 const lead={name:'Example Dental',business:'website-agency',stage:'discovered',email:'public@example.com',sourceUrl:'https://www.openstreetmap.org/node/123',evidence:'No website matched Example Dental at 1 Main Street.'};
 test('outreach does not send unverified, duplicate or hashed opt-out contacts',async()=>{
  for(const state of [{leads:[{...lead,evidence:''}]},{leads:[{...lead},{...lead}]},{leads:[{...lead}],inbox:[{optOut:true,senderKey:agencyIdentity(lead.email)}]}]){

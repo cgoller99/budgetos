@@ -139,7 +139,7 @@ function resultLinks(html) {
 }
 function publicEmail(tags) {
   const raw = String(tags?.email || tags?.["contact:email"] || "").trim().toLowerCase();
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) ? raw.slice(0, 120) : "";
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw) && !/^(?:no-?reply|do-?not-?reply)@|@(?:example\.com|sentry\.io|wixpress\.com|schema\.org)$/i.test(raw) ? raw.slice(0, 120) : "";
 }
 function pageEmail(html) {
   const match = String(html || "").match(/mailto:\s*([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i);
@@ -189,7 +189,8 @@ async function judge(item, fetchImpl, now) {
 }
 async function qualifyAll(elements, industry, fetchImpl, now, prefer = []) {
   const wanted = new Set(prefer);
-  const rank = item => (wanted.has(item.sourceId) ? 0 : 2) + (publicHttpUrl(item.listed) && !DIRECTORY.test(hostOf(item.listed)) ? 1 : 0);
+  // Prefer contactable listings without a known standalone website. Keep the same eight-check budget.
+  const rank = item => (item.email ? 0 : 8) + (publicHttpUrl(item.listed) && !DIRECTORY.test(hostOf(item.listed)) ? 4 : 0) + (wanted.has(item.sourceId) ? 0 : 1);
   const ranked = elements.map(element => candidate(element, industry)).filter(Boolean).sort((a, b) => rank(a) - rank(b));
   const prospects = [], checked = [];
   let attempts = 0;
@@ -357,19 +358,32 @@ export function applyDiscovery(state, found, { area, now }) {
     for (const item of found.checked ?? []) {
       if (EXCLUSIONS.some(rule => rule.test.test(item.name))) continue;
       const prior = state.leads.find(lead => lead.sourceId === item.sourceId);
-      const correct = prior && (prior.stage === "discovered" || /lists no website/i.test(`${prior.evidence || ""} ${prior.note || ""}`));
+      const correct = prior && prior.contacted !== true && (prior.stage === "discovered" || (prior.stage === "checked" && /lists no website/i.test(`${prior.evidence || ""} ${prior.note || ""}`)));
       if (prior && correct) {
         prior.stage = "checked"; prior.evidence = item.evidence; prior.note = item.evidence; prior.url = item.site || ""; prior.contacted = false;
         state.drafts = state.drafts.filter(draft => !(draft.leadId === prior.id && draft.kind === "offer" && draft.status === "draft"));
-      } else if (!prior && state.leads.length < 200) saveLead(state, item, at, "checked");
+      } else if (!prior && state.leads.length < 400 && state.leads.filter(l => l.stage === "checked").length < 200) saveLead(state, item, at, "checked");
       else continue;
       noted.push(`${item.name}: ${item.evidence}`);
     }
-    for (const prospect of found.prospects ?? []) {
-      if (added.length >= 5 || state.leads.length >= 200) break;
+    const contactable = lead => Boolean(lead.email && /No website matched/i.test(lead.evidence || ""));
+    // The checked-listing cache must never consume the qualified sales pipeline.
+    const candidates = [...(found.prospects ?? [])].sort((a,b) => Number(contactable(b)) - Number(contactable(a)));
+    for (const prospect of candidates) {
+      if (added.length >= 5) break;
       if (EXCLUSIONS.some(rule => rule.test.test(prospect.name))) { skipped += 1; continue; }
-      if (state.leads.some(lead => lead.sourceId === prospect.sourceId)) continue;
-      saveLead(state, prospect, at, "discovered");
+      if (!usableProspect(prospect)) continue;
+      const previous = state.leads.find(lead => lead.sourceId === prospect.sourceId);
+      const active = state.leads.filter(l => l.business === "website-agency" && l.stage !== "checked").length;
+      if (active >= 200) break;
+      if (previous) {
+        // A fresh verified finding may promote a checked listing, never overwrite prior outreach or sales.
+        if (previous.stage !== "checked" || previous.contacted === true || !contactable(prospect) || state.salesOutreach?.[previous.id]) continue;
+        Object.assign(previous, {stage:"discovered", evidence:prospect.evidence, note:prospect.evidence, url:prospect.site || "", email:prospect.email, recheckedAt:at});
+      } else {
+        if (state.leads.length >= 400) continue;
+        saveLead(state, prospect, at, "discovered");
+      }
       added.push(prospect.name);
     }
   }

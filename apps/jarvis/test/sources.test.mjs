@@ -147,7 +147,7 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
   assert.match(incomplete.reason, /TWILIO_AUTH_TOKEN/);
   assert.match(incomplete.reason, /JARVIS_VERIFIED_PHONE_NUMBER/);
   assert.equal(incomplete.connected, false);
-  const env = { RESEND_API_KEY: secret, RESEND_FROM_EMAIL: "agency@buxme.co", JARVIS_POSTAL_ADDRESS: "1 Main Street, Decatur, GA 30030" };
+  const env = { RESEND_API_KEY: secret, RESEND_FROM_EMAIL: "agency@buxme.co", JARVIS_POSTAL_ADDRESS: "1 Main Street, Decatur, GA 30030", JARVIS_VEXORA_REPLY_TO:"reply@example.com" };
   const base = {
     leads: [
       { business: "website-agency", stage: "discovered", contacted: false, name: "Reynolds and Sons Automotive", email: "shop@example.com", sourceUrl: "https://www.openstreetmap.org/node/1" },
@@ -170,6 +170,7 @@ test("provider probes and outreach use live calls without leaking secrets", asyn
   });
   assert.equal(sent.sent, true);
   assert.equal(posted.to[0], "hello@gapdental.example");
+  assert.equal(posted.reply_to,"reply@example.com");
   assert.match(posted.text, /STOP/);
   assert.match(posted.text, /1 Main Street/);
   assert.doesNotMatch(posted.text, /\$\s?\d/);

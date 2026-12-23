@@ -97,6 +97,7 @@ export function outreachStatus(env = {}) {
     !env.RESEND_API_KEY?.trim() && "RESEND_API_KEY",
     !(env.RESEND_FROM_EMAIL?.trim() || env.JARVIS_OUTREACH_FROM?.trim()) && "RESEND_FROM_EMAIL",
     !env.JARVIS_POSTAL_ADDRESS?.trim() && "JARVIS_POSTAL_ADDRESS",
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.JARVIS_VEXORA_REPLY_TO?.trim() || "") && "JARVIS_VEXORA_REPLY_TO",
   ].filter(Boolean);
   if (missing.length) {
     return { ready: false, reason: `Outreach is not sent. Set ${missing.join(", ")} on the budgetos project. Every email needs a postal address, one recipient, and an opt-out. Nothing was sent.` };
@@ -366,6 +367,7 @@ export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = 
   }
   const from = (env.RESEND_FROM_EMAIL || env.JARVIS_OUTREACH_FROM).trim();
   const postal = env.JARVIS_POSTAL_ADDRESS.trim();
+  const replyTo = env.JARVIS_VEXORA_REPLY_TO.trim();
   const text = `Hi, Christian from Vexora Digital here. I came across ${lead.name} and couldn't find a matching website in the public listing. If you're interested, I can prepare a mobile-friendly website concept and written quote by email, without a call. No obligation.\nListing: ${lead.sourceUrl}\nChristian | Vexora Digital\nReply STOP to opt out.\n${postal}`;
   const identity = agencyIdentity(lead.email);
   state.settings.autoOutreachAttempts ??= {};
@@ -377,7 +379,7 @@ export async function deliverOutreach(state, env = {}, fetchImpl = fetch, now = 
       method: "POST",
       headers: { Authorization: `Bearer ${env.RESEND_API_KEY.trim()}`, "Content-Type": "application/json", "Idempotency-Key": key },
       signal: AbortSignal.timeout(12000),
-      body: JSON.stringify({ from, to: [lead.email], subject: `Website for ${lead.name}`.slice(0, 120), text: text.slice(0, 2000) }),
+      body: JSON.stringify({ from, to: [lead.email], reply_to: replyTo, subject: `Website for ${lead.name}`.slice(0, 120), text: text.slice(0, 2000) }),
     });
   } catch {
     response = null;
