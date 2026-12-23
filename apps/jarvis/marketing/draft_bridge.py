@@ -1,7 +1,7 @@
 """Native Buxme-only provider draft bridge. Never invokes publication.
 One upload and one draft per slot, resumes known IDs, stops on uncertain writes.
 Run on Windows with the isolated marketing gateway and a verified local preview."""
-import argparse, base64, hashlib, json, os, re, time
+import argparse, base64, hashlib, http.client, json, os, re, time
 from pathlib import Path
 from datetime import datetime, timezone
 from urllib.request import Request, urlopen, build_opener, HTTPRedirectHandler
@@ -53,10 +53,21 @@ def transfer_local(r,work,video,receiptpath):
     opener=build_opener(NoRedirect())
     # Journal before any external write. Do not restart an uncertain session.
     r.update(state="transfer_attempted",updated_at=now());save(receiptpath,r)
-    req=Request(start_url,data=b"",headers={"x-goog-resumable":"start","x-upload-content-type":"video/mp4","x-upload-content-length":str(data["sizeBytes"])},method="POST")
-    with opener.open(req,timeout=45) as resp:
-        if resp.status not in (200,201):raise RuntimeError("Upload initialization refused")
-        session=gcs_url(resp.headers["Location"])
+    # Use explicit HTTP headers: urllib may add an unsigned form Content-Type.
+    # Signed storage initiation must match provider header contract exactly.
+    u=urlsplit(start_url)
+    http=http.client.HTTPSConnection(u.hostname,timeout=45)
+    try:
+        http.request("POST",u.path+("?" + u.query if u.query else ""),body=b"",headers={"Content-Length":"0","x-goog-resumable":"start","x-upload-content-type":"video/mp4","x-upload-content-length":str(data["sizeBytes"])})
+        resp=http.getresponse()
+        if resp.status not in (200,201):
+            raw=resp.read(4096).decode("utf-8","replace")
+            m=re.search(r"<Code>([A-Za-z0-9]+)</Code>",raw)
+            r.update(state="transfer_refused",http_status=resp.status,storage_error=m.group(1) if m else "unknown");save(receiptpath,r)
+            raise RuntimeError("Upload initialization refused: HTTP "+str(resp.status)+" "+r["storage_error"])
+        session=gcs_url(resp.getheader("Location"))
+    finally:
+        http.close()
     save(work/"upload-session-private.json",{"uploadId":r["uploadId"],"session":session})
     binary=video.read_bytes();n=len(binary)
     req=Request(session,data=binary,headers={"Content-Range":f"bytes 0-{n-1}/{n}","Content-Type":"video/mp4"},method="PUT")
@@ -74,7 +85,7 @@ def start(slot,stage):
     receiptpath=work/"provider-draft-receipt.json"
     r=read(receiptpath) if receiptpath.exists() else dict(slot=slot,state="new",sha256=job["sha256"],actor="jarvis-windows-openclaw")
     if r["sha256"]!=job["sha256"]:raise ValueError("Receipt identity mismatch")
-    if r["state"] in ("draft_attempted","upload_attempted","transfer_attempted","draft_response"):raise RuntimeError("Prior write outcome uncertain; reconcile manually")
+    if r["state"] in ("draft_attempted","upload_attempted","draft_response","transfer_refused"):raise RuntimeError("Prior write outcome uncertain; reconcile manually")
     if r["state"]=="draft_saved":
         print(json.dumps(dict(state=r["state"],postId=r["postId"],revision=r["revision"],publicationId=r["publicationId"])))
         return
@@ -114,6 +125,12 @@ def start(slot,stage):
             print(json.dumps(dict(state=r["state"],uploadId=uid,provider_status=upload.get("status"),command_present=bool(upload.get("command")))))
             if stage=="init":return
         if stage=="init":return
+        if r["state"]=="transfer_attempted":
+            if stage!="recover403" or r.get("one_time_recovery_attempted") or (work/"upload-session-private.json").exists():
+                raise RuntimeError("Uncertain transfer; manual reconciliation required")
+            check=call("vidiq_video_upload",{"uploadId":r["uploadId"]})
+            if check.get("status")!="waiting":raise RuntimeError("Existing upload is not waiting; inspect without repeating")
+            r.update(state="upload_initialized",one_time_recovery_attempted=True,previous_error="HTTP 403 before session creation");save(receiptpath,r)
         if r["state"]=="upload_initialized":
             transfer_local(r,work,video,receiptpath)
         if r["state"]=="transfer_sent":
@@ -142,7 +159,7 @@ def start(slot,stage):
         atomic_bytes(CONFIG,initial)
         backup.unlink()
 if __name__=="__main__":
-    p=argparse.ArgumentParser();p.add_argument("slot");p.add_argument("--stage",choices=("init","draft"),default="draft");a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("slot");p.add_argument("--stage",choices=("init","draft","recover403"),default="draft");a=p.parse_args()
     with (ROOT/"draft-bridge.lock").open("a+b") as lock:
         lock.seek(0)
         if not lock.read(1):lock.write(b"0");lock.flush()
