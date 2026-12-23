@@ -157,29 +157,15 @@ function scheduleRender() {
     render();
   });
 }
-function selectBritishVoice(voices) {
-  const eligible = (voices || []).filter(v => /^en[-_]gb$/i.test(v.lang || '') && !/\bgoogle\b/i.test(v.name || ''));
-  const priority = [/\bmicrosoft\s+george\b/i, /\bgeorge\b/i, /\bdaniel\b/i, /\bryan\b/i, /\bthomas\b/i, /\boliver\b/i, /\barthur\b/i, /\bmale\b/i];
-  for (const pattern of priority) {
-    const matches = eligible.filter(v => pattern.test(v.name || ''));
-    if (matches.length) return matches.find(v => v.localService === true) || matches[0];
-  }
-  return null;
-}
-function waitBritishVoice(synth) {
-  const get = () => selectBritishVoice(synth?.getVoices?.() || []);
-  const selected = get();
-  if (selected || !synth?.addEventListener) return Promise.resolve(selected);
-  return new Promise(resolve => {
-    let timer;
-    const finish = () => {
-      clearTimeout(timer);
-      synth.removeEventListener('voiceschanged', finish);
-      resolve(get());
-    };
-    synth.addEventListener('voiceschanged', finish, {once:true});
-    timer = setTimeout(finish, 700);
-  });
+function pickBritishVoice() {
+  const voices = window.speechSynthesis?.getVoices?.() || [];
+  const ranked = [
+    voices.find(v => /en-GB/i.test(v.lang) && /male|daniel|george|oliver|thomas|arthur/i.test(v.name)),
+    voices.find(v => /en-GB/i.test(v.lang) && !/female|woman|zira|samantha|karen|moira/i.test(v.name)),
+    voices.find(v => /en-GB/i.test(v.lang)),
+    voices.find(v => /british|uk english/i.test(v.name)),
+  ].filter(Boolean);
+  return ranked[0] || null;
 }
 function nowClock() {
   return new Intl.DateTimeFormat("en-US", {
@@ -274,9 +260,7 @@ async function speak(text) {
   audio?.pause();
   window.speechSynthesis?.cancel();
   setOrb("speaking");
-  const preferredVoice = await waitBritishVoice(window.speechSynthesis);
-  if (sequence !== speakSeq || state.muted) return;
-  if (!preferredVoice && state.services?.speech?.neural) {
+  if (state.services?.speech?.neural) {
     try {
       state.voiceDiag.tts = "Requesting neural audio";
       const response = await fetch(`${base}/api/speech`, {
@@ -344,10 +328,8 @@ async function speak(text) {
       item.rate = Math.max(0.7, Math.min(1.35, Number(state.voiceRate) || 1));
       item.volume = Math.max(0, Math.min(1, Number(state.voiceVolume) || 1));
       item.lang = "en-GB";
-      const british = preferredVoice || selectBritishVoice(window.speechSynthesis.getVoices());
-      if (!british) { clearTimeout(timer); state.voiceDiag.playback = "Unavailable"; state.error = "British device voice unavailable. The reply is on screen."; finish(); render(); return; }
-      item.voice = british;
-      state.voiceDiag.tts = "British device voice: " + british.name;
+      const british = pickBritishVoice();
+      if (british) item.voice = british;
       item.onend = () => { clearTimeout(timer); state.voiceDiag.playback = "Finished"; finish(); };
       item.onerror = () => {
         clearTimeout(timer);
