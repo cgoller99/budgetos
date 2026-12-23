@@ -5,6 +5,7 @@ import hashlib, io, json, os, sys, wave, subprocess, traceback
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import msvcrt
+from content_planner import ACTIVE, upcoming, past_slot, select, draft_brief
 
 root = Path(__file__).resolve().parent
 queue = root / "queue"
@@ -31,6 +32,12 @@ def render(job, p, cfg):
     out=work/"preview.mp4"
     if out.exists(): raise ValueError("Existing preview; manual reconciliation required")
     visuals=[asset(a) for a in cfg["visuals"]]
+    if job.get("category") in cfg.get("category_visuals",{}):
+        visuals[2]=asset(cfg["category_visuals"][job["category"]])
+    if job.get("content_fingerprint"):
+        seed=int(job["content_fingerprint"][:4],16)
+        visuals[0]["start"]=seed%5
+        visuals[1]["start"]=3+(seed//5)%9
     voice=Path(cfg["voice_dir"])
     for fname,h in cfg["voice_pins"].items():
         if digest(voice/fname)!=h: raise ValueError("Voice model pin mismatch")
@@ -52,8 +59,8 @@ def render(job, p, cfg):
         clips.append(samples)
         cursor+=n
         captions.append(dict(start=round(start,3),end=round(cursor/22050,3),text=cue))
-        clips.append(b"\0\0"*3307); cursor+=3307
-    t=round(max(16,cursor/22050+.4)*25)/25
+        clips.append(b"\0\0"*7717); cursor+=7717
+    t=round(max(15,cursor/22050+.4)*25)/25
     if t>25 or captions[-1]["end"]<t-2: raise ValueError("Narration length unsuitable for edit")
     audio=work/"narration.wav"
     with wave.open(str(audio),"wb") as f:
@@ -73,6 +80,9 @@ def render(job, p, cfg):
     if receipt["sha256"]!=digest(out) or receipt["publish_ready"] or receipt["paid_api_calls"]!=0: raise ValueError("Invalid renderer receipt")
     save(work/"receipt.json",receipt)
     job.update(state="review_required",preview=str(out),sha256=receipt["sha256"],seconds=receipt["seconds"],completed_at=now(),publish_ready=False)
+    if job.get("caption"):
+        save(work/"private-draft.json",draft_brief(job))
+        job["private_draft"]=str(work/"private-draft.json")
     save(p,job)
 
 def main():
@@ -80,14 +90,30 @@ def main():
     # Existing publication is immutable and never enters the render queue.
     receipt=read(root/"native-publish-receipt.json")
     if receipt["state"]!="completed" or receipt["credits"]!=0: raise ValueError("Prior publication receipt not completed")
-    # Create upcoming planned slots only, never reuse previously rendered content.
+    # Choose fresh content for upcoming slots only; hold a maximum of two open previews.
     local=datetime.now()
-    day=(local+timedelta(days=1)).date() if local.hour>=16 else local.date()
-    for period,hour in (("am",8),("pm",16)):
-        if day==local.date() and local.hour>=hour: continue
-        sid=f"{day.isoformat()}-{period}"
-        p=queue/(sid+".json")
-        if not p.exists(): save(p,dict(slot=sid,state="needs_content",created_at=now(),publish_ready=False))
+    for path in queue.glob("????-??-??-??.json"):
+        j=read(path)
+        if j["state"] in ("needs_content","queued") and past_slot(j["slot"],local):
+            j.update(state="expired",updated_at=now(),publish_ready=False)
+            save(path,j)
+    for sid in upcoming(local):
+        path=queue/(sid+".json")
+        if not path.exists(): save(path,dict(slot=sid,state="needs_content",created_at=now(),publish_ready=False))
+    all_jobs=[read(path) for path in queue.glob("????-??-??-??.json")]
+    pending=sum(j["state"] in ACTIVE for j in all_jobs)
+    feedback_path=root/"verified-performance.json"
+    feedback=read(feedback_path) if feedback_path.exists() else []
+    if pending<2:
+        for sid in upcoming(local):
+            path=queue/(sid+".json"); j=read(path)
+            if j["state"]!="needs_content": continue
+            plan=select(all_jobs,feedback,sid)
+            if not plan:
+                j.update(state="needs_new_topics",updated_at=now()); save(path,j); break
+            j.update(plan,state="queued",planned_at=now())
+            save(path,j)
+            break
     # Recover interrupted work conservatively, never overwrite an artifact.
     jobs=[]
     for p in sorted(queue.glob("????-??-??-??.json")):
