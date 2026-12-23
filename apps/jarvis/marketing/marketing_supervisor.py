@@ -1,0 +1,47 @@
+﻿"""Windows scheduled JARVIS marketing runner. Drafts only; publication is never enabled."""
+from pathlib import Path
+from datetime import datetime, timezone
+import json, os, subprocess, sys
+from content_planner import slot_time
+
+ROOT=Path(__file__).resolve().parent
+def load(p):return json.loads(p.read_text(encoding="utf-8-sig"))
+def status(state,**info):
+    p=ROOT/"marketing-supervisor-health.json"; tmp=p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(dict(state=state,time=datetime.now(timezone.utc).isoformat(),actor="jarvis-windows-marketing",**info),indent=2),encoding="utf-8")
+    os.replace(tmp,p)
+
+def main():
+    # Run bounded content generation first. Never skip its error or duplicate protection.
+    subprocess.run([sys.executable,str(ROOT/"marketing_queue.py")],check=True,timeout=300)
+    jobs=[load(p) for p in sorted((ROOT/"queue").glob("????-??-??-??.json"))]
+    # One outstanding approval or uncertain write blocks further external work.
+    for j in jobs:
+        sid=j["slot"]
+        if j["state"] in ("awaiting_approval","draft_prepared","submission_uncertain"):
+            status("approval_pending",slot=sid);return
+        receipt=ROOT/"queue"/sid/"provider-draft-receipt.json"
+        if receipt.exists():
+            r=load(receipt)
+            if r.get("state") not in ("draft_saved","published","cancelled","rejected"):
+                status("reconciliation_required",slot=sid,provider_state=r.get("state"));return
+    for j in jobs:
+        sid=j["slot"]
+        if j.get("state")!="review_required" or not j.get("private_draft"):continue
+        if slot_time(sid)<=datetime.now():continue
+        # Check exact locally saved receipt and private brief in the bridge; no public publishing.
+        try:
+            subprocess.run([sys.executable,str(ROOT/"draft_bridge.py"),sid,"--stage","draft"],check=True,timeout=210)
+        except (subprocess.SubprocessError,OSError) as e:
+            status("draft_blocked",slot=sid,error=type(e).__name__);raise
+        receipt=ROOT/"queue"/sid/"provider-draft-receipt.json"
+        r=load(receipt) if receipt.exists() else {}
+        status("approval_pending" if r.get("state")=="draft_saved" else "provider_pending",slot=sid,provider_state=r.get("state"))
+        return
+    status("idle",reason="No eligible new preview")
+if __name__=="__main__":
+    try:main()
+    except Exception:
+        if not (ROOT/"marketing-supervisor-health.json").exists():status("blocked")
+        raise
+
