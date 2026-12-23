@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { considerCall } from "./calls.mjs";
 import { pickupDelay } from "./inbox.mjs";
 import { chooseNext } from "./planner.mjs";
-import { agencyIdentity, agencyReplyIntent, prepareAgencyFollowup } from "./agency-followup.mjs";
+import { agencyIdentity, agencyReplyIntent, prepareAgencyFollowup, agencyScopeEstimate } from "./agency-followup.mjs";
 
 export const EXCLUSIONS = [
   { name: "Atlanta Auto Diesel", test: /atlanta auto diesel/i },
@@ -41,7 +41,8 @@ export function ingestAgencyReply(state, event, now = new Date()) {
   const threadId = MESSAGE_ID.test(String(event?.threadId || "")) ? String(event.threadId) : null;
   const sameSender = m => senderKey && (m.senderKey || agencyIdentity(m.from)) ? senderKey === (m.senderKey || agencyIdentity(m.from)) : String(m.from || "").trim().toLowerCase() === from.toLowerCase();
   const optedOut = intent.kind === "opt-out" || state.inbox.some(m => m.optOut === true && sameSender(m));
-  const followup = excluded || optedOut ? null : prepareAgencyFollowup(intent.kind);
+  const followup = excluded || optedOut ? null : prepareAgencyFollowup(intent.kind,intent.text);
+  const estimate = followup ? agencyScopeEstimate(intent.kind,intent.text) : null;
   const item = { messageId, from, senderKey, threadId, text, at, repliedAt, pickedUpAt: at, pickupMs, business: "website-agency", excluded: Boolean(excluded), optOut: optedOut, interested: Boolean(followup), intent: intent.kind, draftId: null };
   if (optedOut || intent.kind === "declined") {
     const previousIds = new Set(state.inbox.filter(sameSender).map(m => m.messageId));
@@ -60,6 +61,7 @@ export function ingestAgencyReply(state, event, now = new Date()) {
       messageId,
       threadId,
       intent: intent.kind,
+      ...(estimate ? {estimate} : {}),
       kind: "outreach",
       title: `Reply to ${from}`.slice(0, 120),
       body: `They wrote:\n${intent.text.slice(0, 800)}\n\nDraft: ${followup} This was not sent.`,

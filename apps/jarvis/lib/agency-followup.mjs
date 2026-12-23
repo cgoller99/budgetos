@@ -29,9 +29,22 @@ export function agencyReplyIntent(value) {
   return {kind:'unknown',text};
 }
 
-export function prepareAgencyFollowup(kind) {
+// Deterministic estimates are private, nonbinding proposals; customer acceptance and payment are separate.
+export function agencyScopeEstimate(kind,body='') {
+  if(!['quote','interested'].includes(kind))return null;
+  const t=agencyReplyBody(body);
+  if(!/\b(?:one[ -]page|single[ -]page|1[ -]page)\b/i.test(t)||/\b(?:not a|rather than|instead of)\s+(?:one[ -]page|single[ -]page|1[ -]page)\b/i.test(t))return null;
+  if(/\b(?:booking|appointments|ecommerce|e-commerce|checkout|payments|membership|logins?|database|custom integration|api|multi[ -]page|multiple pages|online store|copywriting|logo design|seo campaign|(?:two|three|four|five|[2-9])\s+pages?)\b/i.test(t))return null;
+  if(/\b(?:no|without|don['’]t need|do not need)\s+(?:a\s+)?(?:contact|inquiry)\s+form\b/i.test(t))return {total:250,deposit:125,balance:125,currency:'USD',scope:'One-page informational site, customer-supplied content, standard contact details and one revision; no form or custom integration; hosting/domain separate.',status:'proposed'};
+  if(/\b(?:contact|inquiry)\s+form\b/i.test(t))return {total:500,deposit:250,balance:250,currency:'USD',scope:'One-page website with standard inquiry form, customer-supplied content and one revision; hosting/domain separate.',status:'proposed'};
+  if(/\b(?:brochure|informational|static|contact details|contact information)\b/i.test(t))return {total:250,deposit:125,balance:125,currency:'USD',scope:'One-page informational site, customer-supplied content, standard contact details and one revision; no form or custom integration; hosting/domain separate.',status:'proposed'};
+  return null;
+}
+export function prepareAgencyFollowup(kind,body='') {
+  const quote=agencyScopeEstimate(kind,body);
+  if(quote)return 'Thanks for the details. My proposed price is $'+quote.total+' for '+quote.scope+' The proposed deposit is $'+quote.deposit+' after written acceptance, with $'+quote.balance+' due after final approval. Please confirm the scope, content and preferred launch date by email. No payment is requested until the quote is approved.';
   return ({
-    quote:'Thanks for getting back to me. I can prepare a written quote by email. Could you confirm the pages, any booking or contact features, and your preferred launch date? I will confirm the scope and price before any work begins.',
+    quote:'Thanks for getting back to me. Straightforward one-page websites generally range from $250 to $500, depending on scope. Could you confirm the pages, the content you can provide, contact or booking features, and your preferred launch date by email? I will confirm the exact written price before any work begins.',
     meeting:'Thanks for getting back to me. I handle website consultations by email so we can keep the details in writing. Could you send the pages, features, and preferred launch date you have in mind? I can follow up with a written proposal.',
     interested:'Thanks for your interest. I can prepare a website preview and written proposal by email. Please send your existing website (if any), preferred pages, and any features you need.',
     acceptance:'Thanks for your reply. I will verify the previously approved quote, the agreed scope and any payment before confirming the project and next steps by email.',
