@@ -4,6 +4,7 @@ import {delegation} from './delegation-api.mjs'
 import {purchaseReview} from './purchase-review.mjs'
 import {businessOps} from './business-ops.mjs';
 import {scheduleDailyBusinessReview} from './daily-private-work.mjs';
+import {reasonDaily} from './daily-reasoning.mjs';
 import {proactiveReview,recordProactiveReview} from './proactive.mjs'
 import {review as reviewDraft,privateMedia} from './review.mjs'
 import {prefs,reminders} from './phase4.mjs'
@@ -1937,7 +1938,7 @@ export function createApp(options = {}) {
       }
     });
     const saved = await store.read(today);
-    const dailyPrivateWork = gate.hosted && dailyQueue ? await scheduleDailyBusinessReview({queue:dailyQueue,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn())}) : null;
+    const dailyPrivateWork = gate.hosted && dailyQueue ? await scheduleDailyBusinessReview({queue:dailyQueue,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn()),reasoner:env.JARVIS_ADAPTIVE_DAILY_PLAN==='true'?history=>reasonDaily({store,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn()),history,fetchImpl,headers:requestHeaders}):null}) : null;
     return {
       dailyPrivateWork,
       skipped: false,
