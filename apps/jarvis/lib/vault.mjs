@@ -88,7 +88,7 @@ export function connectionGuide(env = {}, vault = {}) {
   const set = value => Boolean(clean(value));
   const ready = {
     postal: set(live.JARVIS_POSTAL_ADDRESS),
-    inbox: set(live.JARVIS_AGENCY_INBOX),
+    inbox: set(live.JARVIS_AGENCY_INBOX) || live.JARVIS_GMAIL_BRIDGE_ENABLED === "true",
     fromEmail: set(live.RESEND_FROM_EMAIL),
     composio: set(live.COMPOSIO_API_KEY),
     shopify: set(live.SHOPIFY_ADMIN_TOKEN),
@@ -117,7 +117,7 @@ export function connectionGuide(env = {}, vault = {}) {
           : "Authorize Gmail through Composio, or save the agency inbox and From email. Replies stay unread until one path is complete.",
       authUrl: LINKS.composioAuth,
       fields: ["composioKey", "inbox", "fromEmail"],
-      note: "Prefer Composio OAuth for Gmail. A paid plan is not required for this connection path.",
+      note: live.JARVIS_GMAIL_BRIDGE_ENABLED === "true" ? "Existing Gmail connector handoff configured. Connection tests report whether its verified check is fresh; no unrelated personal mail is imported." : "Prefer Composio OAuth for Gmail. A paid plan is not required for this connection path.",
     },
     {
       id: "shopify",

@@ -52,6 +52,7 @@ import { salesStatus, salesDraft, approveSalesConcept, salesPreviewForToken, sal
 import { estimateSpeechCents, modelChain, openUsage, recordSpend, recordSpendAlerts, releaseSpend, routeJarvisTurn, spendCeiling } from "./routing.mjs";
 import { createRedisStore } from "./redisStore.mjs";
 import { createSupabaseStore, supabaseCredentials } from "./supabaseStore.mjs";
+import { pullGmailBridge } from "./gmailBridge.mjs";
 import { BUSINESSES, createStore, defaultGates } from "./store.mjs";
 import { createLimiter } from "./limits.mjs";
 import { commitApprovedSandbox } from "./gitGate.mjs";
@@ -297,6 +298,15 @@ export function createApp(options = {}) {
     : redis
       ? createRedisStore({ url: redis.url, token: redis.token, fetchImpl })
       : createStore(dataDir));
+  const bridgeStore = options.gmailBridgeStore ?? (database && store.mode === "supabase" && env.JARVIS_GMAIL_BRIDGE_ENABLED === "true"
+    ? createSupabaseStore({url:database.url,key:database.key,fetchImpl,id:"agency-gmail-bridge-v1"}) : null);
+  async function pullInbox(live,seen,now,previous,force=false) {
+    let direct;
+    try { direct=await pullAgencyInbox({env:live,fetchImpl,seen}); }
+    catch(error){if(!bridgeStore)throw error;}
+    if(direct?.connected || !bridgeStore)return direct;
+    return pullGmailBridge({queue:bridgeStore,day:dayKey(now),seen,now,previous,force});
+  }
   const books = database ? ledger(database,fetchImpl) : null;
   const tradingDir = options.tradingDir ?? join(dataDir, "trading");
   const tradingStore = options.tradingStore ?? createTradingStore({ directory: tradingDir, now: nowFn });
@@ -1311,10 +1321,10 @@ export function createApp(options = {}) {
         const state = await store.read(today);
         const live = applyVault(env, state.vault);
         const [shop, growth, redis, phone, mail, inbox] = await Promise.all([
-          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
+          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullInbox(live,new Set(),now,null,true),
         ]);
         const verified = {
-          gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+          gmail: { configured: Boolean(bridgeStore || live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
           redis,
           resend: mail,
           twilio: phone,
@@ -1356,10 +1366,10 @@ export function createApp(options = {}) {
         const current = await store.read(today);
         const live = applyVault(env, current.vault);
         const [shop, growth, redis, phone, mail, inbox] = await Promise.all([
-          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullAgencyInbox({ env: live, fetchImpl, seen: new Set() }),
+          readShopify(live, fetchImpl), readBuxme(live, fetchImpl), probeRedis(live, fetchImpl), probeTwilio(live, fetchImpl), probeResend(live, fetchImpl), pullInbox(live,new Set(),now,null,true),
         ]);
         const verified = {
-          gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+          gmail: { configured: Boolean(bridgeStore || live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: inbox.connected === true, reason: inbox.reason || (inbox.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
           redis, resend: mail, twilio: phone,
           shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
           stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
@@ -1642,7 +1652,7 @@ export function createApp(options = {}) {
     const current = await store.read(today);
     const live = applyVault(env, current.vault);
     const seen = new Set((current.inbox ?? []).map(item => item.messageId));
-    const pulled = await pullAgencyInbox({ env: live, fetchImpl, seen });
+    const pulled = await pullInbox(live,seen,now,current.settings?.gmailBridgeCheck,trigger !== "hosted");
     const durable = Boolean(redisCredentials(env)) || store.mode === "redis" || store.mode === "supabase";
     const once = pulled.connected ? await applyEvents(pulled.events) : { created: 0, duplicates: 0, drafts: [] };
     const twice = pulled.connected ? await applyEvents(pulled.events) : { duplicates: 0 };
@@ -1679,7 +1689,13 @@ export function createApp(options = {}) {
         state.settings.lastRouteOk = !(found.retry?.length) && !found.error;
         if (found.advanced) state.settings.researchCursor = (plan.cursor + found.advanced) % plan.count;
       }
-      const sent = await deliverOutreach(state, live, fetchImpl, now);
+      const unresolved = pulled.bridgeCheck ? pulled.events.filter(e => !(state.inbox||[]).some(m=>m.messageId===e.messageId)).length : 0;
+      if (pulled.bridgeCheck) state.settings.gmailBridgeCheck={...pulled.bridgeCheck,remaining:(pulled.remaining||0)+unresolved};
+      let sent;
+      if(bridgeStore && (!pulled.connected || unresolved>0 || (pulled.remaining||0)>0)){
+        sent={sent:false,reason:"Gmail handoff is stale, unavailable or has pending replies; outreach is paused until opt-outs can be checked."};
+        state.settings.lastOutreach=sent;
+      }else sent=await deliverOutreach(state, live, fetchImpl, now);
       const nextPlace = nextResearch({ settings: { researchCursor: state.settings.researchCursor || 0 } }, 1).places[0];
       const discovered = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true).length;
       const evidence = assessResearch({
@@ -1708,7 +1724,7 @@ export function createApp(options = {}) {
             return queued.length ? `${base} Retry queued: ${queued.join(", ")}.` : base;
           })(),
         },
-        gmail: { configured: Boolean(live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
+        gmail: { configured: Boolean(bridgeStore || live.COMPOSIO_API_KEY?.trim() || (live.RESEND_API_KEY?.trim() && live.JARVIS_AGENCY_INBOX?.trim())), connected: pulled.connected === true, reason: pulled.reason || (pulled.connected ? "The agency inbox answered." : "Agency inbox is not connected.") },
         redis, resend: mail, twilio: phone,
         shopify: { configured: Boolean(live.SHOPIFY_ADMIN_TOKEN?.trim()), connected: shop.connected === true, reason: shop.reason },
         stripe: { configured: Boolean(live.STRIPE_SECRET_KEY?.trim()), connected: growth.connected === true, reason: growth.reason },
