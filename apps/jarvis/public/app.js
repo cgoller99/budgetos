@@ -1675,10 +1675,7 @@ function renderPanel() {
       el("p", { class: "muted" }, ["Buxme marketing drafts and recorded publishing status. Drafts are not counted as published."]),
       el("article", { class: "item" }, [
         el("h3", {}, ["Buxme native video draft"]),
-        button("Refresh video draft", async () => {
-          try { state.marketingReview = (await api("/api/marketing-review")).review; } catch (e) { state.error = e.message; }
-          render();
-        }),
+        button("Refresh video draft", loadMarketingReview),
         ...(state.marketingReview ? [
           el("p", {}, [state.marketingReview.draft.caption]),
           el("p", {class:"muted"}, ["Instagram @buxmeapp · " + formatTime(state.marketingReview.draft.publishAt) + " · AI disclosure enabled · quoted 0 credits"]),
@@ -1807,7 +1804,7 @@ function renderPanel() {
 function stat(label, value, detail) {
   return el("article", { class: "stat" }, [el("h2", {}, [label]), el("strong", {}, [String(value)]), el("p", { class: "muted" }, [detail])]);
 }
-const PHONE_TABS = ["Command", "Activity", "Businesses", "Inbox", "Settings"];
+const PHONE_TABS = ["Command", "Activity", "Businesses", "Marketing", "Inbox", "Settings"];
 function phoneMode() {
   return window.matchMedia("(max-width: 899px)").matches;
 }
@@ -2102,7 +2099,13 @@ function renderInbox() {
     ...(state.desk?.calls || []).slice(-4).map(call => el("p", {}, [call.note || call.status || "Call recorded"])),
   ]);
 }
+async function loadMarketingReview() {
+  try { state.marketingReview = (await api("/api/marketing-review")).review; }
+  catch (e) { state.error = e.message; }
+  render();
+}
 function renderPhone() {
+  if (state.phoneTab === "Marketing") return renderPanel();
   if (state.phoneTab === "Activity") return renderActivity();
   if (state.phoneTab === "Businesses") return renderPhoneBusinesses();
   if (state.phoneTab === "Inbox") return renderInbox();
@@ -2163,14 +2166,15 @@ function render() {
         type: "button",
         class: "dock-tab",
         "aria-current": (state.phoneTab || "Command") === tab ? "page" : null,
-        onclick: () => {
+        onclick: async () => {
           state.phoneTab = tab;
-          state.section = tab === "Settings" ? "Settings" : "Home";
+          state.section = tab === "Settings" ? "Settings" : tab === "Marketing" ? "Marketing" : "Home";
           state.error = "";
           state.notice = "";
           render();
+          if (tab === "Marketing") await loadMarketingReview();
         },
-      }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab])]))),
+      }, [el("span", { class: "dock-icon", "aria-hidden": "true" }, [{ Command: "◎", Activity: "☰", Businesses: "◇", Inbox: "✉", Settings: "⚙" }[tab] || "•"]), el("span", {}, [tab === "Businesses" ? "Business" : tab])]))),
     ]));
     bindHologram(document.querySelector(".phone-core canvas"));
     const thread = document.querySelector(".thread");
@@ -2197,6 +2201,7 @@ function render() {
           state.error = "";
           state.notice = "";
           render();
+          if (item.id === "Marketing") { await loadMarketingReview(); return; }
           if (item.id === "Memory") {
             try { state.memoryRows = (await api("/api/memory")).memory || []; render(); }
             catch (error) { state.error = error.message; render(); }
