@@ -1,7 +1,8 @@
-﻿import {verify,createHash} from 'node:crypto'
+import {verify,createHash} from 'node:crypto'
 const fields=['slot','postId','revision','publicationId','account','caption','sha256','publishAt','credits','aiDisclosure','at']
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export function marketingBytes(owner,d){return Buffer.from(JSON.stringify(['marketing-review-v1',owner,...fields.map(k=>d[k])]))}
+export function deliveryBytes(owner,d){return Buffer.from(JSON.stringify(['marketing-delivery-v1',owner,d.digest,d.postId,d.publicationId,d.state,d.postUrl,d.at]))}
 export function reviewDigest(owner,d){return createHash('sha256').update(marketingBytes(owner,d)).digest('hex')}
 function valid(d){
  if(!d||Object.keys(d).sort().join(',')!==fields.slice().sort().join(','))return false
@@ -43,6 +44,35 @@ export async function marketingReview({request,access,store,day,env,json,readJso
    })
    return json({owner,review:row(saved),publicationStarted:false})
   }catch(e){return json({error:'Draft changed, expired or unavailable'},e.status===503?503:409)}
+ }
+ if(b?.action==='authorize_publication'){
+  if(Object.keys(b).sort().join(',')!=='action,digest,publicAcknowledged,reviewed'||b.reviewed!==true||b.publicAcknowledged!==true||!/^[a-f0-9]{64}$/.test(b.digest))return json({},400)
+  try{
+   const saved=await store.update(day,s=>{
+    const old=row(s)
+    if(!old||old.digest!==b.digest||Date.parse(old.draft.publishAt)<=Date.now())throw Error('Stale or expired authorization')
+    if(old.state==='publication_authorized')return
+    if(old.state!=='approved'||!old.approvedAt)throw Error('Quality review required')
+    old.state='publication_authorized';old.publicationAuthorizedAt=new Date().toISOString()
+   })
+   return json({owner,review:row(saved),publicationStarted:false})
+  }catch(e){return json({error:'Review required, draft changed, expired or unavailable'},e.status===503?503:409)}
+ }
+ if(b?.action==='record_publication'){
+  const d=b.delivery
+  const states=['attempted','provider-response','submission-unconfirmed','draft','scheduled','submitted','inProgress','completed','failed','cancelled','reconciliationRequired','refused']
+  if(!d||Object.keys(d).sort().join(',')!=='at,digest,postId,postUrl,publicationId,state'||!states.includes(d.state)||!Number.isSafeInteger(d.at)||d.at>Date.now()+90000||!uuid.test(d.postId)||!uuid.test(d.publicationId)||!/^[a-f0-9]{64}$/.test(d.digest)||!(d.postUrl===null||typeof d.postUrl==='string'&&/^https:\/\/(www\.)?instagram\.com\//.test(d.postUrl)))return json({},400)
+  try{if(!verify(null,deliveryBytes(owner,d),Buffer.from(env.JARVIS_PC_PUBLIC_KEY,'base64'),Buffer.from(b.signature,'base64')))return json({},403)}catch{return json({},403)}
+  try{
+   const saved=await store.update(day,s=>{
+    const old=row(s)
+    if(!old||old.state!=='publication_authorized'||old.digest!==d.digest||old.draft.postId!==d.postId||old.draft.publicationId!==d.publicationId)throw Error('Publication identity mismatch')
+    if(old.delivery&&old.delivery.at>=d.at)return
+    if(old.delivery?.state==='completed'&&d.state!=='completed')throw Error('Cannot downgrade completion')
+    old.delivery=d
+   })
+   return json({owner,review:row(saved)})
+  }catch(e){return json({error:'Publication receipt rejected'},e.status===503?503:409)}
  }
  return json({},400)
 }
