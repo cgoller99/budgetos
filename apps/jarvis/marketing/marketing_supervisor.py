@@ -1,4 +1,4 @@
-﻿"""Windows scheduled JARVIS marketing runner. Drafts only; publication is never enabled."""
+"""Windows scheduled JARVIS marketing runner. Drafts only; publication is never enabled."""
 from pathlib import Path
 from datetime import datetime, timezone
 import json, os, subprocess, sys
@@ -12,6 +12,8 @@ def status(state,**info):
     os.replace(tmp,p)
 
 def main():
+    # Reconcile expired, never-submitted drafts before planning another slot.
+    subprocess.run([sys.executable,str(ROOT/"expired_draft.py")],check=True,timeout=120)
     # Run bounded content generation first. Never skip its error or duplicate protection.
     subprocess.run([sys.executable,str(ROOT/"marketing_queue.py")],check=True,timeout=300)
     jobs=[load(p) for p in sorted((ROOT/"queue").glob("????-??-??-??.json"))]
