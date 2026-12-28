@@ -47,8 +47,8 @@ const MODEL_PRICE_PER_MILLION = {
   "google/gemini-3.8-flash": [0.75, 3.75],
 };
 const UNKNOWN_PRICE_PER_MILLION = [15, 75];
-// openai/tts-1 is listed at $15 per million characters. gpt-4o-mini-tts is not in the catalog.
-const SPEECH_CENTS_PER_MILLION_CHARS = 1500;
+// Eleven Flash v2.5: $40 per million input characters, rounded up per request.
+const SPEECH_CENTS_PER_MILLION_CHARS = 4000;
 
 const NO_TEMPERATURE = new Set([
   MODEL_CATALOG.conversation,
@@ -291,7 +291,7 @@ export function estimateSpendCents(tokens, model) {
   return Math.max(1, Math.ceil((prompt * input + completion * output) / 10_000));
 }
 
-/** Spoken replies are billed per character at the listed openai/tts-1 rate. */
+/** Spoken replies are billed per character at the verified Eleven Flash v2.5 rate. */
 export function estimateSpeechCents(characters) {
   const count = Math.max(0, Number(characters) || 0);
   if (!count) return 0;

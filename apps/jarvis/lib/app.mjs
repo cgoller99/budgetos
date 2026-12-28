@@ -1160,94 +1160,62 @@ export function createApp(options = {}) {
       if (request.method === "POST" && path === "/api/speech") {
         const cred = gatewayCredential(env, request.headers);
         const day = dayKey(new Date(nowFn()));
-        const before = await store.read(day);
-        const priorUsage = openUsage(before.usage, new Date(nowFn()));
-        const link = connectionFor(env, priorUsage, new Date(nowFn()), request.headers);
-        if (!neuralSpeechAllowed(env, cred, link)) {
-          const capped = link.cap?.authorized === true && priorUsage.requests >= link.cap.cap;
-          return json({ error: link.reason || "Neural voice unavailable. Connect AI Gateway under the daily and monthly ceilings. Device speech still works.", fallback: "browser" }, capped ? 429 : 503);
-        }
         const body = await readJson(request);
         const transcript = String(body.text ?? "").trim();
         if (!transcript || transcript.length > 2400) return json({ error: "Speech text must be 1 to 2400 characters.", fallback: "browser" }, 400);
-        const speed = Math.max(0.75, Math.min(1.25, Number(body.speed) || 1));
-        let reserved = false;
+        // Use the current Gateway speech protocol, not the unsupported OpenAI-compatible route.
+        // Fixed stock British voice and known character price; stale environment overrides cannot change billing.
+        const model = "elevenlabs/eleven-flash-v2.5", voice = "JBFqnCBsd6RMkjVDRZzb";
+        const id = randomUUID(), quote = estimateSpeechCents(transcript.length);
+        let reserved = false, status = 429, reason = "Daily or monthly model limit reached.";
         await store.update(day, current => {
+          reserved = false;
           const usage = openUsage(current.usage, new Date(nowFn()));
           current.usage = usage;
-          const quote = estimateSpeechCents(transcript.length);
+          const link = connectionFor(env, usage, new Date(nowFn()), request.headers);
+          if (!neuralSpeechAllowed(env, cred, link)) { status = link.cap?.authorized === true && usage.requests >= link.cap.cap ? 429 : 503; reason = link.reason || "Neural voice unavailable."; return; }
+          if (usage.speechHold && usage.speechHold.until > nowFn()) { reason = "Another speech request is already in progress."; return; }
           const dailyRoom = (link.ceiling?.cents || 0) - (Number(usage.spendCents) || 0);
           const monthRoom = (link.ceiling?.monthlyCents || 0) - (Number(usage.monthSpendCents) || 0);
           if (usage.requests >= link.cap.cap || quote > dailyRoom || quote > monthRoom) return;
           usage.requests += 1;
           recordSpend(usage, quote, "voice");
-          usage.speechHoldCents = quote;
+          usage.speechHold = { id, until: nowFn()+30000 };
           reserved = true;
         });
-        if (!reserved) return json({ error: "Daily model cap is used, so neural voice is paused. Device speech still works.", fallback: "browser" }, 429);
-        const release = async (error) => {
-          await store.update(day, current => {
-            if (current.usage?.requests > 0) current.usage.requests -= 1;
-            if (current.usage?.speechHoldCents) {
-              releaseSpend(current.usage, current.usage.speechHoldCents, "voice");
-              current.usage.speechHoldCents = 0;
-            }
-            current.voiceDiagnostics = {
-              at: new Date(nowFn()).toISOString(),
-              ok: false,
-              engine: "neural",
-              bytes: 0,
-              error: String(error).slice(0, 180),
-            };
-          });
-        };
-        let response;
+        if (!reserved) return json({ error: reason, fallback: "browser" }, status);
+        let bytes, error = "", rejected = false;
         try {
-          response = await fetchImpl("https://ai-gateway.vercel.sh/v1/audio/speech", {
+          const response = await fetchImpl("https://ai-gateway.vercel.sh/v4/ai/speech-model", {
             method: "POST",
-            headers: gatewayHeaders(cred),
-            body: JSON.stringify({
-              model: env.JARVIS_SPEECH_MODEL?.trim() || "openai/gpt-4o-mini-tts",
-              voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
-              input: transcript,
-              speed,
-              instructions: "You are Jarvis, Christian's chief of staff. British male baritone, refined accent, unhurried pace, and expression that follows the sentence. Dry when he is joking. Do not rush, do not sound like a call centre, and do not imitate a named actor.",
-              response_format: "mp3",
-            }),
-            signal: AbortSignal.timeout(20000),
+            headers: { ...gatewayHeaders(cred), "ai-speech-model-specification-version": "4", "ai-model-id": model },
+            body: JSON.stringify({ text: transcript, voice, outputFormat: "mp3" }),
+            signal: AbortSignal.timeout(10000),
           });
-        } catch (error) {
-          await release(error.message || error);
-          return json({ error: "Neural voice did not answer. Device speech will be used.", fallback: "browser" }, 502);
-        }
-        const bytes = new Uint8Array(await response.arrayBuffer());
-        const type = response.headers.get("content-type") || "";
-        if (!response.ok || !type.includes("audio") || bytes.length < 64) {
-          await release(`Provider returned ${response.status} ${type || "no content type"}.`);
-          return json({ error: "Neural voice did not return audio. Device speech will be used.", fallback: "browser" }, 502);
-        }
-        await store.update(day, current => {
-          if (current.usage) {
-            current.usage.speechHoldCents = 0;
-            recordSpendAlerts(current.usage, spendCeiling(env).monthlyCents, new Date(nowFn()));
+          if (!response.ok) {
+            rejected = [400,401,403,404,422,429].includes(response.status);
+            throw Error("Provider returned HTTP "+response.status);
           }
-          current.voiceDiagnostics = {
-            at: new Date(nowFn()).toISOString(),
-            ok: true,
-            engine: "neural",
-            voice: env.JARVIS_SPEECH_VOICE?.trim() || "fable",
-            bytes: bytes.length,
-            error: "",
-          };
+          const result = await response.json();
+          if (typeof result.audio !== "string" || result.audio.length > 8000000) throw Error("Invalid speech response");
+          bytes = Buffer.from(result.audio, "base64");
+          if (bytes.length < 64 || !(bytes.subarray(0,3).toString() === "ID3" || (bytes[0] === 255 && (bytes[1] & 224) === 224))) throw Error("Invalid MP3 speech audio");
+        } catch (e) { error = e instanceof Error ? e.message.slice(0,120) : "Speech failed"; }
+        await store.update(day, current => {
+          const u = current.usage;
+          if (u?.speechHold?.id === id) {
+            delete u.speechHold;
+            // Keep the reservation on ambiguous provider failures; a timeout may already have billed.
+            if (rejected) {
+              u.requests = Math.max(0, u.requests-1);
+              releaseSpend(u, quote, "voice");
+            }
+            recordSpendAlerts(u, spendCeiling(env).monthlyCents, new Date(nowFn()));
+          }
+          current.voiceDiagnostics = { at: new Date(nowFn()).toISOString(), ok: !error, engine: "neural", voice: "ElevenLabs George", bytes: bytes?.length || 0, error };
         });
-        return new Response(bytes, {
-          headers: {
-            "Content-Type": "audio/mpeg",
-            "Cache-Control": "no-store",
-            "X-Content-Type-Options": "nosniff",
-            "X-Jarvis-Audio-Bytes": String(bytes.length),
-          },
-        });
+        if (error) return json({ error: "Neural voice unavailable. Device speech will be used.", fallback: "browser" }, 502);
+        return new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Jarvis-Audio-Bytes": String(bytes.length), "X-Jarvis-Voice": "elevenlabs-george" } });
       }
       if(request.method==="GET"&&path==="/api/proactive"){
         if(access?.buxme!=="required"||!access.userId)return json({error:"Owner access required"},403);

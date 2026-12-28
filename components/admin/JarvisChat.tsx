@@ -61,7 +61,7 @@ export function JarvisChat() {
     audioRef.current?.pause();
     audioRef.current = null;
     try {
-      const response = await fetch("/api/admin/jarvis-speech", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: message.slice(0, 2400) }) });
+      const response = await fetch("/jarvis/api/speech", { method: "POST", headers: { "Content-Type": "application/json", "x-jarvis-client": "dashboard" }, body: JSON.stringify({ text: message.slice(0, 2400) }) });
       if (!response.ok) {
         const details = await response.json().catch(() => null) as { error?: string } | null;
         setError(details?.error || "Neural voice unavailable. Check Vercel AI Gateway speech access.");

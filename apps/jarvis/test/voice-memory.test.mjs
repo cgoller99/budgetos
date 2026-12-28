@@ -22,7 +22,7 @@ test("neural speech without a gateway returns no audio and spends nothing", asyn
   assert.equal(body.fallback, "browser");
 });
 
-test("neural speech returns provider audio bytes and releases the cap when audio is missing", async () => {
+test("neural speech uses documented Gateway protocol, retains budget on uncertain failures", async () => {
   const dir = await mkdtemp(join(tmpdir(), "jarvis-voice-"));
   const mp3 = new Uint8Array(128);
   mp3.set([0x49, 0x44, 0x33]);
@@ -31,9 +31,13 @@ test("neural speech returns provider audio bytes and releases the cap when audio
     dataDir: dir,
     env: { AI_GATEWAY_API_KEY: "test-gateway-key", JARVIS_DAILY_REQUEST_CAP: "2" },
     now: () => Date.parse("2026-12-01T15:00:00Z"),
-    fetchImpl: async () => {
+    fetchImpl: async (url,opts) => {
       calls += 1;
-      if (calls === 1) return new Response(mp3, { status: 200, headers: { "content-type": "audio/mpeg" } });
+      assert.equal(url,"https://ai-gateway.vercel.sh/v4/ai/speech-model");
+      assert.equal(opts.headers["ai-model-id"],"elevenlabs/eleven-flash-v2.5");
+      assert.equal(opts.headers["ai-speech-model-specification-version"],"4");
+      assert.equal(JSON.parse(opts.body).voice,"JBFqnCBsd6RMkjVDRZzb");
+      if (calls === 1) return new Response(JSON.stringify({audio:Buffer.from(mp3).toString("base64")}), { status: 200, headers: { "content-type": "application/json" } });
       return new Response(JSON.stringify({ error: "nope" }), { status: 500, headers: { "content-type": "application/json" } });
     },
   });
@@ -55,7 +59,9 @@ test("neural speech returns provider audio bytes and releases the cap when audio
   }), access);
   assert.equal(failed.status, 502);
   const after = await (await local.handle(new Request("http://local/api/voice/diagnostics"), access)).json();
-  assert.equal(after.requests, 1);
+  assert.equal(after.requests, 2);
+  const capped=await local.handle(new Request("http://local/api/speech",{method:"POST",headers,body:JSON.stringify({text:"No third call"})}),access);
+  assert.equal(capped.status,429); assert.equal(calls,2);
   assert.equal(after.last.ok, false);
 });
 
