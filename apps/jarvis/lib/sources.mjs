@@ -122,6 +122,32 @@ export async function readSupplierAvailability(env = {}, fetchImpl = fetch) {
   }
 }
 
+// Only aggregate tracked Shopify inventory. Availability here is not supplier fulfillment.
+function productInventory(raw,partial) {
+ if(!Array.isArray(raw))return {status:"unavailable",activeProducts:null,stockedProducts:null,outOfStockDeniedProducts:null,oversellRiskProducts:null,unverifiedProducts:null};
+ const r={status:partial?"partial":"complete",activeProducts:0,stockedProducts:0,outOfStockDeniedProducts:0,oversellRiskProducts:0,unverifiedProducts:0};
+ for(const p of raw.slice(0,20)){
+  if(!p||!["active","draft","archived"].includes(p.status)){r.status="partial";continue}
+  if(p.status!=="active")continue;
+  r.activeProducts++;
+  const vs=Array.isArray(p.variants)?p.variants:[];
+  const known=v=>v&&typeof v.inventory_management==="string"&&!!v.inventory_management.trim()&&Number.isSafeInteger(v.inventory_quantity)&&["deny","continue"].includes(v.inventory_policy);
+  if(vs.some(v=>known(v)&&v.inventory_quantity>0))r.stockedProducts++;
+  if(vs.length&&vs.every(v=>known(v)&&v.inventory_quantity<=0&&v.inventory_policy==="deny"))r.outOfStockDeniedProducts++;
+  if(vs.some(v=>v?.inventory_policy==="continue"&&(!known(v)||v.inventory_quantity<=0)))r.oversellRiskProducts++;
+  if(!vs.length||vs.some(v=>!known(v)))r.unverifiedProducts++;
+ }
+ return r;
+}
+function countInventory(snapshot) {
+ const item=snapshot?.inventory;
+ if(!item||!["complete","partial"].includes(item.status)||!Number.isSafeInteger(item.activeProducts)||item.activeProducts<0||item.activeProducts>20)return productInventory(null,false);
+ const keys=["stockedProducts","outOfStockDeniedProducts","oversellRiskProducts","unverifiedProducts"];
+ if(keys.some(k=>!Number.isSafeInteger(item[k])||item[k]<0||item[k]>item.activeProducts))return productInventory(null,false);
+ return Object.fromEntries([["status",item.status],["activeProducts",item.activeProducts],...keys.map(k=>[k,item[k]])]);
+}
+const awaitingFulfillment=o=>["unfulfilled","partial"].includes(o.fulfillment);
+
 export async function readShopify(env = {}, fetchImpl = fetch) {
   const shop = String(env.SHOPIFY_STORE_DOMAIN || STORE).trim().toLowerCase();
   if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop)) {
@@ -143,8 +169,10 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   if (!response?.ok || typeof response.json !== "function") {
     return { connected: false, shop, products: [], reason: `Shopify returned ${response?.status || "no status"}. No product or margin was invented.` };
   }
-  const body = await response.json();
-  const products = (Array.isArray(body?.products) ? body.products : []).slice(0, 20).map(product => ({
+  let body;try{body=await response.json()}catch{return {connected:false,shop,products:[],reason:"Shopify product response unreadable. Inventory and margin unknown."}}
+  if(!Array.isArray(body?.products))return {connected:false,shop,products:[],reason:"Shopify product response unreadable. Inventory and margin unknown."};
+  const inventory=productInventory(body.products,body.products.length>=20||!!response.headers?.get?.("link"));
+  const products = body.products.slice(0, 20).map(product => ({
     title: clip(product?.title).slice(0, 140),
     status: clip(product?.status).slice(0, 20),
     price: clip(product?.variants?.[0]?.price).slice(0, 20),
@@ -166,14 +194,14 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     });
     if (ordersResponse?.ok && typeof ordersResponse.json === "function") {
       const orderBody = await ordersResponse.json();
-      if(!Array.isArray(orderBody?.orders)||orderBody.orders.some(o=>!o||typeof o.name!=="string"||!o.name.trim()||!(o.fulfillment_status===null||typeof o.fulfillment_status==="string"))) throw Error("Unreadable order response");
+      if(!Array.isArray(orderBody?.orders)||orderBody.orders.some(o=>!o||typeof o.name!=="string"||!o.name.trim()||!(o.fulfillment_status===null||["unfulfilled","partial","fulfilled","restocked"].includes(o.fulfillment_status)))) throw Error("Unreadable order response");
       orderReadStatus=(orderBody.orders.length>=20||ordersResponse.headers?.get?.("link"))?"partial":"complete";
       openOrders = orderBody.orders.slice(0, 20).map(order => ({
         name: clip(order?.name).slice(0, 20),
         financial: clip(order?.financial_status).slice(0, 20),
         fulfillment: clip(order?.fulfillment_status || "unfulfilled").slice(0, 20),
       })).filter(order => order.name);
-      const waiting = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
+      const waiting = openOrders.filter(awaitingFulfillment).length;
       ordersNote = openOrders.length
         ? `${openOrders.length} open order${openOrders.length === 1 ? "" : "s"} on file, ${waiting} unfulfilled. Customer details were not stored. Nothing was purchased or fulfilled.`
         : orderReadStatus==="complete" ? "Shopify returned no open orders. Nothing was purchased or fulfilled." : "Shopify returned no orders on this page; total unknown.";
@@ -193,7 +221,9 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   } else {
     reason = `Shopify returned ${products.length} product${products.length === 1 ? "" : "s"}. The red V410 supplier cost ${cost != null ? `is recorded as ${costRaw}, but the listing was not found` : "is not recorded"}, so margin is unknown. Nothing was published.`;
   }
-  const unfulfilled = openOrders.filter(order => order.fulfillment === "unfulfilled").length;
+  const unfulfilled = openOrders.filter(awaitingFulfillment).length;
+  const paidAwaitingFulfillment=openOrders.filter(o=>awaitingFulfillment(o)&&o.financial==="paid").length;
+  const financialKnown=openOrders.every(o=>["pending","authorized","partially_paid","paid","partially_refunded","refunded","voided","expired"].includes(o.financial));
   const active = products.some(product => product.status === "active");
   const successful = active && supplier.verified && cost != null && shipping != null;
   const evidenceNote = successful
@@ -203,6 +233,7 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     connected: true,
     shop,
     products,
+    inventory,
     cost,
     shipping,
     supplierVerified: supplier.verified,
@@ -211,6 +242,7 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
     orderReadStatus,
     openOrders: orderReadStatus==="complete" ? openOrders.length : null,
     unfulfilled: orderReadStatus==="complete" ? unfulfilled : null,
+    paidAwaitingFulfillment: orderReadStatus==="complete"&&financialKnown ? paidAwaitingFulfillment : null,
     reason: `${reason} ${ordersNote} ${evidenceNote}`,
   };
 }
@@ -253,11 +285,13 @@ export function rememberSources(state, snapshot, now = new Date()) {
       connected: snapshot.drivenest?.connected === true,
       successful: snapshot.drivenest?.successful === true,
       supplierVerified: snapshot.drivenest?.supplierVerified === true,
+      inventory: countInventory(snapshot.drivenest),
       shipping: parseMoney(snapshot.drivenest?.shipping),
       cost: parseMoney(snapshot.drivenest?.cost),
       orderReadStatus: ["complete","partial"].includes(snapshot.drivenest?.orderReadStatus) ? snapshot.drivenest.orderReadStatus : "unavailable",
       openOrders: snapshot.drivenest?.orderReadStatus==="complete" && Number.isSafeInteger(snapshot.drivenest?.openOrders) && snapshot.drivenest.openOrders>=0 ? snapshot.drivenest.openOrders : null,
       unfulfilled: snapshot.drivenest?.orderReadStatus==="complete" && Number.isSafeInteger(snapshot.drivenest?.unfulfilled) && snapshot.drivenest.unfulfilled>=0 ? snapshot.drivenest.unfulfilled : null,
+      paidAwaitingFulfillment: snapshot.drivenest?.orderReadStatus==="complete" && Number.isSafeInteger(snapshot.drivenest?.paidAwaitingFulfillment) && snapshot.drivenest.paidAwaitingFulfillment>=0 && Number.isSafeInteger(snapshot.drivenest?.unfulfilled) && snapshot.drivenest.paidAwaitingFulfillment<=snapshot.drivenest.unfulfilled ? snapshot.drivenest.paidAwaitingFulfillment : null,
       reason: clip(snapshot.drivenest?.reason),
     },
     outreach: { ready: snapshot.outreach?.ready === true, reason: clip(snapshot.outreach?.reason) },
