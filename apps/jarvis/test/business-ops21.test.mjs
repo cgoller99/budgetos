@@ -73,7 +73,7 @@ test('live dashboard wiring parses and preserves trading and voice strings',()=>
 
 test('scheduled demo creation does not evict owner memory',async()=>{
  const {prepareAgencyDemos}=await import('../lib/planner.mjs');
- const s={memory:Array.from({length:60},(_,i)=>({id:'owner'+i,owner:'owner',text:'note '+i})),leads:[{id:'test',business:'website-agency',stage:'discovered',name:'Fixture business'}]};
+ const s={memory:Array.from({length:60},(_,i)=>({id:'owner'+i,owner:'owner',text:'note '+i})),leads:[{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',business:'website-agency',stage:'discovered',name:'Fixture business',email:'fixture@example.com',sourceUrl:'https://www.openstreetmap.org/node/123',evidence:'No website matched Fixture business.'}]};
  assert.equal(prepareAgencyDemos(s,now).length,1);assert.equal(s.memory.filter(r=>r.owner==='owner').length,60);
 });
 

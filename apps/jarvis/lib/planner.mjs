@@ -3,6 +3,7 @@ import { pickupDelay } from "./inbox.mjs";
 import { nextResearch } from "./places.mjs";
 import { DAILY_RESEARCH_TARGET } from "./sources.mjs";
 import { prepareUnsentOffers } from "./discover.mjs";
+import { salesEligibility } from "./salesDesk.mjs";
 
 const NAMES = { buxme: "Buxme", "website-agency": "Website-building agency", drivenest: "DriveNest Auto Care" };
 const etDay = value => new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(new Date(value));
@@ -65,7 +66,7 @@ export function ensureDemo(state, lead, now) {
   state.previews ??= [];
   state.drafts ??= [];
   if (state.previews.some(item => item.leadId === lead.id)) return null;
-  let draft = state.drafts.find(item => item.leadId === lead.id);
+  let draft = state.drafts.find(item => item.leadId === lead.id && item.kind === "demo");
   if (!draft) {
     draft = { id: randomUUID(), business: "website-agency", leadId: lead.id, kind: "demo", title: `Website demo for ${lead.name}`.slice(0, 120), body: `Draft demonstration for ${lead.name}. Evidence: ${lead.evidence || lead.note || "Saved from public research."}\nThis page is not launched and was not sent.`, status: "draft", externalAction: "not_performed", createdAt: new Date(now).toISOString() };
     state.drafts.push(draft);
@@ -77,7 +78,8 @@ export function ensureDemo(state, lead, now) {
 
 export function prepareAgencyDemos(state, now = new Date(), limit = 3) {
   const prepared = [];
-  const open = (state.leads ?? []).filter(lead => lead.business === "website-agency" && lead.stage === "discovered" && lead.contacted !== true);
+  const open = (state.leads ?? []).filter(lead => /^[0-9a-f-]{36}$/.test(lead.id||"") && !salesEligibility(state,lead))
+    .sort((a,b)=>Number(/No website matched/i.test(b.evidence||""))-Number(/No website matched/i.test(a.evidence||"")) || (Date.parse(b.recheckedAt||b.createdAt||"")||0)-(Date.parse(a.recheckedAt||a.createdAt||"")||0));
   for (const lead of open) {
     if (prepared.length >= limit) break;
     const demo = ensureDemo(state, lead, now);

@@ -11,9 +11,9 @@ const problem=(message,status=400)=>Object.assign(new Error(message),{status});
 const mailKey=v=>clean(v,254).toLowerCase();
 const price={total:500,deposit:250,balance:250,currency:'USD',scope:'One page, one revision; hosting separate.'};
 const pending=new Set(['sending','sent','unknown','rejected']);
-function eligibility(state,lead){
+export function salesEligibility(state,lead){
  const email=mailKey(lead.email);
- if(lead.business!=='website-agency'||!usableProspect(lead)||!mailPattern.test(email))return 'No verified public business email or checked website finding.';
+ if(lead.business!=='website-agency'||lead.stage!=='discovered'||!usableProspect(lead)||!/No website matched|unfinished|outdated|for sale/i.test(lead.evidence||'')||!mailPattern.test(email))return 'No verified public business email or checked website finding.';
  if(EXCLUSIONS.some(x=>x.test.test(lead.name)||x.test.test(email)))return 'Excluded prospect.';
  if((state.inbox||[]).some(m=>(m.optOut===true||/\b(unsubscribe|stop emailing|remove me|do not contact|opt out)\b/i.test(m.text||''))&&(mailKey(m.from).includes(email)||m.senderKey===agencyIdentity(email))))return 'Opt-out recorded.';
  if((state.leads||[]).some(l=>mailKey(l.email)===email&&(l.contacted===true||['contacted','responded','closed'].includes(l.stage))))return 'Contact or subsequent stage already recorded; review before another email.';
@@ -35,9 +35,11 @@ export function salesStatus(state,env={}){
   if(!p||!idPattern.test(p.id)||!idPattern.test(l.id)||!mailPattern.test(mailKey(l.email)))return null;
   const last=state.salesOutreach?.[l.id];
   return {id:l.id,name:clean(l.name),email:mailKey(l.email),previewId:p.id,previewPath:'/jarvis/api/sales/'+l.id+'/concept',approved:!!p.salesConceptApprovedAt,sharePath:p.salesConceptApprovedAt&&/^[A-Za-z0-9_-]{43}$/.test(p.salesToken||'')?'/jarvis/share/'+p.salesToken:null,
-   stage:l.stage,blocked:eligibility(state,l),outreach:last?{status:last.status,at:last.at}:null,price};
+   stage:l.stage,blocked:salesEligibility(state,l),outreach:last?{status:last.status,at:last.at}:null,price};
  }).filter(Boolean);
- return {leads:rows,mail:{ready:!blockers.length,blockers},payment:{ready:false,reason:'Vexora payment account and verified customer acceptance required. No charge or invoice is created.'}};
+ const eligible=(state.leads||[]).filter(l=>idPattern.test(l.id)&&!salesEligibility(state,l));
+ const eligibleUnprepared=eligible.filter(l=>!(state.previews||[]).some(p=>p.leadId===l.id)).length;
+ return {leads:rows,pipeline:{eligibleUnprepared,eligiblePrepared:eligible.length-eligibleUnprepared},mail:{ready:!blockers.length,blockers},payment:{ready:false,reason:'Vexora payment account and verified customer acceptance required. No charge or invoice is created.'}};
 }
 export function salesDraft(state,id){
  const row=salesStatus(state).leads.find(l=>l.id===id);
@@ -77,7 +79,7 @@ export async function sendSalesOutreach({store,env,fetchImpl,now,id,body}){
   const status=salesStatus(state,env);
   if(!status.mail.ready)throw problem('Missing: '+status.mail.blockers.join(', ')+'. Nothing sent.',503);
   draft=salesDraft(state,id);
-  const reason=eligibility(state,draft.lead);if(reason)throw problem(reason,409);
+  const reason=salesEligibility(state,draft.lead);if(reason)throw problem(reason,409);
   email=draft.row.email;if(mailKey(body.email)!==email)throw problem('Recipient changed. Review before sending.',409);
   if(body.previewId!==draft.preview.id||body.subject!==draft.subject||body.text!==draft.text)throw problem('Preview changed. Review before sending.',409);
   if(!draft.preview.salesConceptApprovedAt)throw problem('Review and approve the concept before outreach.',409);
