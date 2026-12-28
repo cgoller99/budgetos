@@ -18,7 +18,7 @@ test('local echo-cancelled monitor ignores noise, stops capture on sustained int
 test('playback interruption cancels both playback modes and immediately reopens recognition',()=>{
  const s=h.slice(h.indexOf(' const interrupt=()=>{'),h.indexOf(' function manual(reason)'));
  let n=0, p=0,c=0;
- const ctx={finished:false,current:()=>true,id:1,clearTimeout(){},playWatch:1,stopBarge(){},audio:{pause(){p++}},window:{speechSynthesis:{cancel(){c++}}},quiet:1,phase:{},listen(){n++}};
+ const ctx={finished:false,speechRequest:null,current:()=>true,id:1,clearTimeout(){},playWatch:1,stopBarge(){},audio:{pause(){p++}},window:{speechSynthesis:{cancel(){c++}}},quiet:1,phase:{},listen(){n++}};
  vm.runInNewContext(s+'\ninterrupt();interrupt();',ctx);
  assert.equal(n,1);assert.equal(p,1);assert.equal(c,1);assert.equal(ctx.finished,true);
 });
