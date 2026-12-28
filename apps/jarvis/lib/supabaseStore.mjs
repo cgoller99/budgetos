@@ -1,6 +1,9 @@
 import { emptyState, normalizeState } from "./store.mjs";
 
 const STATE_LIMIT = 900_000;
+// The main document includes legacy paper-research history. Preserve it while
+// allowing ordinary chat writes; other stores retain their original ceiling.
+const MAIN_STATE_LIMIT = 1_200_000;
 
 export function supabaseCredentials(env = {}) {
   const url = String(env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/$/, "");
@@ -86,7 +89,7 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
 
   async function save(state, version) {
     const body = JSON.stringify(state);
-    if (body.length > STATE_LIMIT) throw new Error("Jarvis state is too large to store.");
+    if (body.length > (id === "current" ? MAIN_STATE_LIMIT : STATE_LIMIT)) throw Object.assign(new Error("Jarvis storage capacity reached. Existing records are preserved; maintenance is required."), { status: 503 });
     const payload = { id, document: state, version, updated_at: new Date().toISOString() };
     if (version === 1) {
       return request("?select=version", {

@@ -152,3 +152,17 @@ test("projected Supabase state serves dashboard endpoints without full document 
   assert.equal(fullReads, 0, "dashboard must not retrieve the entire persisted document");
   assert.equal(projectedReads, 8);
 });
+
+test("main state above the old limit preserves paper history and accepts chat writes", async () => {
+  const db = database();
+  const store = createSupabaseStore({ url: "https://example.supabase.co", key, fetchImpl: db.fetchImpl });
+  const legacy = "x".repeat(899_000);
+  await store.update(day, state => { state.settings.aiPaperStudy = { history: legacy }; });
+  await store.update(day, state => { state.messages.push({ role: "user", content: "hello".repeat(500) }); });
+  const saved = await store.read(day);
+  assert.ok(JSON.stringify(saved).length > 900_000);
+  assert.equal(saved.settings.aiPaperStudy.history, legacy);
+  assert.equal(saved.messages.length, 1);
+  await assert.rejects(store.update(day, state => { state.settings.aiPaperStudy.history += "x".repeat(400_000); }), { status: 503 });
+  assert.equal((await store.read(day)).settings.aiPaperStudy.history, legacy);
+});
