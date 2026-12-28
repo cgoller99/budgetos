@@ -49,7 +49,10 @@ def main(slot,mode,consent):
         status=call('vidiq_social_post_status',dict(postId=d['postId'],publicationId=d['publicationId']))
         matches=[x for x in status['destinations'] if x.get('publicationId')==d['publicationId'] and x.get('platformAccountId')==account and x.get('platform')=='INSTAGRAM']
         check(len(matches)==1,'Status mismatch'); x=matches[0]
-        result=persist('reconciliationRequired' if x['status']=='draft' else x['status'],postUrl=x.get('postUrl'))
+        check(x.get('postId')==d['postId'],'Status post mismatch')
+        platform_id=x.get('platformPostId')
+        if x['status']!='completed' or not isinstance(platform_id,str) or not platform_id.isascii() or not platform_id.isdigit() or not 5<=len(platform_id)<=30:platform_id=None
+        result=persist('reconciliationRequired' if x['status']=='draft' else x['status'],postUrl=x.get('postUrl'),platformPostId=platform_id)
         return result
     if marker.exists():
         old=read(marker);check(old['digest']==review['digest'],'Prior attempt differs')
