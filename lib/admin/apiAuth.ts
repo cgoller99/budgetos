@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import { isAdminEmail } from "@/lib/admin/emails";
 import { isFounderEmail } from "@/lib/founder/emails";
+import { DRIVENEST_MEMBER_EMAIL } from "../../apps/jarvis/lib/buxmeAccess.mjs";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -16,6 +17,7 @@ export type AdminApiAuth = {
 };
 
 export function canAccessAdminDashboard(email: string | null | undefined): boolean {
+  if (String(email ?? "").trim().toLowerCase() === DRIVENEST_MEMBER_EMAIL) return false;
   return isAdminEmail(email) || isFounderEmail(email);
 }
 

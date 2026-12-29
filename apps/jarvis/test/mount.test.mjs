@@ -90,7 +90,7 @@ test("Jarvis requests bypass duplicate proxy auth but remain protected in route 
   assert.ok(pathGuard > 0 && pathGuard < authCall, "JARVIS bypass happens before the redundant auth request");
   assert.match(proxy, /if \(pathname\.startsWith\("\/admin"\)/, "admin routes retain their own proxy gate");
   const route = await readFile(new URL("../../../app/jarvis/[[...path]]/route.ts", import.meta.url), "utf8");
-  assert.match(route, /const admin = await adminWithin\(\)/);
+  assert.match(route, /const owner = await adminWithin\(\)/);
   assert.match(route, /if \(!admin\.ok\) return denied/);
   const gate = await readFile(new URL("../../../lib/jarvis/buxmeAdmin.ts", import.meta.url), "utf8");
   assert.match(gate, /await supabase\.auth\.getUser\(\)/);

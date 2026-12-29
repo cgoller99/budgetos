@@ -61,6 +61,6 @@ test('voice-friendly private routine queues without model and status query never
 });
 test('memory recall uses owner-only approved notes and exposes sync status without model',async()=>{
  let calls=0;const memory=[{owner,text:'Prefer concise morning reports.',synced:true,at:now.toISOString()},{owner:'another',text:'Morning private data.',synced:true},{text:'Morning legacy memory'},{owner,text:'Morning campaign plan.',synced:false}];
- const result=await glassChat({owner,body:{text:'Recall memory: morning'},store:{mode:'supabase',readSelected:async paths=>{assert.deepEqual(paths,['memory']);return {memory}}},env,now:()=>now,fetchImpl:()=>{calls++;throw Error('Unexpected model')}});
+ const result=await glassChat({owner,body:{text:'Recall memory: morning'},store:{mode:'supabase',readSelected:async (_day,paths)=>{assert.deepEqual(paths,['memory']);return {memory}}},env,now:()=>now,fetchImpl:()=>{calls++;throw Error('Unexpected model')}});
  assert.match(result.reply,/concise morning reports.*Obsidian sync verified/);assert.match(result.reply,/campaign plan.*sync pending/);assert.doesNotMatch(result.reply,/private data|legacy memory/);assert.equal(calls,0);
 });

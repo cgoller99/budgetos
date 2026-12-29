@@ -44,7 +44,7 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
  if(recall){
   const query=recall[1].trim();
   if(!owner||query.length<3||query.length>120||secret.test(query))throw err('Use a short non-sensitive memory query.',400);
-  const state=typeof store.readSelected==='function'?await store.readSelected(['memory']):await store.read(day);
+  const state=typeof store.readSelected==='function'?await store.readSelected(day,['memory']):await store.read(day);
   const terms=query.toLowerCase().match(/[a-z0-9]{2,}/g)||[];
   const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text)).map(r=>({r,score:terms.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||String(b.r.at).localeCompare(String(a.r.at))).slice(0,5);
   return {reply:rows.length?rows.map(({r})=>r.text+' ('+(r.synced?'Obsidian sync verified':'saved in JARVIS; Obsidian sync pending')+')').join('\n'):'No matching owner-approved memory found.',source:'memory-recall',model:''};

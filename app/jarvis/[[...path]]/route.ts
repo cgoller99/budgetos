@@ -2,7 +2,8 @@ import glass from "../../../lib/jarvis/glass.json";
 import { getVercelOidcToken, getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../apps/jarvis/lib/app.mjs";
 import { dashboardAssets, mountJarvis } from "../../../apps/jarvis/lib/mount.mjs";
-import { verifyJarvisAdmin } from "../../../lib/jarvis/buxmeAdmin";
+import { verifyJarvisAdmin, verifyJarvisDriveNestMember } from "../../../lib/jarvis/buxmeAdmin";
+import { handleDriveNestMember } from "../../../apps/jarvis/lib/drivenest-member.mjs";
 
 import { equityPriceDisplay } from "../../../apps/jarvis/lib/trading/equityPriceDisplay.mjs";
 
@@ -59,14 +60,19 @@ async function handle(request: Request) {
   const pathname = new URL(request.url).pathname;
   const method = request.method.toUpperCase();
   if (SHARE_PATH.test(pathname) && (method === "GET" || method === "HEAD")) {
+    if (await verifyJarvisDriveNestMember()) return handleDriveNestMember(request);
     const share = pathname.match(SHARE_PATH);
     return mountJarvis(request, jarvis, "/jarvis", { shareToken: share?.[1] });
   }
   if (PUBLIC_ASSET.test(pathname) && (method === "GET" || method === "HEAD")) {
     return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
   }
+  // Branch restricted identities BEFORE any owner shell, session, or application handler.
+  const owner = await adminWithin();
+  if (!owner.ok && owner.status === 403 && await verifyJarvisDriveNestMember()) {
+    return handleDriveNestMember(request);
+  }
   if (PUBLIC_SHELL.test(pathname) && (method === "GET" || method === "HEAD")) {
-    const owner = await adminWithin();
     const headers = { "Cache-Control": "private, no-store", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" };
     if (!owner.ok) {
       return new Response('<meta name="viewport" content="width=device-width,initial-scale=1"><main style="font:18px system-ui;padding:12%">Owner access required. <a href="/login?redirect=/jarvis">Sign in to Buxme</a> or <a href="/jarvis">retry</a>.</main>', { status: owner.status, headers });
@@ -75,7 +81,7 @@ async function handle(request: Request) {
   }
 
   if (SOFT_SESSION.test(pathname) && method === "GET") {
-    const admin = await adminWithin();
+    const admin = owner;
     if (admin.ok) {
       return mountJarvis(request, jarvis, "/jarvis", { buxme: "required", userId: admin.userId });
     }
@@ -93,7 +99,7 @@ async function handle(request: Request) {
     }
     return mountJarvis(request, jarvis, "/jarvis", { publicAsset: true });
   }
-  const admin = await adminWithin();
+  const admin = owner;
   if (!admin.ok) return denied(request, admin.status, admin.error);
   if (pathname === "/jarvis/api/trading/stock-prices") return equityPriceDisplay(request);
   return mountJarvis(request, jarvis, "/jarvis", { buxme: "required", userId: admin.userId });

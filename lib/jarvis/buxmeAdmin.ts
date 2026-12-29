@@ -1,7 +1,7 @@
 import "server-only";
 
 import { canAccessAdminDashboard } from "@/lib/admin/apiAuth";
-import { decideJarvisAdmin, isJarvisOwnerSession } from "../../apps/jarvis/lib/buxmeAccess.mjs";
+import { decideJarvisAdmin, isJarvisOwnerSession, isJarvisDriveNestSession } from "../../apps/jarvis/lib/buxmeAccess.mjs";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { getSupabaseConfig } from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -37,4 +37,14 @@ export async function verifyJarvisAdmin() {
     profile: profile ? { id: profile.id, email: profile.email } : null,
     adminAuthorized: canAccessAdminDashboard(record?.email),
   });
+}
+
+/** Separate workspace membership, never used by owner/admin APIs. */
+export async function verifyJarvisDriveNestMember() {
+  try {
+    if (!getSupabaseConfig().isConfigured) return false;
+    const supabase = await createSupabaseServerClient();
+    const { data: { user }, error } = await supabase.auth.getUser();
+    return !error && isJarvisDriveNestSession(user);
+  } catch { return false; }
 }

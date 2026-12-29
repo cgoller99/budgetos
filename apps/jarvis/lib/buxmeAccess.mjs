@@ -28,3 +28,8 @@ function deny(status, error) {
 export function isJarvisOwnerSession(user) {
   return typeof user?.id === "string" && user.id.length > 0 && emailOf(user) === JARVIS_ADMIN_EMAIL;
 }
+
+// Fixed, verified DriveNest member identity. This never grants Buxme admin access.
+export const DRIVENEST_MEMBER_EMAIL='tgoller02@gmail.com';
+export const DRIVENEST_MEMBER_ID='fa139e55-a95b-440d-8c87-94b8ca442ed4';
+export function isJarvisDriveNestSession(user){return user?.id===DRIVENEST_MEMBER_ID&&emailOf(user)===DRIVENEST_MEMBER_EMAIL&&typeof user.email_confirmed_at==='string'&&Number.isFinite(Date.parse(user.email_confirmed_at));}
