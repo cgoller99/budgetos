@@ -426,7 +426,7 @@ export function IosSettingsScreen({ jarvisHref = null }: { jarvisHref?: "/jarvis
           <IosList>
             <IosListRow
               title="Open JARVIS"
-              subtitle="Command Center and trading research"
+              subtitle="Your JARVIS workspace"
               leading={
                 <IosTintIcon tone="accent">
                   <NavIcon name="reports" className="h-4 w-4" />

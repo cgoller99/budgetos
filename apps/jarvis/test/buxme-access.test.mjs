@@ -28,7 +28,7 @@ test("Jarvis admits only the confirmed admin user id", () => {
   assert.equal(decideJarvisAdmin({ sessionUser: null, adminAuthorized: true }).status, 401);
 });
 
-test("only a confirmed owner identity is eligible for the JARVIS Settings capability", () => {
+test("owner session eligibility remains separate from manager navigation", () => {
   assert.equal(isJarvisOwnerSession({ id: "owner-session", email: " ChristianGoller99@GMAIL.COM " }), true);
   for (const user of [null, { email: "christiangoller99@gmail.com" },
     { id: "other", email: "another-admin@example.com" }]) {
@@ -42,6 +42,12 @@ test("Settings receives only the server boolean; both UIs hide guest/demo access
   const page = readFileSync(new URL("../../../app/(authenticated)/settings/page.tsx", import.meta.url), "utf8");
   const server = readFileSync(new URL("../../../lib/jarvis/buxmeAdmin.ts", import.meta.url), "utf8");
   assert.match(page, /await verifyJarvisAdmin\(\)/);
+  assert.match(page, /await verifyJarvisDriveNestNavigation\(\)/);
+  const nav = server.slice(server.indexOf("export async function verifyJarvisDriveNestNavigation"));
+  assert.match(nav, /isJarvisDriveNestSession\(user\)/);
+  assert.match(nav, /jarvis_drivenest_members/);
+  assert.match(nav, /member\.role === "manager" && member\.active === true/);
+  assert.doesNotMatch(nav, /createSupabaseAdminClient/);
   assert.match(page, /<SettingsContent showJarvis=\{showJarvis\}/);
   assert.match(server, /import "server-only"/);
   assert.ok(server.indexOf("if (!isJarvisOwnerSession(user))") < server.indexOf("admin = createSupabaseAdminClient()"));

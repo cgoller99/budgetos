@@ -48,3 +48,19 @@ export async function verifyJarvisDriveNestMember() {
     return !error && isJarvisDriveNestSession(user);
   } catch { return false; }
 }
+
+/** Navigation only: active, verified DriveNest managers may open their scoped workspace. */
+export async function verifyJarvisDriveNestNavigation() {
+  try {
+    if (!getSupabaseConfig().isConfigured) return false;
+    const supabase = await createSupabaseServerClient();
+    const { data: { user }, error } = await supabase.auth.getUser();
+    if (error || !user || !isJarvisDriveNestSession(user)) return false;
+    const { data: member, error: memberError } = await supabase
+      .from("jarvis_drivenest_members")
+      .select("user_id, role, active")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    return !memberError && member?.user_id === user.id && member.role === "manager" && member.active === true;
+  } catch { return false; }
+}
