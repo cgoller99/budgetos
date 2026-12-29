@@ -1158,6 +1158,12 @@ export type UserReleaseViewRow = {
 export type Database = {
   public: {
     Tables: {
+      jarvis_drivenest_members: {
+        Row: { user_id: string; role: "owner" | "manager"; active: boolean; permissions: Json; updated_at: string };
+        Insert: { user_id: string; role: "owner" | "manager"; active?: boolean; permissions?: Json; updated_at?: string };
+        Update: { role?: "owner" | "manager"; active?: boolean; permissions?: Json; updated_at?: string };
+        Relationships: [];
+      };
       profiles: {
         Row: ProfileRow;
         Insert: ProfileInsert;
