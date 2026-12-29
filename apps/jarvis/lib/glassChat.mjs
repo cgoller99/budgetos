@@ -1,6 +1,7 @@
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
 import {randomUUID} from 'node:crypto';
 import {validateVision} from './vision.mjs';
+import {routinePrivatePlan} from './private-objective.mjs';
 import {think,connectionFor} from './brain.mjs';
 import {openUsage,recordSpend,releaseSpend,dayKey,SPEND_CALL_HOLD_CENTS} from './routing.mjs';
 import {createTask} from './worker.mjs';
@@ -25,17 +26,35 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
  if(!text||text.length>2000)throw err('Message must be 1 to 2000 characters.',400);
  const image=validateVision(body.image);
  const purchaseResearch=body.purchaseResearch===true;
- const execution=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?execute objective(?:\s*:\s*|\s+)(.+)$/i):null;
+ const execution=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:execute objective|(?:run|execute) (?:a )?private task)(?:\s*:\s*|\s+)(.+)$/i):null;
+ const statusQuery=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:check objective|status of objective)(?:\s*:\s*|\s+)(.+)$/i):null;
+ const recall=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:recall memory|search memory for)(?:\s*:\s*|\s+)(.+)$/i):null;
  const objective=execution?.[1]?.trim();
  const planning=!image&&!purchaseResearch&&(body.planning===true||!!execution);
  const briefing=!image&&!purchaseResearch&&!planning&&body.businessBriefing===true;
  if(image&&purchaseResearch)throw err('Choose one operation.',400);
  const date=now(),day=dayKey(date);
  if(env.VERCEL==='1'&&!['supabase','redis'].includes(store.mode))throw err('Durable JARVIS storage is unavailable; model calls are paused.');
+ if(statusQuery){
+  const query=statusQuery[1].trim();
+  if(query.length<3||query.length>600||secret.test(query))throw err('Use a non-sensitive objective.',400);
+  const checked=await ops?.privateObjectiveStatus?.({objective:query});
+  return {reply:checked?.kind==='ready'?'No matching objective is recorded. Nothing was queued.':checked?.reply||'The private task queue is unavailable.',source:'private-objective',model:''};
+ }
+ if(recall){
+  const query=recall[1].trim();
+  if(!owner||query.length<3||query.length>120||secret.test(query))throw err('Use a short non-sensitive memory query.',400);
+  const state=typeof store.readSelected==='function'?await store.readSelected(['memory']):await store.read(day);
+  const terms=query.toLowerCase().match(/[a-z0-9]{2,}/g)||[];
+  const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text)).map(r=>({r,score:terms.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||String(b.r.at).localeCompare(String(a.r.at))).slice(0,5);
+  return {reply:rows.length?rows.map(({r})=>r.text+' ('+(r.synced?'Obsidian sync verified':'saved in JARVIS; Obsidian sync pending')+')').join('\n'):'No matching owner-approved memory found.',source:'memory-recall',model:''};
+ }
  if(execution){
   if(objective.length<3||objective.length>600||secret.test(objective))throw err('Use a non-sensitive objective of 3–600 characters.',400);
   const checked=await ops?.privateObjectiveStatus?.({objective});
   if(checked?.kind!=='ready')return {reply:checked?.reply||'The private task queue is unavailable. Nothing queued.',source:'private-objective',model:''};
+  const plan=routinePrivatePlan(objective);
+  if(plan){const result=await ops?.dispatchPrivateObjective?.({objective,plan});return {reply:result?.reply||'Private queue unavailable. Nothing queued.',source:'private-objective',model:''};}
  }
  // Explicit commands only. These do not invoke a model or execute a task.
  const correction=text.match(/^(?:jarvis[ ,]+)?(?:please )?correct memory:\s*(.+?)\s*=>\s*(.+)$/i);

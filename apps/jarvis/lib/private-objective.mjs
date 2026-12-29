@@ -54,3 +54,9 @@ export async function dispatchPrivateObjective({queue,owner,objective,plan,env={
   return result;
  }catch{return blocked('A queue write could not be confirmed. Repeat the exact objective to check its status before retrying.')}
 }
+export function routinePrivatePlan(objective){
+ const match=String(objective||'').trim().match(/^(?:prepare|create) (?:a )?(?:private )?(Buxme|Vexora|DriveNest) (campaign|checklist)\s*[.!]?$/i);
+ if(!match)return null;
+ const brand=['Buxme','Vexora','DriveNest'].find(b=>b.toLowerCase()===match[1].toLowerCase());
+ return {objective,steps:[{id:'report',role:'business',tool:'report',args:{brand,kind:match[2].toLowerCase()==='campaign'?'campaign':'review'},after:[]}]};
+}
