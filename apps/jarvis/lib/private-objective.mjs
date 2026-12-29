@@ -2,15 +2,16 @@ import {createHash,randomBytes} from 'node:crypto';
 import {proposalEnvelope} from './approval.mjs';
 import {proposePlan} from './plan-tool.mjs';
 import {dayKey} from './routing.mjs';
+import {allDelegations,canMakeRoom,makeRoom} from './delegation-history.mjs';
 
 export const POLICY='owner-private-objective-v1';
-const fields=['settings.pcHeartbeat','settings.delegationControls','settings.delegations'];
+const fields=['settings.pcHeartbeat','settings.delegationControls','settings.delegations','settings.delegationArchive'];
 const tools=new Set(['knowledge','report','desktop-draft']);
 const normalize=v=>String(v||'').trim().replace(/\s+/g,' ').toLowerCase();
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const blocked=reply=>({kind:'blocked',reply});
 function status(state,owner,objective,now){
- const settings=state.settings||{},jobs=settings.delegations||[];
+ const settings=state.settings||{},jobs=allDelegations(settings);
  const key=hash(JSON.stringify([owner,normalize(objective)]));
  const paused=settings.delegationControls?.[hash(owner)]?.paused===true;
  const prior=jobs.find(j=>j.owner===owner&&(j.authorization?.key===key||normalize(j.plan?.objective)===normalize(objective)));
@@ -22,7 +23,7 @@ function status(state,owner,objective,now){
  if(paused)return blocked('Windows execution is paused. Resume it in Tasks before requesting new private work.');
  const h=settings.pcHeartbeat,age=+now-Number(h?.at);
  if(h?.owner!==owner||h.protocol!==12||!Number.isFinite(age)||age<0||age>150000)return blocked('The paired Windows worker has not been verified recently. Nothing queued.');
- if(jobs.length>=40)return blocked('The task queue is at capacity. Nothing queued.');
+ if(!canMakeRoom(settings,owner,now))return blocked('The task queue is at capacity. Nothing queued.');
  return {kind:'ready',key};
 }
 function enabled(queue,owner,objective,env){
@@ -46,6 +47,7 @@ export async function dispatchPrivateObjective({queue,owner,objective,plan,env={
   await queue.update(dayKey(now),state=>{
    const check=status(state,owner,objective,now);
    if(check.kind!=='ready'){result=check;return;}
+   if(!makeRoom(state.settings,owner,now)){result=blocked('Delegation history capacity reached. Nothing queued.');return;}
    const envelope=proposalEnvelope(owner,validated,id,+now+3600000);
    state.settings.delegations??=[];
    state.settings.delegations.push({...envelope,id,owner,status:'approved',approvedAt:+now,authorization:{policy:POLICY,key:check.key,scope:'knowledge-report-desktop-draft-only'}});

@@ -3,9 +3,10 @@ import {proposalEnvelope} from './approval.mjs';
 import {businessOps} from './business-ops.mjs';
 import {dayKey} from './routing.mjs';
 import {decisionOptions,validDecision} from './daily-reasoning.mjs';
+import {LIVE_LIMIT,canMakeRoom,makeRoom} from './delegation-history.mjs';
 
 export const POLICY='daily-private-business-v1';
-const DAY_LIMIT=40, FRESH_MS=150000;
+const FRESH_MS=150000;
 const pending=row=>row.status==='approved';
 const isToday=(row,owner,day)=>row.owner===owner&&row.authorization?.policy===POLICY&&row.authorization?.day===day;
 function eligibility(state,now,day){
@@ -16,8 +17,8 @@ function eligibility(state,now,day){
  if(s.delegationControls?.[key]?.paused===true)return {reason:'Owner paused Windows execution'};
  if(jobs.some(row=>isToday(row,owner,day)))return {reason:'Daily private task already recorded'};
  if(jobs.some(row=>row.owner===owner&&pending(row)))return {reason:'Existing approved task has priority'};
- if(jobs.length>=DAY_LIMIT)return {reason:'Delegation queue capacity reached'};
- return {owner};
+ if(!canMakeRoom(s,owner,now))return {reason:'Delegation queue capacity reached'};
+ return {owner,archiveNeeded:jobs.length>=LIVE_LIMIT};
 }
 // Only this fixed allowlist is covered by the owner-authorized standing policy.
 // No model, user-provided text, untrusted prospect content, network write, external
@@ -39,13 +40,14 @@ export async function scheduleDailyBusinessReview({queue,snapshot,env={},now=new
   const prior=await queue.readSelected(day,['settings.pcHeartbeat','settings.delegationControls','settings.delegations']);
   const first=eligibility(prior,now,day);
   if(!first.owner)return {queued:false,reason:first.reason};
-  const decision=typeof reasoner==='function'?await reasoner((prior.settings?.delegations||[]).filter(j=>j.owner===first.owner)):null;
+  const decision=!first.archiveNeeded&&typeof reasoner==='function'?await reasoner((prior.settings?.delegations||[]).filter(j=>j.owner===first.owner)):null;
   if(decision?.pending)return {queued:false,reason:'Daily planning already in progress'};
   const plan=dailyPlan(snapshot,env,now,decision?.choice),id=randomBytes(16).toString('hex');
   let result={queued:false,reason:'Queue changed'};
   await queue.update(day,state=>{
    const next=eligibility(state,now,day);
    if(!next.owner||next.owner!==first.owner){result={queued:false,reason:next.reason||'Paired owner changed'};return;}
+   if(!makeRoom(state.settings,next.owner,now)){result={queued:false,reason:'Delegation history capacity reached; no history removed'};return;}
    const envelope=proposalEnvelope(next.owner,plan,id,+now+3600000);
    state.settings.delegations??=[];
    state.settings.delegations.push({...envelope,id,owner:next.owner,status:'approved',approvedAt:+now,authorization:{policy:POLICY,day,scope:'knowledge-and-private-report-only',planningSource:decision?.source==='model'?'model':'fixed-policy'}});

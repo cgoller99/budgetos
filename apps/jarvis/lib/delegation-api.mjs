@@ -1,16 +1,17 @@
 import {randomBytes,verify,createHash} from 'node:crypto'
 import {proposalEnvelope,approveStored} from './approval.mjs'
+import {allDelegations,makeRoom} from './delegation-history.mjs'
 export async function delegation({request,access,store,day,env,json,readJson}){
  if(access?.buxme!=='required'||!access.userId)return json({},403)
  const owner=access.userId
  const stable=v=>Array.isArray(v)?v.map(stable):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,stable(v[k])])):v; const same=(a,b)=>JSON.stringify(stable(a))===JSON.stringify(stable(b));
- const select=s=>(s.settings?.delegations??[]).filter(x=>x.owner===owner)
+ const select=(s,history=false)=>(history?allDelegations(s.settings):s.settings?.delegations??[]).filter(x=>x.owner===owner)
  const controlKey=createHash('sha256').update(owner).digest('hex');
  const control=s=>s.settings?.delegationControls?.[controlKey]??{paused:false,revision:null,changedAt:null};
  const heartbeat=s=>s.settings?.pcHeartbeat?.owner===owner?s.settings.pcHeartbeat:null;
- const queueView=s=>({owner,jobs:select(s).map(j=>view(control(s).paused&&j.status==='approved'?{...j,status:'paused'}:j)),pcLastSeen:heartbeat(s)?.at??null,workerProtocol:heartbeat(s)?.protocol??9,control:control(s)});
+ const queueView=(s,history=false)=>({owner,jobs:select(s,history).map(j=>view(control(s).paused&&j.status==='approved'?{...j,status:'paused'}:j)),pcLastSeen:heartbeat(s)?.at??null,workerProtocol:heartbeat(s)?.protocol??9,control:control(s)});
  const view=({id,plan,receipt,status,expires,sha,checks,drafts,error,bindingVersion})=>({id,plan,receipt,status,expires,sha,checks,drafts,error,bindingVersion})
- if(request.method==='GET'){const state=await store.read(day);return json(queueView(state))}
+ if(request.method==='GET'){const history=!!request.url&&new URL(request.url).searchParams.get('history')==='1';const state=!history&&typeof store.readSelected==='function'?await store.readSelected(day,['settings.delegations','settings.pcHeartbeat','settings.delegationControls']):await store.read(day);return json(queueView(state,history))}
  if(request.method!=='POST')return json({},405)
  const b=await readJson(request)
  if(b?.action==='heartbeat'){
@@ -45,10 +46,10 @@ export async function delegation({request,access,store,day,env,json,readJson}){
  if(proposal){
  const existing=jobs.find(x=>x.owner===owner&&((x.status==='proposed'&&x.bindingVersion===2&&x.expires>Date.now())||x.status==='approved')&&same(x.plan,proposal.plan));
  selectedId=existing?.id??id;if(existing)return
- if(jobs.length>=40)throw Error('Capacity')
- jobs.push({...proposal,id,owner,status:'proposed'});return
+ if(!makeRoom(s.settings,owner,new Date()))throw Error('Capacity')
+ s.settings.delegations??=[];s.settings.delegations.push({...proposal,id,owner,status:'proposed'});return
  }
- const row=jobs.find(x=>x.id===id&&x.owner===owner)
+ const row=allDelegations(s.settings).find(x=>x.id===id&&x.owner===owner)
  if(!row||row.receipt!==b.receipt)throw Error('Unknown proposal')
  if(b.action==='approve')Object.assign(row,approveStored(owner,row,b.receipt,Date.now()))
  else if(b.action==='cancel'){
@@ -66,6 +67,6 @@ export async function delegation({request,access,store,day,env,json,readJson}){
  else if(row.status!=='completed'||row.sha!==b.sha||!same(row.checks||[],b.checks||[])||!same(row.drafts||[],b.drafts||[]))throw Error('Conflict')
  }
  })
- return json(view(select(saved).find(x=>x.id===(proposal?selectedId:id))))
+ return json(view(select(saved,true).find(x=>x.id===(proposal?selectedId:id))))
  }catch(e){return json({},e.status===503?503:409)}
 }
