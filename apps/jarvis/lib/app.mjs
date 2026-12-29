@@ -1747,6 +1747,7 @@ export function createApp(options = {}) {
     const now = new Date(nowFn());
     const today = dayKey(now);
     let gate = { action: "run", hosted: false, slot: "", missed: 0, recoverUnfinished: false, duplicate: false };
+    const tickRunId = randomUUID();
     await store.update(today, state => {
       state.settings ??= {};
       const decision = hostedDecision({ now, trigger, force, settings: state.settings });
@@ -1760,6 +1761,7 @@ export function createApp(options = {}) {
       state.settings.nextTickAt = new Date(now.getTime() + 15 * 60 * 1000).toISOString();
       state.settings.tickLockUntil = new Date(now.getTime() + 120_000).toISOString();
       state.settings.tickStartedAt = now.toISOString();
+      state.settings.tickRunId = tickRunId;
       if (decision.hosted) {
         state.settings.lastHostedTick = { at: now.toISOString(), via: trigger, slot: decision.slot };
         state.settings.lastHostedSlot = decision.slot;
@@ -1845,12 +1847,16 @@ export function createApp(options = {}) {
         successful: assessResearch({ prospects: found?.prospects || [], shop, buxme: growth, env: live }).successful,
       };
       worker = await executeWorker();
-    } finally {
+    } catch (error) {
       await store.update(today, state => {
-        state.settings ??= {};
+        if (state.settings?.tickRunId !== tickRunId) return;
         state.settings.tickLockUntil = null;
+        delete state.settings.tickRunId;
+        state.settings.lastHostedResult = { at: new Date(nowFn()).toISOString(), via: trigger || "dashboard", slot: gate.slot || null, finished: false, error: "Core autonomy cycle failed", sent: false };
       });
+      throw error;
     }
+    // Retain the lease through the separate paper-book work and durable finish.
     let trading = null;
     try {
       const priorBooks = books ? await books.load(today) : null;
@@ -1901,6 +1907,9 @@ export function createApp(options = {}) {
         recoveredUnfinished: gate.recoverUnfinished === true,
         sent: false,
       };
+      if (state.settings.tickRunId !== tickRunId) throw Object.assign(Error("Autonomy cycle lease superseded"), { status: 503 });
+      state.settings.tickLockUntil = null;
+      delete state.settings.tickRunId;
       state.settings.lastHostedResult = result;
       recordProactiveReview(state, new Date(finishedAt));
       if (gate.hosted) {

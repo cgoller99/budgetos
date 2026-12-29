@@ -109,7 +109,13 @@ export function createSupabaseStore({ url, key, fetchImpl = fetch, id = "current
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const row = await readRow(true);
       const next = parse(row, day);
+      const before = row ? JSON.stringify(next) : null;
       await mutator(next);
+      // Fresh read proves the no-op; preserve initial insert and CAS for all actual changes.
+      if (row && JSON.stringify(next) === before) {
+        cachedRow = null; cacheUntil = 0;
+        return structuredClone(next);
+      }
       const version = Number.isInteger(row?.version) ? row.version + 1 : 1;
       const saved = await save(next, version);
       if (saved.status === 409) continue;

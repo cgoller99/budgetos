@@ -35,8 +35,8 @@ export async function GET(request: Request) {
   try {
     tick = await jarvis.runDayTick({ trigger: allowed.via });
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    tick = { skipped: true, note: message.slice(0, 200) };
+    console.error("[cron/jarvis-priorities] autonomy cycle failed", { name: error instanceof Error ? error.name : "unknown" });
+    return NextResponse.json({ error: "Autonomy cycle failed; the next authorized trigger may recover.", inbox, tick: { skipped: false, finished: false } }, { status: 503, headers });
   }
   if (process.env.JARVIS_PRIORITY_CRON_ENABLED !== "true") {
     return NextResponse.json({ enabled: false, mode: "disabled", inbox, tick }, { headers });

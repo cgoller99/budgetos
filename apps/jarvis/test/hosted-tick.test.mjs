@@ -126,3 +126,16 @@ test("a hosted trigger is not blocked by nextTickAt", () => {
   });
   assert.equal(forced.action, "run");
 });
+
+
+test("core failure records an incomplete cycle and allows recovery in the same slot", async () => {
+ const dataDir=await mkdtemp(join(tmpdir(),"jarvis-cycle-"));
+ const clock=Date.parse("2026-12-03T18:05:00Z");
+ let app=createApp({dataDir,env:{},now:()=>clock,fetchImpl:async()=>({ok:false,status:503,json:async()=>({})})});
+ const original=app.store.update.bind(app.store);let n=0;
+ app.store.update=async (...args)=>{if(++n===2)throw Error("synthetic persistence failure");return original(...args)};
+ await assert.rejects(app.runDayTick({trigger:"cron-secret"}),/synthetic persistence failure/);
+ const state=await app.store.read(DAY);assert.equal(state.settings.tickLockUntil,null);assert.equal(state.settings.lastHostedResult.finished,false);
+ app.store.update=original;
+ const result=await app.runDayTick({trigger:"cron-secret"});assert.equal(result.recoveredUnfinished,true);assert.equal((await app.store.read(DAY)).settings.lastHostedResult.finished,true);
+});

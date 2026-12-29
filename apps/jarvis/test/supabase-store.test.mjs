@@ -10,6 +10,7 @@ function database() {
   const rows = new Map();
   let conflicts = 0;
   let reads = 0;
+  let writes = 0;
   const fetchImpl = async (url, options = {}) => {
     assert.equal(String(url).includes(key), false);
     const address = new URL(String(url));
@@ -19,6 +20,7 @@ function database() {
       const row = rows.get("current");
       return { ok: true, status: 200, json: async () => (row ? [{ document: structuredClone(row.document), version: row.version }] : []) };
     }
+    writes++;
     assert.equal(address.searchParams.get("select"), "version", "write responses return version only");
     const body = JSON.parse(options.body);
     if (method === "POST") {
@@ -38,7 +40,7 @@ function database() {
     row.version = body.version;
     return { ok: true, status: 200, json: async () => [{ document: row.document, version: row.version }] };
   };
-  return { fetchImpl, bump() { conflicts += 1; }, readCount() { return reads; } };
+  return { fetchImpl, bump() { conflicts += 1; }, readCount() { return reads; }, writeCount() { return writes; } };
 }
 
 test("the existing database keeps research after a new server starts", async () => {
@@ -165,4 +167,16 @@ test("main state above the old limit preserves paper history and accepts chat wr
   assert.equal(saved.messages.length, 1);
   await assert.rejects(store.update(day, state => { state.settings.aiPaperStudy.history += "x".repeat(400_000); }), { status: 503 });
   assert.equal((await store.read(day)).settings.aiPaperStudy.history, legacy);
+});
+
+test("no-op update reads fresh but avoids writing a large document", async () => {
+  const db = database();
+  const store = createSupabaseStore({url:"https://example.supabase.co",key,fetchImpl:db.fetchImpl});
+  await store.update(day, s=>{s.settings.foo="existing"});
+  const reads=db.readCount(),writes=db.writeCount();
+  await store.update(day,s=>{s.settings.foo="existing"});
+  assert.equal(db.readCount(),reads+1);
+  assert.equal(db.writeCount(),writes);
+  await store.update(day,s=>{s.settings.foo="changed"});
+  assert.equal(db.writeCount(),writes+1);
 });
