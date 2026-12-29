@@ -43,9 +43,9 @@ test('summary projects only DriveNest numeric facts and discards raw text or unr
 });
 test('production route checks member before all owner shell and mounted application APIs',()=>{
  const route=readFileSync(new URL('../../../app/jarvis/[[...path]]/route.ts',import.meta.url),'utf8');
- const start=route.indexOf('const owner = await adminWithin()'),branch=route.indexOf('return handleDriveNestMember(request);',start);
+ const start=route.indexOf('const owner = await adminWithin()'),branch=route.indexOf('return handleDriveNestOperations(request,',start);
  assert(start>=0&&branch>start&&branch<route.indexOf('if (PUBLIC_SHELL.test',start)&&branch<route.indexOf('mountJarvis(request, jarvis, "/jarvis", { buxme: "required"',start));
- assert.match(route,/SHARE_PATH\.test[\s\S]*?verifyJarvisDriveNestMember\(\)[\s\S]*?handleDriveNestMember/);
+ assert.match(route,/SHARE_PATH\.test[\s\S]*?verifyJarvisDriveNestMember\(\)[\s\S]*?handleDriveNestOperations/);
  const auth=readFileSync(new URL('../../../lib/jarvis/buxmeAdmin.ts',import.meta.url),'utf8');
  assert.match(auth,/verifyJarvisDriveNestMember[\s\S]*?supabase\.auth\.getUser\(\)[\s\S]*?isJarvisDriveNestSession\(user\)/);
 });

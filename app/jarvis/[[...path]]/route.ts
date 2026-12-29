@@ -3,7 +3,8 @@ import { getVercelOidcToken, getVercelOidcTokenSync } from "@vercel/oidc";
 import { createApp } from "../../../apps/jarvis/lib/app.mjs";
 import { dashboardAssets, mountJarvis } from "../../../apps/jarvis/lib/mount.mjs";
 import { verifyJarvisAdmin, verifyJarvisDriveNestMember } from "../../../lib/jarvis/buxmeAdmin";
-import { handleDriveNestMember } from "../../../apps/jarvis/lib/drivenest-member.mjs";
+import { DRIVENEST_MEMBER_ID } from "../../../apps/jarvis/lib/buxmeAccess.mjs";
+import { handleDriveNestOperations } from "../../../apps/jarvis/lib/drivenest-operations.mjs";
 
 import { equityPriceDisplay } from "../../../apps/jarvis/lib/trading/equityPriceDisplay.mjs";
 
@@ -60,7 +61,7 @@ async function handle(request: Request) {
   const pathname = new URL(request.url).pathname;
   const method = request.method.toUpperCase();
   if (SHARE_PATH.test(pathname) && (method === "GET" || method === "HEAD")) {
-    if (await verifyJarvisDriveNestMember()) return handleDriveNestMember(request);
+    if (await verifyJarvisDriveNestMember()) return handleDriveNestOperations(request, { userId: DRIVENEST_MEMBER_ID, role: "manager" });
     const share = pathname.match(SHARE_PATH);
     return mountJarvis(request, jarvis, "/jarvis", { shareToken: share?.[1] });
   }
@@ -70,8 +71,9 @@ async function handle(request: Request) {
   // Branch restricted identities BEFORE any owner shell, session, or application handler.
   const owner = await adminWithin();
   if (!owner.ok && owner.status === 403 && await verifyJarvisDriveNestMember()) {
-    return handleDriveNestMember(request);
+    return handleDriveNestOperations(request, { userId: DRIVENEST_MEMBER_ID, role: "manager" });
   }
+  if (owner.ok && (pathname === "/jarvis/drivenest" || pathname === "/jarvis/api/drivenest-workspace" || pathname.startsWith("/jarvis/api/drivenest-workspace/"))) { return handleDriveNestOperations(request, { userId: owner.userId, role: "owner" }); }
   if (PUBLIC_SHELL.test(pathname) && (method === "GET" || method === "HEAD")) {
     const headers = { "Cache-Control": "private, no-store", "X-Frame-Options": "DENY", "Content-Type": "text/html; charset=utf-8", "Referrer-Policy": "no-referrer" };
     if (!owner.ok) {

@@ -16,7 +16,7 @@ export function driveNestSummary(snapshot,now=Date.now()){
   inventory:invOk?{status:inv.status,active:count(inv.activeProducts),stocked:count(inv.stockedProducts),outOfStock:count(inv.outOfStockDeniedProducts),oversellRisk:count(inv.oversellRiskProducts),unknown:count(inv.unverifiedProducts)}:null,
   supplierVerified:connected&&shop.supplierVerified===true};
 }
-async function loadSummary(env,fetchImpl,now){
+export async function loadSummary(env,fetchImpl,now){
  const creds=supabaseCredentials(env);
  if(!creds)return driveNestSummary(null,now);
  try{
