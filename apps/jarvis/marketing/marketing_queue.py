@@ -5,7 +5,7 @@ import hashlib, io, json, os, sys, wave, subprocess, traceback
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import msvcrt
-from elevenlabs_narration import generate as generate_narration, key as narration_key
+from kokoro_narration import generate as generate_narration, available as narration_available, VOICE, SOURCE, RIGHTS
 from content_planner import ACTIVE, upcoming, past_slot, select, draft_brief
 
 root = Path(__file__).resolve().parent
@@ -39,10 +39,10 @@ def render(job, p, cfg):
         seed=int(job["content_fingerprint"][:4],16)
         visuals[0]["start"]=seed%5
         visuals[1]["start"]=3+(seed//5)%9
-    audio,captions,t=generate_narration(job["cues"],work,queue)
+    audio,captions,t=generate_narration(job["cues"],work,cfg)
     secs=[round(t*.25*25)/25]*3; secs.append(round(t-sum(secs),2))
     scenes=[dict(a,seconds=s) for a,s in zip(visuals,secs)]
-    manifest=dict(brand="Buxme",review_only=True,narration=dict(file=str(audio),provider="ElevenLabs",voice="George",sha256=digest(audio),source="ElevenLabs stock voice",rights_evidence="Active eligible subscription verified; overage disabled; local narration receipt",commercial_verified=True),scenes=scenes,captions=captions)
+    manifest=dict(brand="Buxme",review_only=True,narration=dict(file=str(audio),provider="Kokoro local",voice=VOICE,sha256=digest(audio),source=SOURCE,rights_evidence=RIGHTS,commercial_verified=True),scenes=scenes,captions=captions)
     save(work/"manifest.json",manifest)
     env=os.environ.copy()
     env["PATH"]=cfg["ffmpeg_dir"]+os.pathsep+env["PATH"]
@@ -70,9 +70,9 @@ def main():
         existing=read(path)
         if existing.get("state") in holds:
             event("review_pending",slot=existing["slot"]);return
-    try: narration_key(queue)
-    except (ValueError,OSError,UnicodeError):
-        event("narration_setup_required",reason="ElevenLabs API credential not configured or invalid; no new low-quality previews");return
+    try: narration_available(cfg)
+    except (ValueError,OSError,KeyError):
+        event("narration_setup_required",reason="Pinned local Kokoro runtime unavailable; no new low-quality previews");return
     # Choose fresh content for upcoming slots only.
     local=datetime.now()
     for path in queue.glob("????-??-??-??.json"):
