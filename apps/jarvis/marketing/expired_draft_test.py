@@ -22,4 +22,24 @@ class TestExpiry(unittest.TestCase):
    (q/'native-publication.json').unlink()
    self.assertEqual(release(root,read,save,provider,now),[job['slot']]);self.assertEqual(read(jp)['state'],'expired_unpublished')
    self.assertEqual(release(root,read,save,provider,now),[]);self.assertEqual(calls,['post'])
+ def test_external_completion_retires_only_the_matched_slot(self):
+  from expired_draft import superseded
+  d=dict(platform='INSTAGRAM',publicationId='pub',postId='post',platformAccountId='acct',status='draft',scheduledFor='2020-01-01T13:00:00Z')
+  job=dict(sha256='hash',state='awaiting_approval',slot='2020-01-01-am')
+  rec=dict(state='draft_saved',account='acct',postId='post',publicationId='pub',revision='rev',quote=0,sha256='hash',response={'destinations':[d]})
+  done=dict(d,status='completed',postUrl='https://www.instagram.com/reel/Example/')
+  failed=dict(d,platform='TIKTOK',publicationId='other',status='failed')
+  now=time.time()
+  for k in ['publicationId','platformAccountId','platform','status','postId','postUrl']:
+   self.assertIsNone(superseded(job,rec,dict(finished=True,destinations=[dict(done,**{k:'wrong'})]),now))
+  self.assertIsNone(superseded(job,rec,dict(finished=True,destinations=[done,dict(failed,status='submitted')]),now))
+  with tempfile.TemporaryDirectory() as temp:
+   root=pathlib.Path(temp);work=root/'queue'/job['slot'];work.mkdir(parents=True)
+   def save(p,v):p.write_text(json.dumps(v))
+   def read(p):return json.loads(p.read_text())
+   path=work.with_suffix('.json');save(path,job);save(work/'provider-draft-receipt.json',rec)
+   def check():return release(root,read,save,lambda post:self.fail('No draft retry'),now,status=lambda post:dict(finished=True,destinations=[failed,done]))
+   self.assertEqual(check(),[job['slot']]);self.assertEqual(check(),[])
+   self.assertEqual(read(path)['state'],'superseded_external')
+   self.assertFalse(read(work/'expiry-receipt.json')['localContentVerified'])
 if __name__=='__main__':unittest.main()

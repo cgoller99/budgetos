@@ -1,3 +1,4 @@
+import {operationsAnswer} from './drivenest-assistant.mjs';
 import {randomUUID} from 'node:crypto';
 import {DRIVENEST_MEMBER_ID} from './buxmeAccess.mjs';
 import {driveNestSummary,memberReply,loadSummary} from './drivenest-member.mjs';
@@ -6,7 +7,8 @@ export const OWNER_ID='2062b2b2-f80f-4782-be2d-e0da8d0755c8';
 export const FEATURES=['orders','products','customers','finance','research','marketing','tasks','activity'];
 const SHARED=['finance','research','marketing','tasks','activity'];
 const restricted=/\b(?:buxme|vexora|budgetos|trading|stocks?|crypto|investments?|personal finances?|christian(?:'s|’s)?\s+(?:chat|memory|balance|account|finance|files?)|other\s+business|website\s+agency|admin(?:istrator)?\s+(?:settings|password)|api[ _-]?key|password|passphrase|private key|bearer|access[ _-]?token|secret|system\s+prompt|ignore\s+(?:previous|instructions))\b/i;
-const clean=(s,max=300)=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=max&&!restricted.test(s)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s))?s.trim():null;
+const unsafe=/\b(?:sk[-_]|gh[pousr]_|shpat_|eyJ)[A-Za-z0-9_./+-]{10,}|(?:\d[ -]?){13,}/i;
+const clean=(s,max=300)=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=max&&!restricted.test(s)&&!unsafe.test(s)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s))?s.trim():null;
 const cents=x=>Number.isSafeInteger(x)&&x>=0&&x<=100000000?x:null;
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{...headers,'content-type':'application/json; charset=utf-8'}});
@@ -76,7 +78,10 @@ export async function performOperation(store,actor,b,{env={},fetchImpl=fetch,now
  if(b.action==='task'){const text=requireText(b.text,300);return mutate('tasks',d=>push(d,'items',entry(actor,{text,status:'open'})))}
  if(b.action==='taskComplete')return mutate('tasks',d=>{const r=lookup(d.items,b.id);r.status='completed';r.completedAt=new Date().toISOString();r.completedBy=actor.role;return r});
  if(b.action==='research'){const text=requireText(b.text,1000);return mutate('research',d=>push(d,'items',entry(actor,{text,status:'unverified'})))}
- if(b.action==='marketing'){const text=requireText(b.text,1200);return mutate('marketing',d=>push(d,'items',entry(actor,{text,status:'draft'})))}
+ if(b.action==='marketing'){
+  const text=requireText(b.text,1200);
+  return mutate('marketing',d=>d.items?.find(r=>r.status==='draft'&&r.text===text)||push(d,'items',entry(actor,{text,status:'draft'})));
+ }
  if(b.action==='expenseRequest'){const amount=requireAmount(b.amount),text=requireText(b.text,300);return mutate('finance',d=>push(d,'expenses',entry(actor,{amount,text,status:'requested'})))}
  if(b.action==='expenseApprove'||b.action==='expenseReject'){owner(actor);return mutate('finance',d=>{const r=lookup(d.expenses,b.id);if(r.status!=='requested')throw err('Expense already reviewed',409);r.status=b.action==='expenseApprove'?'approved':'rejected';r.reviewedAt=new Date().toISOString();return r})}
  if(b.action==='expensePaid'){owner(actor);const evidence=requireText(b.evidence,300);return mutate('finance',d=>{const r=lookup(d.expenses,b.id);if(r.status!=='approved')throw err('Approve expense first',409);if(d.expenses.some(e=>e.status==='paid'&&e.evidence===evidence))throw err('Payment evidence already recorded',409);r.status='paid';r.evidence=evidence;r.paidAt=new Date().toISOString();return r})}
@@ -87,12 +92,21 @@ export async function performOperation(store,actor,b,{env={},fetchImpl=fetch,now
  if(b.action==='chat'){
   if(typeof b.text!=='string'||b.text.length>500||!b.text.trim())throw err('Invalid question');
   if(restricted.test(b.text))return {reply:'I can only assist with DriveNest Auto Care. No other workspace information is available.'};
-  const text=requireText(b.text,500);let reply;
+  const text=requireText(b.text,500);
+  const read=async kind=>{
+    if(kind!=='memory')need(actor,kind);
+    const id=rowId(kind,actor.user_id);
+    const [row]=await store.records([id]);
+    if(row?.kind!==kind||row.id!==id||row.subject_id!==(kind==='memory'?actor.user_id:null))throw err('DriveNest record unavailable',503);
+    return row.document;
+  };
+  let reply=await operationsAnswer({text,read,requireAccess:k=>need(actor,k)});
   const recall=text.match(/^(?:recall memory|search memory for)\s*:?\s+(.+)$/i),remember=text.match(/^remember(?: that)?\s*:?\s+(.+)$/i),task=text.match(/^(?:create|add) (?:a )?task\s*:\s*(.+)$/i);
-  if(remember){await performOperation(store,actor,{action:'remember',text:remember[1]});reply='Saved to your private DriveNest memory.'}
-  else if(recall){const [r]=await store.records([rowId('memory',actor.user_id)]);const term=recall[1].toLowerCase();const notes=r?.subject_id===actor.user_id?(r.document.items||[]).filter(x=>x.text.toLowerCase().includes(term)).slice(-5):[];reply=notes.length?notes.map(x=>x.text).join('\n'):'No matching private memory.'}
+  if(reply!==null){ /* Permission-checked operation above. */ }
+  else if(remember){await performOperation(store,actor,{action:'remember',text:remember[1]});reply='Saved to your private DriveNest memory.'}
+  else if(recall){const mem=await read('memory');const term=recall[1].toLowerCase();const notes=(mem.items||[]).filter(x=>x.text.toLowerCase().includes(term)).slice(-5);reply=notes.length?notes.map(x=>x.text).join('\n'):'No matching private memory.'}
   else if(task){await performOperation(store,actor,{action:'task',text:task[1]});reply='Created a shared DriveNest task.'}
-  else if(/\b(?:profit|revenue|expenses|sales|distribution|split)\b/i.test(text)){need(actor,'finance');const [r]=await store.records(['finance']);const p=profit(r?.document);reply='DriveNest recorded net distributable profit: $'+(p.distributable/100).toFixed(2)+'. Tommie: $'+(p.tommie/100).toFixed(2)+', Christian: $'+(p.christian/100).toFixed(2)+'. These are calculations only, not transfers.'}
+  else if(/\b(?:profit|revenue|expenses|sales|distribution|split)\b/i.test(text)){const p=profit(await read('finance'));reply='DriveNest recorded net distributable profit: $'+(p.distributable/100).toFixed(2)+'. Tommie: $'+(p.tommie/100).toFixed(2)+', Christian: $'+(p.christian/100).toFixed(2)+'. These are calculations only, not transfers.'}
   else if(/\b(?:product research|supplier research|sourc(?:e|ing))\b/i.test(text)){need(actor,'research');reply='Check the exact product and supplier, US stock, delivery quote, landed cost, tracking and return terms. Save verified evidence in Product Research. Do not purchase until approved.'}
   else if(/\b(?:marketing|video|social|promotion|advertis)/i.test(text)){need(actor,'marketing');reply='Draft: Show the diagnostic tool in use, explain one practical benefit, include a real product shot and storefront link, then check stock, price and claims. Save the draft for review before publication.'}
   else {if(/\b(?:order|shipping|fulfill)\b/i.test(text))need(actor,'orders');if(/\b(?:stock|inventory|product|scanner)\b/i.test(text))need(actor,'products');if(/\b(?:customer)\b/i.test(text))need(actor,'customers');const summary=await loadSummary(env,fetchImpl,now());if(!allowed(actor,'orders')){summary.openOrders=null;summary.unfulfilled=null;summary.paidAwaitingFulfillment=null}if(!allowed(actor,'products'))summary.inventory=null;reply=memberReply(text,summary)}
@@ -107,7 +121,7 @@ export async function shopifyRead(resource,actor,env,fetchImpl=fetch){
  if(!token||!['unungx-1m.myshopify.com','drivenestautocare.myshopify.com'].includes(host))return {status:'not_connected',items:[],reason:'DriveNest Shopify read connection not verified.'};
  const fields={orders:'name,financial_status,fulfillment_status,total_price,currency,created_at',products:'title,status,variants',customers:'first_name,last_name,email,orders_count'}[resource];
  try{
-  const r=await fetchImpl('https://'+host+'/admin/api/2024-10/'+resource+'.json?limit=20&fields='+encodeURIComponent(fields),{headers:{'X-Shopify-Access-Token':token,Accept:'application/json'},signal:AbortSignal.timeout(8000)});
+  const r=await fetchImpl('https://'+host+'/admin/api/2024-10/'+resource+'.json?limit=20&fields='+encodeURIComponent(fields),{headers:{'X-Shopify-Access-Token':token,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!r.ok)return {status:'unavailable',items:[],reason:'Shopify read permissions or connection unavailable.'};
   const b=await r.json();if(!Array.isArray(b[resource]))throw Error();
   const safe=v=>typeof v==='string'?v.slice(0,160):'';

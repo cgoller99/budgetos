@@ -1,3 +1,4 @@
+import {ownerNotes} from './owner-notes.mjs';
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
 import {delegatedWork} from './continuity.mjs';
 import {delegation} from './delegation-api.mjs'
@@ -914,6 +915,7 @@ export function createApp(options = {}) {
         if (!buxme || !access?.userId) return json({error:"Owner sign-in required."},401);
         const body = await readJson(request);
         const result = await glassChat({owner:access.userId,body,store,env,fetchImpl,headers:request.headers,now:()=>new Date(nowFn()),
+          statusStore:id=>database?createSupabaseStore({...database,fetchImpl,id,readCacheMs:0}):store,
           services:()=>services(env,request.headers,store.mode),
           ops:{privateObjectiveStatus:args=>inspectPrivateObjective({...args,queue:database?createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}):store,owner:access.userId,env,now:new Date(nowFn())}),dispatchPrivateObjective:args=>dispatchPrivateObjective({...args,queue:database?createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}):store,owner:access.userId,env,now:new Date(nowFn())}),tradingDashboard:async()=>tradingDashboardModel(await tradingStore.read()),delegatedWork:args=>delegatedWork({...args,store:database?createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}):store,owner:access.userId,day:dayKey(new Date(nowFn())),now:nowFn()})}});
         return json(result);
@@ -967,6 +969,9 @@ export function createApp(options = {}) {
           last: current.voiceDiagnostics || null,
           note: "This report does not generate audio and does not spend the daily cap.",
         });
+      }
+      if (path === "/api/owner-memory") {
+        return await ownerNotes({request,access,store,day:dayKey(new Date(nowFn())),json,readJson,now:nowFn});
       }
       if (request.method === "GET" && path === "/api/memory") {
         const current = await store.read(dayKey(new Date(nowFn())));

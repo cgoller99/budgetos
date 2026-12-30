@@ -58,3 +58,42 @@ test('Shopify response projects fields and uses fixed allowed domain',async()=>{
  const d=await (await f.req(MEMBER,url,null,{env,fetchImpl})).json();assert.equal(d.items[0].order,'#10');assert.ok(!JSON.stringify(d).includes('PRIVATE'));assert.ok(!JSON.stringify(d).includes('secret'));assert.equal(calls,1);
  const bad=await (await f.req(MEMBER,url,null,{env:{...env,SHOPIFY_STORE_DOMAIN:'evil.test'},fetchImpl})).json();assert.equal(bad.status,'not_connected');assert.equal(calls,1);
 });
+
+test('DriveNest operational answers use scoped records and keep output private until explicitly saved',async()=>{
+ const f=fixture();
+ const chat=async text=>{const r=await f.doIt(MEMBER,{action:'chat',text});assert.equal(r.status,200,text);return (await r.json()).reply};
+ await f.doIt(OWNER_ID,{action:'remember',text:'Do not show this to anyone'});
+ await f.doIt(MEMBER,{action:'remember',text:'Check U.S. inventory'});
+ assert.equal(await chat('List my notes'),'Check U.S. inventory');
+ const task=await (await f.doIt(OWNER_ID,{action:'task',text:'Confirm scanner cost'})).json();
+ assert.match(await chat("What's next?"),/Confirm scanner cost/);
+ assert.match(await chat('What’s next?'),/Confirm scanner cost/);
+ await f.doIt(MEMBER,{action:'taskComplete',id:task.id});
+ assert.match(await chat('List tasks'),/No open/);
+ assert.match(await chat('Draft a supplier email for V410'),/V410.*warehouse quantity/);
+ assert.match(await chat('Customer reply: late shipping'),/order number/);
+ assert.match(await chat('Make a video script for an OBD2 scanner'),/OBD2 scanner.*\n.*13–20s/s);
+ assert.equal(f.rows.get('marketing').document.items.length,0);
+ const draft=await chat('Draft a video script for a V410 scanner');
+ for(let i=0;i<2;i++)assert.equal((await f.doIt(MEMBER,{action:'marketing',text:draft})).status,200);
+ const saved=(await (await f.req(OWNER_ID)).json()).records.marketing.items;
+ assert.equal(saved.length,1);assert.equal(saved[0].text,draft);assert.equal(saved[0].status,'draft');
+ assert.match(await chat('Open my stocks and investments'),/only assist/);
+ assert.equal((await f.doIt(MEMBER,{action:'marketing',text:'Review my trading portfolio'})).status,400);
+ assert.match(await chat('Margin: sale 29.99, cost 10, shipping 4, fees 1'),/\$14\.99 \(49\.98%\)/);
+ assert.equal(f.rows.get('finance').document.revenues.length,0);
+ assert.equal(f.calls(),0);
+});
+test('denied scope or wrong private data cannot be read through assistant commands, new routes or drafts',async()=>{
+ const f=fixture();
+ for(const k of ['research','tasks','finance','marketing','customers'])f.members.get(MEMBER).permissions[k]=false;
+ for(const text of ['List open tasks','Customer reply: shipping','Draft a reel for a scanner','Supplier email for V410','Margin: sale 29, cost 5, shipping 4, fees 2','Pending expenses']){
+  assert.equal((await f.doIt(MEMBER,{action:'chat',text})).status,403,text);
+ }
+ for(const url of ['/jarvis/api/owner-memory','/jarvis/api/marketing-review?preview=1','/jarvis/api/glass/chat','/jarvis/api/owner-prefs','/jarvis/api/speech']){
+  assert.equal((await f.req(MEMBER,url)).status,403);
+ }
+ f.rows.get('memory:'+MEMBER).subject_id=OWNER_ID;
+ assert.equal((await f.doIt(MEMBER,{action:'chat',text:'list my notes'})).status,503);
+ assert.equal(f.calls(),0);
+});

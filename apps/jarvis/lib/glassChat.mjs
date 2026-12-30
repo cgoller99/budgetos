@@ -1,3 +1,4 @@
+import {quickIntent,quickStatus} from './quick-status.mjs';
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
 import {randomUUID} from 'node:crypto';
 import {validateVision} from './vision.mjs';
@@ -21,20 +22,24 @@ function appendMessage(state,role,content,now,meta={}){
  state.messages??=[];const row={id:randomUUID(),role,content,at:now.toISOString(),...meta};state.messages.push(row);return row;
 }
 function addDelta(target,before,after,key){target[key]=Math.max(0,Number(target[key])||0)+Math.max(0,(Number(after[key])||0)-(Number(before[key])||0))}
-export async function glassChat({owner,body,store,env,fetchImpl,headers,now,services,ops}){
+export async function glassChat({owner,body,store,env,fetchImpl,headers,now,services,ops,statusStore}){
  const text=typeof body.text==='string'?body.text.trim():'';
  if(!text||text.length>2000)throw err('Message must be 1 to 2000 characters.',400);
  const image=validateVision(body.image);
  const purchaseResearch=body.purchaseResearch===true;
  const execution=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:execute objective|(?:run|execute) (?:a )?private task)(?:\s*:\s*|\s+)(.+)$/i):null;
  const statusQuery=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:check objective|status of objective)(?:\s*:\s*|\s+)(.+)$/i):null;
- const recall=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:recall memory|search memory for)(?:\s*:\s*|\s+)(.+)$/i):null;
+ const recall=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:recall memory|search memory for|what did i (?:tell|ask) you to remember about|what did i tell you about)(?:\s*:\s*|\s+)(.+)$/i):null;
  const objective=execution?.[1]?.trim();
  const planning=!image&&!purchaseResearch&&(body.planning===true||!!execution);
  const briefing=!image&&!purchaseResearch&&!planning&&body.businessBriefing===true;
  if(image&&purchaseResearch)throw err('Choose one operation.',400);
  const date=now(),day=dayKey(date);
  if(env.VERCEL==='1'&&!['supabase','redis'].includes(store.mode))throw err('Durable JARVIS storage is unavailable; model calls are paused.');
+ if(!image&&!planning&&!briefing&&!purchaseResearch){
+  const intent=quickIntent(text);
+  if(intent){const result=await quickStatus({intent,owner,store,statusStore,day,now:date.getTime(),env,createTask});if(result)return result}
+ }
  if(statusQuery){
   const query=statusQuery[1].trim();
   if(query.length<3||query.length>600||secret.test(query))throw err('Use a non-sensitive objective.',400);
@@ -42,11 +47,11 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
   return {reply:checked?.kind==='ready'?'No matching objective is recorded. Nothing was queued.':checked?.reply||'The private task queue is unavailable.',source:'private-objective',model:''};
  }
  if(recall){
-  const query=recall[1].trim();
+  const query=recall[1].trim().replace(/[.?!]+$/,'');
   if(!owner||query.length<3||query.length>120||secret.test(query))throw err('Use a short non-sensitive memory query.',400);
   const state=typeof store.readSelected==='function'?await store.readSelected(day,['memory']):await store.read(day);
   const terms=query.toLowerCase().match(/[a-z0-9]{2,}/g)||[];
-  const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text)).map(r=>({r,score:terms.filter(t=>r.text.toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||String(b.r.at).localeCompare(String(a.r.at))).slice(0,5);
+  const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text)).map(r=>({r,score:terms.filter(t=>(String(r.title||'')+' '+r.text).toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||String(b.r.at).localeCompare(String(a.r.at))).slice(0,5);
   return {reply:rows.length?rows.map(({r})=>r.text+' ('+(r.synced?'Obsidian sync verified':'saved in JARVIS; Obsidian sync pending')+')').join('\n'):'No matching owner-approved memory found.',source:'memory-recall',model:''};
  }
  if(execution){
@@ -72,7 +77,7 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
   });
   return {reply:'Corrected the saved JARVIS memory. Previous conversation history is unchanged.',source:'memory-correction',model:''};
  }
- const memory=text.match(/^(?:jarvis[ ,]+)?(?:please )?remember(?: that)?[,: ]+(.+)$/i);
+ const memory=text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:remember|save (?:this|a note)|make a note)(?: that)?[,: ]+(.+)$/i);
  const task=text.match(/^(?:please )?(?:create|add|queue|save) (?:a )?task[:, ]+(.+)$/i);
  if(!image&&!purchaseResearch&&!planning&&!briefing&&(memory||task)){
   const value=(memory||task)[1].trim();
@@ -80,7 +85,7 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
   let answer;
   await store.update(day,state=>{
    appendMessage(state,'user',text,date);
-   if(memory){state.memory??=[];if(!state.memory.some(m=>m.text===value&&m.owner===owner))state.memory.push({id:randomUUID(),at:date.toISOString(),kind:'instruction',text:value,owner,synced:false,supersedes:null});boundMemory(state);answer='Saved to your JARVIS memory.'}
+   if(memory){state.memory??=[];if(!state.memory.some(m=>m.text===value&&m.owner===owner)){if(state.memory.length>=80)throw err('Memory is full. Existing notes were preserved.',409);state.memory.push({id:randomUUID(),at:date.toISOString(),kind:'instruction',text:value,owner,synced:false,supersedes:null})}boundMemory(state);answer='Saved to your JARVIS memory.'}
    else{const t=createTask(state,{title:value},env);answer='Saved task proposal: '+t.title+'. It is awaiting approval; nothing has been executed.'}
    appendMessage(state,'assistant',answer,date,{source:memory?'memory':'queue'});
   });
