@@ -49,6 +49,9 @@ def main():
         r=load(receipt) if receipt.exists() else {}
         status("approval_pending" if r.get("state")=="draft_saved" else "provider_pending",slot=sid,provider_state=r.get("state"))
         return
+    queue_health=load(ROOT/"queue-health.json")
+    if queue_health.get("state")=="narration_setup_required":
+        status("narration_setup_required",reason=queue_health.get("reason"));return
     status("idle",reason="No eligible new preview")
 def run():
     global LAST_STATE

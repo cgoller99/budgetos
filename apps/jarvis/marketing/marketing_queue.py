@@ -5,6 +5,7 @@ import hashlib, io, json, os, sys, wave, subprocess, traceback
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import msvcrt
+from elevenlabs_narration import generate as generate_narration
 from content_planner import ACTIVE, upcoming, past_slot, select, draft_brief
 
 root = Path(__file__).resolve().parent
@@ -38,37 +39,10 @@ def render(job, p, cfg):
         seed=int(job["content_fingerprint"][:4],16)
         visuals[0]["start"]=seed%5
         visuals[1]["start"]=3+(seed//5)%9
-    voice=Path(cfg["voice_dir"])
-    for fname,h in cfg["voice_pins"].items():
-        if digest(voice/fname)!=h: raise ValueError("Voice model pin mismatch")
-    sys.path.insert(0,str(voice/"vendor"))
-    from piper_tts import PiperVoice,SynthesisConfig
-    v=PiperVoice.load(voice/"en_US-joe-medium.onnx",use_cuda=False)
-    cues=job["cues"]
-    if len(cues)!=4 or any(not 1<=len(x)<=80 for x in cues): raise ValueError("Four short cues required")
-    clips=[]; captions=[]; cursor=0
-    for cue in cues:
-        buf=io.BytesIO()
-        with wave.open(buf,"wb") as wav:
-            v.synthesize_wav(cue,wav,syn_config=SynthesisConfig(volume=.70))
-        buf.seek(0)
-        with wave.open(buf,"rb") as f:
-            if (f.getnchannels(),f.getsampwidth(),f.getframerate())!=(1,2,22050): raise ValueError("Unexpected voice format")
-            n=f.getnframes(); samples=f.readframes(n)
-        start=cursor/22050
-        clips.append(samples)
-        cursor+=n
-        captions.append(dict(start=round(start,3),end=round(cursor/22050,3),text=cue))
-        clips.append(b"\0\0"*7717); cursor+=7717
-    t=round(max(15,cursor/22050+.4)*25)/25
-    if t>25 or captions[-1]["end"]<t-2: raise ValueError("Narration length unsuitable for edit")
-    audio=work/"narration.wav"
-    with wave.open(str(audio),"wb") as f:
-        f.setparams((1,2,22050,0,"NONE","not compressed"))
-        f.writeframes(b"".join(clips))
+    audio,captions,t=generate_narration(job["cues"],work,queue)
     secs=[round(t*.25*25)/25]*3; secs.append(round(t-sum(secs),2))
     scenes=[dict(a,seconds=s) for a,s in zip(visuals,secs)]
-    manifest=dict(brand="Buxme",review_only=True,narration=dict(file=str(audio),provider="Piper local",voice="Joe medium",sha256=digest(audio),source="Pinned local CC0 model",rights_evidence="MODEL_CARD; pinned commercial voice",commercial_verified=True),scenes=scenes,captions=captions)
+    manifest=dict(brand="Buxme",review_only=True,narration=dict(file=str(audio),provider="ElevenLabs",voice="George",sha256=digest(audio),source="ElevenLabs stock voice",rights_evidence="Active eligible subscription verified; overage disabled; local narration receipt",commercial_verified=True),scenes=scenes,captions=captions)
     save(work/"manifest.json",manifest)
     env=os.environ.copy()
     env["PATH"]=cfg["ffmpeg_dir"]+os.pathsep+env["PATH"]
@@ -90,7 +64,15 @@ def main():
     # Existing publication is immutable and never enters the render queue.
     receipt=read(root/"native-publish-receipt.json")
     if receipt["state"]!="completed" or receipt["credits"]!=0: raise ValueError("Prior publication receipt not completed")
-    # Choose fresh content for upcoming slots only; hold a maximum of two open previews.
+    # Preserve a saved draft and do not spend credits while waiting for review.
+    holds={"review_required","awaiting_approval","draft_prepared","submission_uncertain","interrupted_review"}
+    for path in queue.glob("????-??-??-??.json"):
+        existing=read(path)
+        if existing.get("state") in holds:
+            event("review_pending",slot=existing["slot"]);return
+    if not os.environ.get("ELEVENLABS_API_KEY","").strip():
+        event("narration_setup_required",reason="ElevenLabs API credential not configured; no new low-quality previews");return
+    # Choose fresh content for upcoming slots only.
     local=datetime.now()
     for path in queue.glob("????-??-??-??.json"):
         j=read(path)
