@@ -16,8 +16,15 @@ RESERVE=1000
 def check(ok, message):
     if not ok: raise ValueError(message)
 
-def key():
+def key(queue=None):
     k=os.environ.get("ELEVENLABS_API_KEY","").strip()
+    if not k and queue is not None:
+        private=Path(queue).parent/".env"
+        if private.is_file():
+            matches=[line.partition("=")[2].strip() for line in private.read_text(encoding="utf-8-sig").splitlines()
+                if line.partition("=")[0].strip()=="ELEVENLABS_API_KEY"]
+            check(len(matches)<=1,"Duplicate ElevenLabs credential configuration")
+            if matches:k=matches[0].strip('"').strip("'")
     check(bool(k),"ElevenLabs API credential not configured")
     return k
 
@@ -77,7 +84,7 @@ def generate(cues,work,queue,*,api=call,clock=lambda:datetime.now(timezone.utc).
     text=" ".join(cues);chars=len(text);check(chars<=MAX_CHARS,"Narration character cap")
     work=Path(work);marker=work/"elevenlabs-attempt.json";audio=work/"narration.wav"
     check(not marker.exists() and not audio.exists(),"Narration attempt already exists; reconcile")
-    k=key();stamp=clock();budget(queue,chars,stamp)
+    k=key(queue);stamp=clock();budget(queue,chars,stamp)
     verified=verify_subscription(api(k,"user/subscription"),chars)
     # Reserve before the external request. Any timeout/crash is held, never retried.
     with marker.open("x",encoding="utf-8") as f:

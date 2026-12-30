@@ -5,7 +5,7 @@ import hashlib, io, json, os, sys, wave, subprocess, traceback
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import msvcrt
-from elevenlabs_narration import generate as generate_narration
+from elevenlabs_narration import generate as generate_narration, key as narration_key
 from content_planner import ACTIVE, upcoming, past_slot, select, draft_brief
 
 root = Path(__file__).resolve().parent
@@ -70,8 +70,9 @@ def main():
         existing=read(path)
         if existing.get("state") in holds:
             event("review_pending",slot=existing["slot"]);return
-    if not os.environ.get("ELEVENLABS_API_KEY","").strip():
-        event("narration_setup_required",reason="ElevenLabs API credential not configured; no new low-quality previews");return
+    try: narration_key(queue)
+    except (ValueError,OSError,UnicodeError):
+        event("narration_setup_required",reason="ElevenLabs API credential not configured or invalid; no new low-quality previews");return
     # Choose fresh content for upcoming slots only.
     local=datetime.now()
     for path in queue.glob("????-??-??-??.json"):

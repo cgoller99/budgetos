@@ -11,6 +11,11 @@ class Tests(unittest.TestCase):
     def test_missing_key_no_network(self):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"ELEVENLABS_API_KEY":""}):
             with self.assertRaisesRegex(ValueError,"credential"):n.generate(CUES,d,d,api=lambda *a: self.fail("Network access"))
+    def test_private_env_file(self):
+        with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"ELEVENLABS_API_KEY":""}):
+            q=Path(d)/"queue";q.mkdir()
+            (q.parent/".env").write_text("ELEVENLABS_API_KEY=fixture")
+            self.assertEqual(n.key(q),"fixture")
     def test_generation_and_no_repeat(self):
         with tempfile.TemporaryDirectory() as d,patch.dict(os.environ,{"ELEVENLABS_API_KEY":"fixture"}):
             q=Path(d);w=q/"slot";w.mkdir();calls=[]
