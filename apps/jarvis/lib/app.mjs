@@ -265,10 +265,10 @@ function services(env, headers, storeMode = "file") {
   };
 }
 
-async function readJson(request) {
+async function readJson(request,maxLength=1_000_000) {
   const text = await request.text();
   if (!text) return {};
-  if (text.length > 1_000_000) throw Object.assign(new Error("Request is too large."), { status: 413 });
+  if (text.length > maxLength) throw Object.assign(new Error("Request is too large."), { status: 413 });
   try {
     const body = JSON.parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid JSON");
@@ -1227,7 +1227,7 @@ export function createApp(options = {}) {
       if(path==="/api/reminders")return await reminders({access,request,store,day:dayKey(new Date(nowFn())),json,readJson})
       if(path==="/api/owner-prefs")return await prefs({request,access,store,day:dayKey(new Date(nowFn())),env,json,readJson})
       if(path==="/api/pc-draft")return await draft({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
-      if(path==="/api/marketing-review")return await marketingReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"marketing-review-v1",readCacheMs:10000}):store,day:dayKey(new Date(nowFn())),env,json,readJson})
+      if(path==="/api/marketing-review")return await marketingReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"marketing-review-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),env,json,readJson,media:options.media??(env.JARVIS_PRIVATE_DRAFTS==="1"?privateMedia(database,fetchImpl):null)})
       if(path==="/api/pc-check")return await relay({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})
       if (request.method === "GET" && path === "/api/tasks") {
         const state = await dashboardState(["tasks"]);

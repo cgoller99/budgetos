@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import {sign,createHash} from 'node:crypto'
 import {runPublication} from './marketing-publisher.mjs'
-import {marketingBytes,reviewDigest,deliveryBytes} from './marketing-review.mjs'
+import {marketingBytes,reviewDigest,deliveryBytes,previewBytes,isMarketingVideo} from './marketing-review.mjs'
 const read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''))
 function put(file,data){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(data));fs.renameSync(tmp,file)}
 const REVIEW_INTERVAL=10*60*1000
@@ -26,6 +26,21 @@ export async function syncMarketing({api,owner,privateKey,root='D:/Jarvis/opencl
  const data=await response.json(),review=data.review
  if(data.owner!==owner||review?.digest!==digest||reviewDigest(owner,review.draft)!==digest)throw Error('Marketing receipt mismatch')
  if(!['awaiting_review','approved','publication_authorized'].includes(review.state))throw Error('Unknown review state')
+ let previewAttempted=previous?.digest===digest&&previous.previewAttempted===true
+ if(review.previewReady===false&&!previewAttempted&&review.state!=='publication_authorized'){
+  const video=path.join(q,j.slot,'preview.mp4')
+  if(fs.statSync(video).size<=3000000){
+   const bytes=fs.readFileSync(video)
+   if(isMarketingVideo(bytes,draft.sha256)){
+    // Durable marker before transfer; uncertain or failed upload is not retried automatically.
+    previewAttempted=true;put(marker,{digest,at:now,state:review.state,previewAttempted})
+    try{const res=await api({action:'upload_preview',digest,media:bytes.toString('base64'),signature:sign(null,previewBytes(owner,digest,draft.sha256),privateKey).toString('base64')})
+     if(!res.ok)throw Error('Preview rejected')
+     const saved=await res.json();if(saved.owner!==owner||saved.review?.digest!==digest||saved.review.previewReady!==true)throw Error('Preview receipt mismatch')
+    }catch{/* Review remains available; PC file is preserved. */}
+   }
+  }
+ }
  if(['approved','publication_authorized'].includes(review.state)){
    const video=path.join(q,j.slot,'preview.mp4')
    if(createHash('sha256').update(fs.readFileSync(video)).digest('hex')!==draft.sha256)throw Error('Local video changed')
@@ -35,7 +50,7 @@ export async function syncMarketing({api,owner,privateKey,root='D:/Jarvis/opencl
    // so a separate publisher can request distinct, explicit publication consent.
    put(path.join(q,j.slot,'owner-review.json'),{schema:1,digest,draft,approvedAt:review.approvedAt,publicationAuthorized:false})
  }
- put(marker,{digest,at:now,state:review.state})
+ put(marker,{digest,at:now,state:review.state,previewAttempted})
  if(review.state==='publication_authorized'){
    const result=await publish({root,job:j,receipt,review,owner,api,now})
    if(result){

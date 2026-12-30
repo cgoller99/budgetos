@@ -25,6 +25,7 @@ export function privateMedia(db,fetcher){
  await check()
  },
  async get(key){await check();const r=await call('object/authenticated/'+bucket+'/'+key);if(!r.ok||Number(r.headers.get('content-length'))>cap)throw Error('Unavailable');return Buffer.from(await r.arrayBuffer())},
+ async putMarketingPreview(key,bytes){if(!/^marketing\/[a-f0-9]{64}\/preview\.mp4$/.test(key)||!Buffer.isBuffer(bytes)||bytes.length>3000000)throw Error('Invalid marketing preview');await check();const r=await call('object/'+bucket+'/'+key,{method:'POST',headers:{'Content-Type':'video/mp4','x-upsert':'true'},body:bytes});if(!r.ok)throw Error('Marketing preview upload failed')},
  async put(key,bytes,type){await check();const r=await call('object/'+bucket+'/'+key,{method:'POST',headers:{'Content-Type':type,'x-upsert':'false'},body:bytes});if(!r.ok&&r.status!==409)throw Error('Upload failed')}
  }
 }
