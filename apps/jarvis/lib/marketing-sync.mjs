@@ -1,3 +1,4 @@
+import {syncSocial} from './social-worker.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import {sign,createHash} from 'node:crypto'
@@ -7,6 +8,7 @@ const read=p=>JSON.parse(fs.readFileSync(p,'utf8').replace(/^\uFEFF/,''))
 function put(file,data){const tmp=file+'.tmp';fs.writeFileSync(tmp,JSON.stringify(data));fs.renameSync(tmp,file)}
 const REVIEW_INTERVAL=10*60*1000
 export async function syncMarketing({api,owner,privateKey,root='D:/Jarvis/openclaw-runtime-dec13/marketing',now=Date.now(),publish=runPublication}){
+ try{await syncSocial({api,owner,privateKey,root,now})}catch{console.warn("Private social sync unavailable. Check the Windows worker.")}
  const q=path.join(root,'queue')
  if(!fs.existsSync(q))return
  const jobs=fs.readdirSync(q).filter(x=>/^\d{4}-\d{2}-\d{2}-(am|pm)\.json$/.test(x)).map(file=>read(path.join(q,file)))
