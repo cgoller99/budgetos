@@ -1,5 +1,5 @@
 import {dayKey} from './routing.mjs'
-import {social} from './social.mjs'
+import {social,publisherControl} from './social.mjs'
 import {verify,createHash} from 'node:crypto'
 const fields=['slot','postId','revision','publicationId','account','caption','sha256','publishAt','credits','aiDisclosure','at']
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -13,7 +13,7 @@ function valid(d){
  if(!d||Object.keys(d).sort().join(',')!==fields.slice().sort().join(','))return false
  return /^\d{4}-\d{2}-\d{2}-(am|pm)$/.test(d.slot)&&uuid.test(d.postId)&&/^[a-z0-9-]{5,64}$/i.test(d.revision)&&uuid.test(d.publicationId)&&d.account==='buxmeapp'&&typeof d.caption==='string'&&d.caption.length>1&&d.caption.length<=2200&&/^[a-f0-9]{64}$/.test(d.sha256)&&Number.isFinite(Date.parse(d.publishAt))&&Number.isSafeInteger(d.at)&&d.at<=Date.now()+90000&&d.at>0&&d.credits===0&&d.aiDisclosure===true
 }
-export async function marketingReview({request,access,tasks,store,day,env,json,readJson,media}){
+export async function marketingReview({request,access,tasks,queue,store,day,env,json,readJson,media}){
  if(access?.buxme!=='required'||!access.userId)return json({error:'Owner required'},403)
  if(store.mode!=='supabase')return json({error:'Persistent review store required'},503)
  const owner=access.userId,key=createHash('sha256').update(owner).digest('hex')
@@ -22,6 +22,10 @@ export async function marketingReview({request,access,tasks,store,day,env,json,r
  if(request.method==='GET'){
   const old=row(await store.read(day))
   const query=new URL(request.url||'https://example.invalid').searchParams
+  if(query.get('preview')!=='1'&&old?.state==='publication_authorized'&&queue){
+   const control=await publisherControl(queue,owner,day)
+   if(control.paused||control.changedAt>Date.parse(old.publicationAuthorizedAt))return json({owner,review:{...old,state:'publication_paused'}})
+  }
   if(query.get('preview')!=='1')return json({owner,review:old?{...old,previewReady:old.previewReady===true}:null})
   if(!old||old.digest!==query.get('digest')||old.previewReady!==true)return json({error:'Exact private preview unavailable'},404)
   if(!media)return json({error:'Private preview storage unavailable'},503)
@@ -31,7 +35,7 @@ export async function marketingReview({request,access,tasks,store,day,env,json,r
  }
  if(request.method!=='POST')return json({},405)
  const b=await readJson(request,4200000)
- if(b?.action==='social')return social({b,owner,store,tasks,day,env,json,media})
+ if(b?.action==='social')return social({b,owner,store,tasks,queue,day,env,json,media})
  if(b?.action==='upload_preview'){
   if(Object.keys(b).sort().join(',')!=='action,digest,media,signature'||!/^[a-f0-9]{64}$/.test(b.digest)||typeof b.media!=='string'||b.media.length>4000000||typeof b.signature!=='string')return json({},400)
   const old=row(await store.read(day));if(!old||old.digest!==b.digest)return json({error:'Draft changed'},409)
@@ -74,6 +78,7 @@ export async function marketingReview({request,access,tasks,store,day,env,json,r
   }catch(e){return json({error:'Draft changed, expired or unavailable'},e.status===503?503:409)}
  }
  if(b?.action==='authorize_publication'){
+  if(queue&&(await publisherControl(queue,owner,day)).paused)return json({error:'Windows execution is paused'},409)
   if(Object.keys(b).sort().join(',')!=='action,digest,publicAcknowledged,reviewed'||b.reviewed!==true||b.publicAcknowledged!==true||!/^[a-f0-9]{64}$/.test(b.digest))return json({},400)
   try{
    const saved=await store.update(day,s=>{

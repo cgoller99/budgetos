@@ -5,17 +5,52 @@ const hash=x=>createHash('sha256').update(x).digest('hex')
 const uuid=x=>typeof x==='string'&&/^[a-f0-9-]{36}$/i.test(x)
 export const socialBytes=(owner,r)=>Buffer.from(JSON.stringify(['buxme-social-1',owner,r.id,r.state,r.postId,r.revision,r.publicationId,r.at]))
 const busy=['preparing','draft','authorized','submitted','scheduled','inProgress','uncertain']
-export async function social({b,owner,store,tasks,day,env,json,media,now=Date.now()}){
+export async function publisherControl(queue,owner,day,now=Date.now()){
+ if(!queue)return {paused:true,online:false,changedAt:0}
+ const {settings:s}=await (queue.readSelected?queue.readSelected(day,['settings.delegationControls','settings.pcHeartbeat']):queue.read(day))
+ const c=s?.delegationControls?.[hash(owner)],h=s?.pcHeartbeat
+ return {paused:c?.paused===true,changedAt:c?.changedAt||0,online:h?.owner===owner&&h.protocol===12&&Number.isSafeInteger(h.at)&&now>=h.at&&now-h.at<=150000}
+}
+export function publisherStatus(control,last,now){
+ if(control.paused)return 'Windows execution is paused.'
+ if(!control.online)return 'No recent signed Windows check-in.'
+ if(!Number.isSafeInteger(last)||now-last>1200000||now<last)return 'Windows is online. Waiting for the social publisher to check in.'
+ return ''
+}
+export async function social({b,owner,store,tasks,queue,day,env,json,media,now=Date.now()}){
  const key=hash(owner),get=s=>s.settings?.socialJobs?.[key]||[]
  const read=async db=>db.readSelected?db.readSelected(day,['tasks']):db.read(day)
- const jobs=get(store.readSelected?await store.readSelected(day,['settings.socialJobs']):await store.read(day))
+ const snapshot=store.readSelected?await store.readSelected(day,['settings.socialJobs','settings.publisherSeen']):await store.read(day)
+ const jobs=get(snapshot),last=snapshot.settings?.publisherSeen?.[key]
+ const held=env.JARVIS_BUXME_YOUTUBE_AUTHORIZED==='1'?[]:['YOUTUBE']
  const error=(message,status=409)=>json({error:message},status)
- if(b.op==='list')return json({jobs,targets})
+
  if(!tasks||!media||!env.JARVIS_PC_PUBLIC_KEY)return error('Private publishing unavailable',503)
  const active=j=>busy.includes(j.state)&&(!['draft','preparing','authorized'].includes(j.state)||now<j.expires)
  const working=j=>active(j)&&!['draft','uncertain'].includes(j.state)
- const job=b.op==='next'?jobs.filter(working).sort((a,b)=>(a.updated||a.created)-(b.updated||b.created))[0]:jobs.find(j=>j.id===b.id)
+ const candidates=jobs.filter(j=>working(j)&&!held.includes(j.platform)).sort((a,b)=>(a.updated||a.created)-(b.updated||b.created))
+ let job=b.op==='next'?candidates[0]:b.op==='prepare'?null:jobs.find(j=>j.id===b.id)
+ // Use the installed worker's existing queue read. Coalesce updates to ten minutes.
+ if(b.op==='next'&&(!last||now-last>=600000)){
+  await store.update(day,s=>{
+   const seen=s.settings.publisherSeen??={}
+   if(!seen[key]||now-seen[key]>=600000)seen[key]=now
+  })
+ }
  if(b.op==='next'&&!job)return json({owner,job:null})
+ if(!['cancel','receipt'].includes(b.op)){
+  const control=await publisherControl(queue,owner,day,now)
+  const reason=publisherStatus(control,b.op==='next'?now:last,now)
+  if(b.op==='list')return json({jobs,targets,reason,held,last:last||null})
+  if(b.op==='next'){
+   job=candidates.find(j=>j.state!=='authorized'||control.changedAt<(j.authorizedAt||0))
+   if(!job)return json({owner,job:null})
+  }
+  const platform=job?.platform||b.platform
+  const stopped=reason||held.includes(platform)&&'YouTube authorization is on hold.'||
+   job?.state==='authorized'&&control.changedAt>=(job.authorizedAt||0)&&'Approval predates a pause. Review delivery before retrying.'
+  if(stopped)return b.op==='next'?json({owner,job:null}):error(stopped)
+ }
  if(b.op!=='prepare'&&!job)return error('Unknown publication')
  const save=async fn=>{
   let ok=false
@@ -63,7 +98,7 @@ export async function social({b,owner,store,tasks,day,env,json,media,now=Date.no
  if(b.op==='authorize')return save((list,j,legacy)=>{
   if(j?.platform==='INSTAGRAM'&&legacy?.state==='publication_authorized'&&(legacy.draft.sha256===j.sha||dayKey(new Date(legacy.draft.publishAt))===dayKey(new Date(now))))return false
   if(!j||j.state!=='draft'||!active(j)||b.revision!==j.revision||b.publicationId!==j.publicationId||b.sha!==j.sha||b.public!==true||j.account!==targets[j.platform]||list.some(other=>other.platform===j.platform&&other.authorizedDay===dayKey(new Date(now))))return false
-  j.state='authorized';j.authorizedDay=dayKey(new Date(now));j.expires=now+1800000;return true
+  j.state='authorized';j.authorizedAt=now;j.authorizedDay=dayKey(new Date(now));j.expires=now+1800000;return true
  })
  if(b.op==='next'||b.op==='check'){
   if(!working(job)||job.account!==targets[job.platform])return error('Inactive destination')

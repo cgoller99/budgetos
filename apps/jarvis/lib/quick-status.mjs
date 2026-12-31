@@ -1,3 +1,5 @@
+import {publisherControl,publisherStatus} from './social.mjs';
+import {dayKey} from './routing.mjs';
 import {verifiedDaily} from './owner-notices.mjs';
 import {createHash} from 'node:crypto';
 import {validApprovedNote} from './approved-memory.mjs';
@@ -9,6 +11,7 @@ const clean=s=>typeof s==='string'&&validApprovedNote(s)?s.replace(/\s+/g,' ').s
 const selected=(store,day,fields)=>store.readSelected?store.readSelected(day,fields):store.read(day);
 export function quickIntent(text){
   const t=text.trim().replace(/^(?:hey[ ,]+)?jarvis[ ,]+/i,'').replace(/^(?:can you |could you )?(?:please )?/i,'').replace(/[.!? ]+$/,'').replace(/’/g,"'");
+  if(/^(?:did you (?:post|publish)(?: (?:the |a )?(?:buxme )?(?:video|reel))?(?: today)?|(?:what|where) (?:did you (?:post|publish)|have you (?:posted|published))(?: today)?|(?:show |check )?(?:my |the )?(?:buxme )?(?:publishing|posting|social media|post) status|(?:can you post|is (?:the )?publisher (?:ready|online)))$/i.test(t))return 'publishing';
   if(/^(?:what (?:did you (?:do|finish|complete)|have you (?:done|finished|completed)) today|(?:show |read )?(?:my )?(?:daily report|today's report|daily progress))$/i.test(t))return 'daily';
   if(/^(?:make|create|generate|prepare|render) (?:me )?(?:a |the |my |another |a new |the next )?(?:private )?(?:(?:bux ?me )(?:promo(?:tional)? |marketing )?(?:video|reel)|(?:promo(?:tional)? |marketing )?(?:video|reel) for bux ?me)$/i.test(t))return 'render';
   if(video.test(t))return 'video';
@@ -17,6 +20,22 @@ export function quickIntent(text){
 export async function quickStatus({intent,owner,store,statusStore,day,now=Date.now(),env,createTask}){
   if(!owner||!intent)return;
   const key=createHash('sha256').update(owner).digest('hex');
+  if(intent==='publishing'){
+    const marketing=statusStore?.('marketing-review-v1'),queue=statusStore?.('delegations-v1');
+    const answer=reply=>({reply,source:'marketing-status',model:''});
+    if(!marketing||!queue)return answer('Publishing records are unavailable.');
+    const [snapshot,control]=await Promise.all([selected(marketing,day,['settings.socialJobs','settings.publisherSeen','settings.marketingReviews']),publisherControl(queue,owner,day,now)]);
+    const s=snapshot.settings||{},jobs=s.socialJobs?.[key]||[],legacy=s.marketingReviews?.[key]?.delivery;
+    const today=at=>Number.isSafeInteger(at)&&at<=now&&dayKey(new Date(at))===day;
+    const names={INSTAGRAM:'Instagram',TIKTOK:'TikTok',YOUTUBE:'YouTube'};
+    const confirmed=new Set(jobs.filter(j=>j.state==='completed'&&today(j.updated)&&Object.hasOwn(names,j.platform)).map(j=>names[j.platform]));
+    if(legacy?.state==='completed'&&today(legacy.at))confirmed.add('Instagram');
+    const summary=confirmed.size?'JARVIS received delivery confirmation today for '+[...confirmed].join(', ')+'.':'No JARVIS delivery receipt today. Other apps may have posted.';
+    const waiting=jobs.some(j=>j.state==='draft'&&now<j.expires);
+    const issue=jobs.some(j=>['failed','blocked','uncertain'].includes(j.state)&&today(j.updated));
+    const reason=publisherStatus(control,s.publisherSeen?.[key],now);
+    return answer([summary,issue?'Check Marketing for a failed or unconfirmed post.':'',waiting?'A draft needs your approval.':'',reason||'The publisher checked in recently.'].filter(Boolean).join(' '));
+  }
   if(intent==='daily'){
     const {settings:s={}}=await selected(statusStore?.('delegations-v1')||store,day,['settings.delegations','settings.delegationControls']);
     const job=s.delegations?.find(j=>j.owner===owner&&j.authorization?.policy==='daily-private-business-v1'&&j.authorization.day===day);

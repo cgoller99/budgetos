@@ -11,9 +11,14 @@ function fixture(){
  const {privateKey,publicKey}=generateKeyPairSync('ed25519')
  const task={status:'completed',pc:{id:'a'.repeat(24),owner,sha,kind:'buxme-video',decision:'accepted',ready:true}}
  const store={mode:'supabase',read:async()=>structuredClone(data),update:async(_,f)=>{f(data);return structuredClone(data)}}
- const api=(b,userId=owner)=>marketingReview({request:{method:'POST'},access:{buxme:'required',userId},store,tasks:{read:async()=>({tasks:[task]})},env:{JARVIS_PC_PUBLIC_KEY:Buffer.from(publicKey.export({type:'spki',format:'pem'})).toString('base64')},media:{get:async()=>file},json:(v,status=200)=>Response.json(v,{status}),readJson:async()=>({action:'social',...b})})
+ const key=createHash('sha256').update(owner).digest('hex')
+ const control={paused:false,changedAt:0},heartbeat={owner,protocol:12,at:Date.now()-1000}
+ const queue={read:async()=>({settings:{delegationControls:{[key]:control},pcHeartbeat:heartbeat}})}
+ const config={JARVIS_BUXME_YOUTUBE_AUTHORIZED:'1'}
+ data.settings.publisherSeen={[key]:Date.now()-5000}
+ const api=(b,userId=owner)=>marketingReview({request:{method:'POST'},access:{buxme:'required',userId},store,queue,tasks:{read:async()=>({tasks:[task]})},env:{...config,JARVIS_PC_PUBLIC_KEY:Buffer.from(publicKey.export({type:'spki',format:'pem'})).toString('base64')},media:{get:async()=>file},json:(v,status=200)=>Response.json(v,{status}),readJson:async()=>({action:'social',...b})})
  const prepare={op:'prepare',platform:'INSTAGRAM',title:'Buxme',caption:'Plan ahead',rights:true,music:true,sha}
- return {api,owner,privateKey,prepare,task}
+ return {api,owner,privateKey,prepare,task,key,control,heartbeat,data,queue,config,store}
 }
 test('video acceptance, account isolation, rights, TikTok consent and duplicate controls',async()=>{
  const {api,prepare,task}=fixture()
@@ -49,4 +54,45 @@ for(const platform of ['INSTAGRAM','TIKTOK','YOUTUBE'])test(platform+' exact own
  assert.equal((await read()).state,'completed')
  assert.equal((await api({...prepare,platform})).status,409)
  }finally{fs.rmSync(root,{recursive:true,force:true})}
+})
+import {quickStatus,quickIntent} from '../lib/quick-status.mjs'
+import {dayKey} from '../lib/routing.mjs'
+test('fresh PC alone cannot enable publishing, YouTube stays on hold, paused work is not dispatched',async()=>{
+ const {api,control,data,key,prepare,heartbeat,config}=fixture()
+ delete data.settings.publisherSeen[key]
+ delete config.JARVIS_BUXME_YOUTUBE_AUTHORIZED
+ const list=async()=> (await api({op:'list'})).json()
+ assert.match((await list()).reason,/Waiting/)
+ assert.equal((await api(prepare)).status,409)
+ await api({op:'next'})
+ assert.equal((await list()).reason,'')
+ assert.equal((await api(prepare)).status,200)
+ const {job}=await (await api({op:'next'})).json()
+ assert.equal((await api({...prepare,platform:'YOUTUBE',id:job.id})).status,409)
+ control.paused=true
+ assert.equal((await api({op:'check',id:job.id})).status,409)
+ assert.equal((await (await api({op:'next'})).json()).job,null)
+ assert.equal((await api({...prepare,platform:'TIKTOK'})).status,409)
+ control.paused=false;heartbeat.at-=180000
+ assert.match((await list()).reason,/No recent/)
+ assert.equal((await api({op:'cancel',id:job.id})).status,200)
+})
+test('resuming cannot replay prior approval or obstruct the other platform',async()=>{
+ const {api,control,data,key,prepare}=fixture()
+ await api(prepare);await api({...prepare,platform:'TIKTOK'})
+ const [first,second]=data.settings.socialJobs[key]
+ first.state='authorized';first.authorizedAt=Date.now()-20000
+ control.changedAt=Date.now()-10000
+ assert.equal((await api({op:'check',id:first.id})).status,409)
+ assert.equal((await (await api({op:'next'})).json()).job.id,second.id)
+})
+test('spoken status reads only signed owner records for today, never issues a post',async()=>{
+ const {owner,key,store,queue,data}=fixture()
+ const now=Date.now(),day=dayKey(new Date(now)),intent=quickIntent('Hey Jarvis, did you post today?')
+ assert.equal(intent,'publishing');assert.equal(quickIntent('Post today'),undefined)
+ const ask=async()=> (await quickStatus({intent,owner,day,now,statusStore:id=>id==='delegations-v1'?queue:store})).reply
+ data.settings.socialJobs={other:[{platform:'YOUTUBE',state:'completed',updated:now}],[key]:[{platform:'TIKTOK',state:'completed',updated:now-86400000}]}
+ assert.match(await ask(),/No JARVIS delivery/)
+ data.settings.socialJobs[key].push({platform:'INSTAGRAM',state:'completed',updated:now})
+ const answer=await ask();assert.match(answer,/Instagram/);assert.doesNotMatch(answer,/TikTok|YouTube/)
 })
