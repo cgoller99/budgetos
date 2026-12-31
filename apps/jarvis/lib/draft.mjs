@@ -53,7 +53,7 @@ export async function draft({request,access,store,day,env,createTask,json,readJs
  if(!key)return json({},503)
  const match=t=>t.pc?.owner===owner&&scopes.includes(t.pc.kind)
  const view=t=>({id:t.pc.id,kind:t.pc.kind,status:t.status,sha:t.pc.sha,ready:t.pc.ready===true})
- if(request.method==='GET')return json({owner,jobs:((await (store.readSelected?store.readSelected(day,['tasks']):store.read(day))).tasks||[]).filter(match).map(view)})
+ if(request.method==='GET')return json({owner,jobs:((await (store.readSelected?store.readSelected(day,['tasks']):store.read(day))).tasks||[]).filter(match).map(t=>request.headers?.get('x-jarvis-client')==='dashboard'&&t.pc.kind==='buxme-video'?{...view(t),decision:t.pc.decision??null}:view(t))})
  if(request.method!=='POST')return json({},405)
  const b=await readJson(request)
  if(!b||typeof b.id!=='string'||!/^[a-f0-9]{24}$/.test(b.id)||!scopes.includes(b.kind)||Object.keys(b).some(k=>!['action','kind','id','sha','signature'].includes(k)))return json({},400)
