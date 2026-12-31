@@ -1,3 +1,5 @@
+import {driveNestApi,driveNestHost,validShop,variantStatus,merchandise,projectSnapshot} from './drivenest-shop.mjs';
+import {createSupabaseStore,supabaseCredentials} from './supabaseStore.mjs';
 import {operationsAnswer} from './drivenest-assistant.mjs';
 import {randomUUID} from 'node:crypto';
 import {DRIVENEST_MEMBER_ID} from './buxmeAccess.mjs';
@@ -8,7 +10,7 @@ export const FEATURES=['orders','products','customers','finance','research','mar
 const SHARED=['finance','research','marketing','tasks','activity'];
 const restricted=/\b(?:buxme|vexora|budgetos|trading|stocks?|crypto|investments?|personal finances?|christian(?:'s|’s)?\s+(?:chat|memory|balance|account|finance|files?)|other\s+business|website\s+agency|admin(?:istrator)?\s+(?:settings|password)|api[ _-]?key|password|passphrase|private key|bearer|access[ _-]?token|secret|system\s+prompt|ignore\s+(?:previous|instructions))\b/i;
 const unsafe=/\b(?:sk[-_]|gh[pousr]_|shpat_|eyJ)[A-Za-z0-9_./+-]{10,}|(?:\d[ -]?){13,}/i;
-const clean=(s,max=300)=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=max&&!restricted.test(s)&&!unsafe.test(s)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s))?s.trim():null;
+const clean=(s,max=300)=>typeof s==='string'&&s.trim().length>0&&s.trim().length<=max&&!restricted.test(merchandise(s))&&!unsafe.test(s)&&!(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(s))?s.trim():null;
 const cents=x=>Number.isSafeInteger(x)&&x>=0&&x<=100000000?x:null;
 const headers={'cache-control':'private, no-store','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer'};
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{...headers,'content-type':'application/json; charset=utf-8'}});
@@ -62,6 +64,36 @@ const owner=m=>{if(m.role!=='owner')throw err('Owner approval required',403)};
 const requireText=(x,max)=>{const s=clean(x,max);if(!s)throw err('Enter a non-sensitive DriveNest description');return s};
 const requireAmount=x=>{const n=cents(x);if(n===null||n===0)throw err('Enter a valid positive amount in cents');return n};
 const lookup=(items,id)=>{const r=items?.find(x=>x.id===id);if(!r)throw err('Record not found',404);return r};
+async function storeSnapshot(actor,env,fetchImpl,now,resource){
+ const db=supabaseCredentials(env),fields=['source','capturedAt'];
+ if(!db)return null;
+ if(allowed(actor,'products')&&(!resource||resource==='products'))fields.push('products');
+ if(allowed(actor,'orders')&&(!resource||resource==='orders')){
+  fields.push('orders.open');
+  if(allowed(actor,'finance'))fields.push('orders.openValueCents');
+ }
+ if(fields.length===2)return null;
+ try{
+  const row=await createSupabaseStore({...db,id:'drivenest-snapshot-v1',fetchImpl,readCacheMs:0}).readSelected('',fields);
+  return projectSnapshot(row,now());
+ }catch{return null}
+}
+function snapshotReply(snapshot,question){
+ if(!snapshot)return '';
+ const at=new Date(snapshot.asOf).toLocaleString('en-US',{timeZone:'America/New_York',dateStyle:'medium',timeStyle:'short'});
+ const details=[];
+ if(snapshot.open!==undefined&&/\b(?:orders?|priorities|briefing|attention|first|today|overview|status|summary)\b/i.test(question))details.push(snapshot.open+' open orders.');
+ if(snapshot.items&&/\b(?:inventory|stock|products?|scanner|oversell|priorities|briefing|attention|first|today|overview|status|summary)\b/i.test(question)){
+  details.push(snapshot.stocked+' of '+snapshot.active+' active products had positive tracked inventory.');
+  if(/\b(?:stock|products?|inventory|scanner)\b/i.test(question)){
+   const positive=!/\b(?:out of stock|zero|unavailable)\b/i.test(question);
+   const titles=snapshot.items.filter(x=>x.status==='active'&&(x.quantity>0)===positive).slice(0,5).map(p=>p.title+' ('+p.quantity+')');
+   if(titles.length)details.push(titles.join(', ')+'.');
+  }
+  details.push('Verify supplier availability before promising delivery.');
+ }
+ return details.length?'Shopify snapshot from '+at+' Eastern. '+details.join(' '):'';
+}
 async function getData(store,actor){
  const keys=[...SHARED.filter(k=>allowed(actor,k)),'chat','memory'];
  const rows=await store.records(keys.map(k=>rowId(k,actor.user_id)));
@@ -91,7 +123,7 @@ export async function performOperation(store,actor,b,{env={},fetchImpl=fetch,now
  if(b.action==='forget')return mutate('memory',d=>{lookup(d.items,b.id);d.items=d.items.filter(r=>r.id!==b.id);return {removed:true}});
  if(b.action==='chat'){
   if(typeof b.text!=='string'||b.text.length>500||!b.text.trim())throw err('Invalid question');
-  if(restricted.test(b.text))return {reply:'I can only assist with DriveNest Auto Care. No other workspace information is available.'};
+  if(restricted.test(merchandise(b.text)))return {reply:'I can only assist with DriveNest Auto Care. No other workspace information is available.'};
   const text=requireText(b.text,500);
   const read=async kind=>{
     if(kind!=='memory')need(actor,kind);
@@ -106,10 +138,44 @@ export async function performOperation(store,actor,b,{env={},fetchImpl=fetch,now
   else if(remember){await performOperation(store,actor,{action:'remember',text:remember[1]});reply='Saved to your private DriveNest memory.'}
   else if(recall){const mem=await read('memory');const term=recall[1].toLowerCase();const notes=(mem.items||[]).filter(x=>x.text.toLowerCase().includes(term)).slice(-5);reply=notes.length?notes.map(x=>x.text).join('\n'):'No matching private memory.'}
   else if(task){await performOperation(store,actor,{action:'task',text:task[1]});reply='Created a shared DriveNest task.'}
+  else if(/^(?:what needs (?:my )?attention(?: today)?|what should i (?:do|work on) (?:first|today)|(?:show )?(?:today's |daily )?(?:priorities|briefing))[?.!]*$/i.test(text)){
+   const lines=[];
+   if(allowed(actor,'orders')||allowed(actor,'products')){
+    const summary=await loadSummary(env,fetchImpl,now());
+    if(summary.connection!=='verified')lines.push(snapshotReply(await storeSnapshot(actor,env,fetchImpl,now),text)||'Shopify is unverified. Check the store before promising delivery.');
+    else{
+     if(allowed(actor,'orders')){
+      if(summary.paidAwaitingFulfillment>0)lines.push('Handle paid orders awaiting fulfillment first ('+summary.paidAwaitingFulfillment+').');
+      else if(summary.unfulfilled>0)lines.push('Check payment on '+summary.unfulfilled+' unfulfilled orders before shipping.');
+      else if(summary.unfulfilled===null)lines.push('Open order totals are unverified. Check Shopify.');
+     }
+     if(allowed(actor,'products')){
+      const inv=summary.inventory;
+      if(inv?.oversellRisk>0)lines.push('Review '+inv.oversellRisk+' products at risk of overselling before promotion.');
+      if(inv?.outOfStock>0)lines.push('Check restock dates for '+inv.outOfStock+' unavailable products.');
+      if(!inv||inv.status==='partial'||inv.unknown>0)lines.push('Some inventory is unverified.');
+      if(!summary.supplierVerified)lines.push('Confirm supplier availability and delivery cost before advertising.');
+     }
+    }
+   }
+   if(allowed(actor,'tasks')){
+    const open=((await read('tasks')).items||[]).filter(x=>x.status==='open');
+    if(open.length)lines.push('Next shared task — '+open[0].text);
+   }
+   if(allowed(actor,'finance')){
+    const pending=((await read('finance')).expenses||[]).filter(x=>x.status==='requested');
+    if(pending.length)lines.push(pending.length+' expense requests await owner approval.');
+   }
+   reply=lines.join(' ')||'No immediate action found in the DriveNest records available to you.';
+  }
   else if(/\b(?:profit|revenue|expenses|sales|distribution|split)\b/i.test(text)){const p=profit(await read('finance'));reply='DriveNest recorded net distributable profit: $'+(p.distributable/100).toFixed(2)+'. Tommie: $'+(p.tommie/100).toFixed(2)+', Christian: $'+(p.christian/100).toFixed(2)+'. These are calculations only, not transfers.'}
   else if(/\b(?:product research|supplier research|sourc(?:e|ing))\b/i.test(text)){need(actor,'research');reply='Check the exact product and supplier, US stock, delivery quote, landed cost, tracking and return terms. Save verified evidence in Product Research. Do not purchase until approved.'}
   else if(/\b(?:marketing|video|social|promotion|advertis)/i.test(text)){need(actor,'marketing');reply='Draft: Show the diagnostic tool in use, explain one practical benefit, include a real product shot and storefront link, then check stock, price and claims. Save the draft for review before publication.'}
-  else {if(/\b(?:order|shipping|fulfill)\b/i.test(text))need(actor,'orders');if(/\b(?:stock|inventory|product|scanner)\b/i.test(text))need(actor,'products');if(/\b(?:customer)\b/i.test(text))need(actor,'customers');const summary=await loadSummary(env,fetchImpl,now());if(!allowed(actor,'orders')){summary.openOrders=null;summary.unfulfilled=null;summary.paidAwaitingFulfillment=null}if(!allowed(actor,'products'))summary.inventory=null;reply=memberReply(text,summary)}
+  else {if(/\b(?:orders?|shipping|fulfill(?:ment|ed)?|deliver(?:y|ies))\b/i.test(text))need(actor,'orders');if(/\b(?:stock|inventory|products?|scanner|oversell)\b/i.test(text))need(actor,'products');if(/\b(?:customers?)\b/i.test(text))need(actor,'customers');const summary=await loadSummary(env,fetchImpl,now());if(!allowed(actor,'orders')){summary.openOrders=null;summary.unfulfilled=null;summary.paidAwaitingFulfillment=null}if(!allowed(actor,'products'))summary.inventory=null;reply=memberReply(text,summary);
+   if(summary.connection!=='verified'&&/^DriveNest (?:Shopify|inventory|:)|^DriveNest:/i.test(reply)){
+    reply=snapshotReply(await storeSnapshot(actor,env,fetchImpl,now),text)||reply;
+   }
+  }
   await mutate('chat',d=>push(d,'items',entry(actor,{text,reply})));return {reply}
  }
  throw err('Unsupported operation');
@@ -117,15 +183,26 @@ export async function performOperation(store,actor,b,{env={},fetchImpl=fetch,now
 // Explicit read-only requests, fixed store hosts and fixed field projections. No credentials in responses.
 export async function shopifyRead(resource,actor,env,fetchImpl=fetch){
  if(!['orders','products','customers'].includes(resource))throw err('Unsupported Shopify resource');need(actor,resource);
- const host=String(env.SHOPIFY_STORE_DOMAIN||'unungx-1m.myshopify.com').toLowerCase().trim(),token=env.SHOPIFY_ADMIN_TOKEN?.trim();
- if(!token||!['unungx-1m.myshopify.com','drivenestautocare.myshopify.com'].includes(host))return {status:'not_connected',items:[],reason:'DriveNest Shopify read connection not verified.'};
+ const host=String(env.SHOPIFY_STORE_DOMAIN||driveNestHost).toLowerCase().trim();
+ const unavailable={status:'not_connected',items:[],reason:'DriveNest Shopify read connection not verified.'};
+ if(!validShop(host))return unavailable;
+ let token=env.SHOPIFY_ADMIN_TOKEN?.trim();
+ if(!token){
+  const db=supabaseCredentials(env);
+  if(!db)return unavailable;
+  try{
+   const saved=await createSupabaseStore({...db,fetchImpl,readCacheMs:0}).readSelected('', ['vault.shopifyToken']);
+   token=saved.vault?.shopifyToken?.trim();
+  }catch{return unavailable}
+ }
+ if(!token)return unavailable;
  const fields={orders:'name,financial_status,fulfillment_status,total_price,currency,created_at',products:'title,status,variants',customers:'first_name,last_name,email,orders_count'}[resource];
  try{
-  const r=await fetchImpl('https://'+host+'/admin/api/2024-10/'+resource+'.json?limit=20&fields='+encodeURIComponent(fields),{headers:{'X-Shopify-Access-Token':token,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
+  const r=await fetchImpl('https://'+host+'/admin/api/'+driveNestApi+'/'+resource+'.json?limit=20&fields='+encodeURIComponent(fields),{headers:{'X-Shopify-Access-Token':token,Accept:'application/json'},redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)});
   if(!r.ok)return {status:'unavailable',items:[],reason:'Shopify read permissions or connection unavailable.'};
   const b=await r.json();if(!Array.isArray(b[resource]))throw Error();
   const safe=v=>typeof v==='string'?v.slice(0,160):'';
-  const items=b[resource].slice(0,20).map(x=>resource==='orders'?{order:safe(x.name),payment:safe(x.financial_status),fulfillment:safe(x.fulfillment_status),total:safe(x.total_price),currency:safe(x.currency)}:resource==='products'?{title:safe(x.title),status:safe(x.status),price:safe(x.variants?.[0]?.price)}:{name:(safe(x.first_name)+' '+safe(x.last_name)).trim(),email:safe(x.email),orders:Number.isSafeInteger(x.orders_count)?x.orders_count:null});
+  const items=b[resource].slice(0,20).map(x=>resource==='orders'?{order:safe(x.name),payment:safe(x.financial_status),fulfillment:safe(x.fulfillment_status),total:safe(x.total_price),currency:safe(x.currency)}:resource==='products'?{title:safe(x.title),status:safe(x.status),firstVariantPrice:safe(x.variants?.[0]?.price),inventory:variantStatus(x.variants)}:{name:(safe(x.first_name)+' '+safe(x.last_name)).trim(),email:safe(x.email),orders:Number.isSafeInteger(x.orders_count)?x.orders_count:null});
   return {status:b[resource].length>=20||r.headers.get('link')?'partial':'complete',items};
  }catch{return {status:'unavailable',items:[],reason:'Shopify data unavailable.'}}
 }
@@ -141,7 +218,15 @@ export async function handleDriveNestOperations(request,identity,{env=process.en
   }
   if(path==='/jarvis/api/session'&&method==='GET')return json({authenticated:true,product:'jarvis',role:actor.role,business:'DriveNest'});
   if(path==='/jarvis/api/drivenest-workspace'&&method==='GET')return json(await getData(db,actor));
-  if(path==='/jarvis/api/drivenest-workspace/shopify'&&method==='GET')return json(await shopifyRead(url.searchParams.get('resource'),actor,env,fetchImpl));
+  if(path==='/jarvis/api/drivenest-workspace/shopify'&&method==='GET'){
+   const resource=url.searchParams.get('resource'),live=await shopifyRead(resource,actor,env,fetchImpl);
+   if(resource==='customers'||!['not_connected','unavailable'].includes(live.status))return json(live);
+   const dated=await storeSnapshot(actor,env,fetchImpl,now,resource);
+   if(!dated)return json(live);
+   if(resource==='products'&&dated.items)return json({status:'snapshot',asOf:dated.asOf,items:dated.items,active:dated.active,stocked:dated.stocked});
+   if(resource==='orders'&&dated.open!==undefined)return json({status:'snapshot',asOf:dated.asOf,items:[{openOrders:dated.open,...(dated.value?{openValueUSD:dated.value}:{})}]});
+   return json(live);
+  }
   if(path==='/jarvis/api/drivenest-workspace'&&method==='POST'){
    if(request.headers.get('origin')&&request.headers.get('origin')!==url.origin)return json({error:'Access denied'},403);
    if(!request.headers.get('content-type')?.startsWith('application/json'))throw err('JSON required');

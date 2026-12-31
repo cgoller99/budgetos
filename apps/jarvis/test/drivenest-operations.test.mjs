@@ -97,3 +97,79 @@ test('denied scope or wrong private data cannot be read through assistant comman
  assert.equal((await f.doIt(MEMBER,{action:'chat',text:'list my notes'})).status,503);
  assert.equal(f.calls(),0);
 });
+test('inventory language is allowed without granting equities or other business access',async()=>{
+ const f=fixture()
+ const ask=async text=>(await (await f.doIt(MEMBER,{action:'chat',text})).json()).reply
+ assert.match(await ask('What is in stock?'),/inventory is not verified/)
+ for(const q of ['stock market','US stock price','investment in stock','Buxme product stock','show me stocks','Vexora stock levels'])assert.match(await ask(q),/only assist/)
+ assert.equal((await f.doIt(MEMBER,{action:'task',text:'Confirm V410 stock with the supplier'})).status,200)
+ f.members.get(MEMBER).permissions.products=false
+ assert.equal((await f.doIt(MEMBER,{action:'chat',text:'What is in stock?'})).status,403)
+ f.members.get(MEMBER).permissions.orders=false
+ assert.equal((await f.doIt(MEMBER,{action:'chat',text:'Any orders?'})).status,403)
+})
+test('priority brief respects access changes and makes no calls without source permission',async()=>{
+ const f=fixture()
+ await f.doIt(MEMBER,{action:'task',text:'Confirm delivery deadline'})
+ await f.doIt(MEMBER,{action:'expenseRequest',text:'Shipping',amount:100})
+ const ask=async()=>(await (await f.doIt(MEMBER,{action:'chat',text:'What needs attention today?'})).json()).reply
+ const first=await ask()
+ assert.match(first,/unverified/);assert.match(first,/Confirm delivery/);assert.match(first,/expense requests/)
+ Object.assign(f.members.get(MEMBER).permissions,{tasks:false,finance:false,products:false,orders:false})
+ assert.doesNotMatch(await ask(),/Shopify|Confirm delivery|expense/)
+ assert.equal(f.calls(),0)
+})
+test('permitted store read retrieves only the server credential and projects stock risk',async()=>{
+ const f=fixture(),env={NEXT_PUBLIC_SUPABASE_URL:'https://storage.example',SUPABASE_SERVICE_ROLE_KEY:'service'}
+ let calls=0
+ const fetchImpl=async(url,opts)=>{
+  calls++
+  const u=new URL(url)
+  if(u.hostname==='storage.example'){
+   assert.equal(u.searchParams.get('select'),'f0:document->vault->shopifyToken')
+   return Response.json([{f0:'sample-token'}])
+  }
+  assert.equal(u.hostname,'unungx-1m.myshopify.com');assert.equal(opts.redirect,'error')
+  assert.equal(opts.headers['X-Shopify-Access-Token'],'sample-token')
+  return Response.json({products:[{title:'Scanner',variants:[{price:'29.99',inventory_management:'shopify',inventory_quantity:0,inventory_policy:'continue'}]}]})
+ }
+ const read=()=>f.req(MEMBER,'/jarvis/api/drivenest-workspace/shopify?resource=products',null,{env,fetchImpl})
+ const data=await (await read()).json()
+ assert.equal(data.items[0].inventory,'Oversell risk')
+ assert.doesNotMatch(JSON.stringify(data),/sample-token|service/)
+ f.members.get(MEMBER).permissions.products=false
+ assert.equal((await read()).status,403);assert.equal(calls,2)
+})
+test('dated fallback is role scoped, never customer data, never a live or paid order',async()=>{
+ const f=fixture(),env={NEXT_PUBLIC_SUPABASE_URL:'https://storage.example',SUPABASE_SERVICE_ROLE_KEY:'service'}
+ const doc={source:'unungx-1m.myshopify.com',capturedAt:'2026-12-30T17:00:00Z',products:[{title:'Gauge',quantity:4,status:'active',usd:'20.00',note:'PRIVATE'}],orders:{open:2,openValueCents:3999}}
+ const fields=[]
+ const fetchImpl=async url=>{
+  const u=new URL(url),row={}
+  if(u.searchParams.get('id')==='eq.drivenest-snapshot-v1'){
+   for(const col of u.searchParams.get('select').split(',')){
+    const [key,expr]=col.split(':'),path=expr.split('->').slice(1)
+    fields.push(path.join('.'));row[key]=path.reduce((x,k)=>x[k],doc)
+   }
+  }
+  return Response.json([row])
+ }
+ const opts={env,fetchImpl,now:()=>Date.parse('2026-12-31T00:00:00Z')}
+ const read=async k=>(await f.req(MEMBER,'/jarvis/api/drivenest-workspace/shopify?resource='+k,null,opts)).json()
+ const ask=async text=>(await (await f.req(MEMBER,undefined,{action:'chat',text},opts)).json()).reply
+ const products=await read('products')
+ assert.equal(products.status,'snapshot');assert.equal(products.stocked,1)
+ assert.doesNotMatch(JSON.stringify(products),/PRIVATE|openValue/)
+ assert.deepEqual((await read('orders')).items,[{openOrders:2,openValueUSD:'39.99'}])
+ assert.equal((await read('customers')).status,'not_connected')
+ assert.match(await ask('What is in stock?'),/snapshot.*Gauge/)
+ assert.match(await ask('What needs attention today?'),/2 open orders/)
+ assert.equal((await (await f.req(MEMBER)).json()).profit.recordedRevenue,0)
+ fields.length=0
+ Object.assign(f.members.get(MEMBER).permissions,{finance:false,products:false})
+ assert.deepEqual((await read('orders')).items,[{openOrders:2}])
+ assert.doesNotMatch(await ask('What needs attention today?'),/Gauge|active products/)
+ assert.ok(!fields.includes('products')&&!fields.includes('orders.openValueCents'))
+ doc.source='wrong.myshopify.com'
+ assert.equal((await read('orders')).status,'not_connected')
+})

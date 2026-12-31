@@ -3,7 +3,7 @@ import { agencyIdentity } from "./agency-followup.mjs";
 import { etDay, EXCLUSIONS } from "./operator.mjs";
 import { publicPageUrl } from "./webSearch.mjs";
 
-const STORE = "unungx-1m.myshopify.com";
+import {driveNestHost as STORE,driveNestApi,validShop} from './drivenest-shop.mjs';
 const CITY = /^[\p{L}\p{N}\s,.'-]{2,80}$/u;
 export const DAILY_RESEARCH_TARGET = 1000;
 
@@ -150,8 +150,8 @@ const awaitingFulfillment=o=>["unfulfilled","partial"].includes(o.fulfillment);
 
 export async function readShopify(env = {}, fetchImpl = fetch) {
   const shop = String(env.SHOPIFY_STORE_DOMAIN || STORE).trim().toLowerCase();
-  if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/.test(shop)) {
-    return { connected: false, shop, products: [], reason: "The Shopify store domain is not a myshopify.com host. No product or margin was invented." };
+  if (!validShop(shop)) {
+    return { connected: false, shop, products: [], reason: "The Shopify store domain is not an approved DriveNest host. No product or margin was invented." };
   }
   const token = env.SHOPIFY_ADMIN_TOKEN?.trim() || "";
   if (!token) {
@@ -159,8 +159,8 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   }
   let response;
   try {
-    response = await fetchImpl(`https://${shop}/admin/api/2024-10/products.json?limit=20`, {
-      headers: { "X-Shopify-Access-Token": token, Accept: "application/json" },
+    response = await fetchImpl(`https://${shop}/admin/api/${driveNestApi}/products.json?limit=20&fields=title,status,variants`, {
+      redirect: "error", headers: { "X-Shopify-Access-Token": token, Accept: "application/json" },
       signal: AbortSignal.timeout(8000),
     });
   } catch {
@@ -188,8 +188,8 @@ export async function readShopify(env = {}, fetchImpl = fetch) {
   let orderReadStatus = "unavailable";
   let ordersNote = "Open orders were not read. Nothing was purchased or fulfilled.";
   try {
-    const ordersResponse = await fetchImpl(`https://${shop}/admin/api/2024-10/orders.json?status=open&limit=20`, {
-      headers: { "X-Shopify-Access-Token": token, Accept: "application/json" },
+    const ordersResponse = await fetchImpl(`https://${shop}/admin/api/${driveNestApi}/orders.json?status=open&limit=20&fields=name,financial_status,fulfillment_status`, {
+      redirect: "error", headers: { "X-Shopify-Access-Token": token, Accept: "application/json" },
       signal: AbortSignal.timeout(8000),
     });
     if (ordersResponse?.ok && typeof ordersResponse.json === "function") {

@@ -1,3 +1,4 @@
+import {merchandise} from './drivenest-shop.mjs';
 import {createHash} from 'node:crypto';
 import {createSupabaseStore,supabaseCredentials} from './supabaseStore.mjs';
 
@@ -28,7 +29,7 @@ const forbidden=/\b(?:buxme|vexora|budgetos|trading|broker|crypto|stocks?|invest
 const show=v=>v===null?'not verified':String(v);
 export function memberReply(text,s){
  if(typeof text!=='string'||!text.trim()||text.length>500)return 'Ask a short DriveNest question.';
- if(forbidden.test(text))return 'I can only assist with DriveNest Auto Care. Ask about orders, inventory, fulfillment or promotion.';
+ if(forbidden.test(merchandise(text)))return 'I can only assist with DriveNest Auto Care. Ask about orders, inventory, fulfillment or promotion.';
  if(/\b(?:order|orders|fulfill(?:ment|ed)?|shipping|deliver(?:y|ies)|supplier)\b/i.test(text))return 'DriveNest: open orders '+show(s.openOrders)+', unfulfilled '+show(s.unfulfilled)+', paid awaiting fulfillment '+show(s.paidAwaitingFulfillment)+'. '+(s.supplierVerified?'Supplier evidence is recorded.':'Supplier fulfillment is not verified. Confirm stock, shipping and landed cost before processing orders.')+' I cannot place or change orders.';
  if(/\b(?:inventory|stock|products?|scanner|oversell)\b/i.test(text))return s.inventory?'DriveNest '+(s.inventory.status==='partial'?'observed page only: ':'inventory: ')+show(s.inventory.active)+' active, '+show(s.inventory.stocked)+' with positive tracked stock, '+show(s.inventory.outOfStock)+' out of stock, '+show(s.inventory.oversellRisk)+' overselling risks. Supplier fulfillment is separate.':'DriveNest inventory is not verified from the current Shopify connection. No stock numbers will be guessed.';
  if(/\b(?:marketing|promo(?:tion)?|advertis(?:e|ing)|video|social|customers?|sales|grow)\b/i.test(text))return 'For DriveNest, start with a short demonstration of a verified diagnostic product, show a real use case, include the store link, and review footage rights, captions, price and fulfillment before posting. I can help with a private plan, but cannot publish or spend money.';
@@ -69,7 +70,7 @@ export async function handleDriveNestMember(request,{env=process.env,fetchImpl=f
   if(!request.headers.get('content-type')?.startsWith('application/json'))return json({error:'JSON required'},400);
   try{const raw=await request.text();if(raw.length>4000)return json({error:'Message too long'},400);const body=JSON.parse(raw);
    if(!body||typeof body.text!=='string'||body.text.trim().length<1||body.text.length>500||Object.keys(body).some(k=>k!=='text'))return json({error:'Invalid message'},400);
-   const s=forbidden.test(body.text)?driveNestSummary(null,now()):await loadSummary(env,fetchImpl,now());
+   const s=forbidden.test(merchandise(body.text))?driveNestSummary(null,now()):await loadSummary(env,fetchImpl,now());
    return json({reply:memberReply(body.text,s),source:'drivenest-only',model:''});
   }catch{return json({error:'Invalid request'},400)}
  }
