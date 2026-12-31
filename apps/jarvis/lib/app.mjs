@@ -1,3 +1,4 @@
+import {revenueWork,recordRevenueWork} from './revenue-work.mjs';
 import {ownerNotes} from './owner-notes.mjs';
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
 import {delegatedWork} from './continuity.mjs';
@@ -1223,9 +1224,17 @@ export function createApp(options = {}) {
         if (error) return json({ error: "Neural voice unavailable. Device speech will be used.", fallback: "browser" }, 502);
         return new Response(bytes, { headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Jarvis-Audio-Bytes": String(bytes.length), "X-Jarvis-Voice": "elevenlabs-george" } });
       }
+      if(request.method==="POST"&&path==="/api/proactive"){
+        if(access?.buxme!=="required"||!access.userId||request.headers.get("x-jarvis-client")!=="dashboard")return json({error:"Owner dashboard required"},403);
+        const body=await readJson(request,256);
+        if(!(body?.action==="prepare"&&body.id===undefined)&&!(body?.action==="reviewed"&&typeof body.id==="string"&&/^[a-f0-9]{64}$/.test(body.id)))return json({error:"Invalid review"},400);
+        const date=new Date(nowFn());
+        const saved=await store.update(dayKey(date),state=>recordRevenueWork(state,date,body.id));
+        return json({revenue:revenueWork(saved,date)});
+      }
       if(request.method==="GET"&&path==="/api/proactive"){
         if(access?.buxme!=="required"||!access.userId)return json({error:"Owner access required"},403);
-        const snapshot=await store.read(dayKey(new Date(nowFn())));return json({review:proactiveReview(snapshot,new Date(nowFn())),businessOps:businessOps(snapshot,env,new Date(nowFn())),lastRecorded:snapshot.settings?.proactiveReview?.at??null,history:snapshot.settings?.proactiveHistory??[],persistence:store.mode});
+        const snapshot=await store.read(dayKey(new Date(nowFn())));return json({revenue:revenueWork(snapshot,new Date(nowFn())),review:proactiveReview(snapshot,new Date(nowFn())),businessOps:businessOps(snapshot,env,new Date(nowFn())),lastRecorded:snapshot.settings?.proactiveReview?.at??null,history:snapshot.settings?.proactiveHistory??[],persistence:store.mode});
       }
       if(path==="/api/purchase-review")return await purchaseReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"purchase-reviews-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),json,readJson})
         if(path==="/api/delegation")return await delegation({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"delegations-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),env,json,readJson})
@@ -1920,6 +1929,7 @@ export function createApp(options = {}) {
       state.settings.lastHostedResult = result;
       recordProactiveReview(state, new Date(finishedAt));
       if (gate.hosted) {
+        recordRevenueWork(state,new Date(finishedAt));
         const history = Array.isArray(state.settings.hostedResults) ? state.settings.hostedResults : [];
         state.settings.hostedResults = [...history, result].slice(-8);
       }

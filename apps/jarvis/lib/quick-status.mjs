@@ -1,3 +1,4 @@
+import {revenueWork} from './revenue-work.mjs';
 import {publisherControl,publisherStatus} from './social.mjs';
 import {dayKey} from './routing.mjs';
 import {verifiedDaily} from './owner-notices.mjs';
@@ -11,6 +12,7 @@ const clean=s=>typeof s==='string'&&validApprovedNote(s)?s.replace(/\s+/g,' ').s
 const selected=(store,day,fields)=>store.readSelected?store.readSelected(day,fields):store.read(day);
 export function quickIntent(text){
   const t=text.trim().replace(/^(?:hey[ ,]+)?jarvis[ ,]+/i,'').replace(/^(?:can you |could you )?(?:please )?/i,'').replace(/[.!? ]+$/,'').replace(/’/g,"'");
+  if(/^(?:how (?:can|do|should) (?:we|i) make (?:more )?money(?: today)?|(?:show (?:me )?)?(?:my |our )?(?:revenue opportunities|revenue plan|next sales task)|what(?:'s| is) (?:my |our |the )?next (?:sales|revenue) (?:task|move|opportunity))$/i.test(t))return 'revenue';
   if(/^(?:did you (?:post|publish)(?: (?:the |a )?(?:buxme )?(?:video|reel))?(?: today)?|(?:what|where) (?:did you (?:post|publish)|have you (?:posted|published))(?: today)?|(?:show |check )?(?:my |the )?(?:buxme )?(?:publishing|posting|social media|post) status|(?:can you post|is (?:the )?publisher (?:ready|online)))$/i.test(t))return 'publishing';
   if(/^(?:what (?:did you (?:do|finish|complete)|have you (?:done|finished|completed)) today|(?:show |read )?(?:my )?(?:daily report|today's report|daily progress))$/i.test(t))return 'daily';
   if(/^(?:make|create|generate|prepare|render) (?:me )?(?:a |the |my |another |a new |the next )?(?:private )?(?:(?:bux ?me )(?:promo(?:tional)? |marketing )?(?:video|reel)|(?:promo(?:tional)? |marketing )?(?:video|reel) for bux ?me)$/i.test(t))return 'render';
@@ -20,6 +22,11 @@ export function quickIntent(text){
 export async function quickStatus({intent,owner,store,statusStore,day,now=Date.now(),env,createTask}){
   if(!owner||!intent)return;
   const key=createHash('sha256').update(owner).digest('hex');
+  if(intent==='revenue'){
+    const state=await selected(store,day,['settings.revenueWork','settings.proactiveSourcesAt','settings.sources.drivenest','leads','previews','salesOutreach','drafts','inbox']);
+    const [first]=revenueWork(state,new Date(now)).items;
+    return {reply:first?first.title+'. '+first.next+' Open Tasks for the private review. Nothing was sent.':'All current revenue suggestions are hidden for review. Nothing was sent.',source:'revenue-review',model:''};
+  }
   if(intent==='publishing'){
     const marketing=statusStore?.('marketing-review-v1'),queue=statusStore?.('delegations-v1');
     const answer=reply=>({reply,source:'marketing-status',model:''});
