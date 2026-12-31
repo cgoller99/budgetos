@@ -67,3 +67,18 @@ test('stale PC, paused worker, missing private storage and an active campaign ca
  }
  for(const msg of ['Show my Buxme video','Publish the Buxme video','Make a video for Buxme and publish it','Do not make a Buxme video','Make a video about my finances'])assert.notEqual(quickIntent(msg),'render');
 });
+
+import {videoState,requestPrivateVideo} from '../lib/draft.mjs';
+test('private review survives offline Windows, unordered history and the daily limit',async()=>{
+ const now=Date.now(),dayMs=86400000;
+ const task={createdAt:new Date(now-dayMs).toISOString(),status:'completed',pc:{owner,kind:'buxme-video',ready:true,sha:'a'.repeat(64)}};
+ const tasks=[task,{...task,createdAt:new Date(now-2*dayMs).toISOString(),pc:{...task.pc,decision:'accepted'}}];
+ assert.equal(videoState(tasks,'other',now),undefined);
+ const reply=await requestPrivateVideo({owner,now,day,env:{JARVIS_PC_PUBLIC_KEY:'fixture',JARVIS_PRIVATE_DRAFTS:'1'},queue:{mode:'supabase',readSelected:async()=>({settings:{}})},store:{mode:'supabase',readSelected:async()=>({tasks})}});
+ assert.match(reply,/Review draft.*Accept draft.*Request changes.*does not publish/);
+ task.pc.decision='revise';
+ assert.match(videoState(tasks,owner,now-600000),/Changes requested.*10 min/);
+ task.pc.decision='accepted';
+ assert.match(videoState(tasks,owner,now-600000),/Draft accepted.*Marketing/);
+ assert.equal(videoState(tasks,owner,now),undefined);
+});

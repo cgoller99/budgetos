@@ -8,10 +8,15 @@ function stage(s,owner,id,kind,createTask,env){
 export function videoState(tasks,owner,now){
  const mine=(tasks||[]).filter(t=>t.pc?.owner===owner&&t.pc.kind==='buxme-video')
  if(mine.some(t=>t.status==='pc_pending'))return 'A private Buxme video is already queued on Windows. Check Tasks for its receipt.'
- const t=mine.at(-1)
+ const t=mine.reduce((latest,row)=>!latest||Date.parse(row.createdAt)>=Date.parse(latest.createdAt)?row:latest,null)
+ if(t&&!Number.isFinite(Date.parse(t.createdAt)))return 'The last video request has no valid date. Check Tasks before retrying.'
  if(t?.status==='completed'&&(!t.pc.decision||now-Date.parse(t.createdAt)<86400000)){
   if(!t.pc.ready||!/^[a-f0-9]{64}$/.test(t.pc.sha||''))return 'Windows reported a render. I am still waiting for the verified private file.'
-  return 'The latest private Buxme video is available in Tasks. I have not queued a duplicate.'
+  if(!t.pc.decision)return 'Your private Buxme video is available in Tasks. Open Review draft, then choose Accept draft or Request changes. The next render waits for your decision. Accepting does not publish.'
+  const minutes=Math.ceil((Date.parse(t.createdAt)+86400000-now)/60000)
+  const wait=minutes>=60?Math.ceil(minutes/60)+' hours':minutes+' min'
+  const status=t.pc.decision==='accepted'?'Draft accepted. Check Marketing for publishing status.':'Changes requested. No replacement queued.'
+  return status+' The daily render limit resets in about '+wait+'.'
  }
  if(t&&now-Date.parse(t.createdAt)<86400000)return 'A video was already requested in the last 24 hours. Check Tasks before retrying.'
 }
@@ -24,7 +29,10 @@ export async function requestPrivateVideo({store,queue,owner,day,now,env,createT
  const {settings}=await queue.readSelected(day,['settings.delegationControls','settings.pcHeartbeat'])
  if(settings?.delegationControls?.[key]?.paused===true)return 'Windows execution is paused. Nothing was queued.'
  const h=settings?.pcHeartbeat,age=now-h?.at
- if(h?.owner!==owner||h.protocol!==12||!Number.isFinite(age)||age<0||age>150000)return held
+ if(h?.owner!==owner||h.protocol!==12||!Number.isFinite(age)||age<0||age>150000){
+  const snapshot=store.readSelected?await store.readSelected(day,['tasks']):await store.read(day)
+  return videoState(snapshot.tasks,owner,now)||held
+ }
  const id=randomBytes(12).toString('hex')
  let message
  const result=await store.update(day,s=>{
