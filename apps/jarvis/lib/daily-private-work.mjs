@@ -1,3 +1,4 @@
+import {verifiedDaily} from './owner-notices.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {proposalEnvelope} from './approval.mjs';
 import {businessOps} from './business-ops.mjs';
@@ -40,7 +41,17 @@ export async function scheduleDailyBusinessReview({queue,snapshot,env={},now=new
   const prior=await queue.readSelected(day,['settings.pcHeartbeat','settings.delegationControls','settings.delegations']);
   const first=eligibility(prior,now,day);
   if(!first.owner)return {queued:false,reason:first.reason};
-  const decision=!first.archiveNeeded&&typeof reasoner==='function'?await reasoner((prior.settings?.delegations||[]).filter(j=>j.owner===first.owner)):null;
+  const history=(prior.settings?.delegations||[]).filter(j=>j.owner===first.owner);
+  const {options}=decisionOptions(snapshot,env,now);
+  const recent=history.map(j=>verifiedDaily(j,first.owner)).filter(r=>r&&r.day<day);
+  let decision=null;
+  if(options.length===1)decision={choice:options[0]};
+  else if(new Set(recent.map(r=>r.day)).size>=2){
+   // Tie order favours sales prospecting. Only bound, completed daily work counts.
+   const last=brand=>recent.filter(r=>r.brand===brand).map(r=>r.day).sort().at(-1)||'';
+   const brand=['Vexora','DriveNest','Buxme'].sort((a,b)=>last(a).localeCompare(last(b)))[0];
+   decision={choice:options.find(x=>x.brand===brand)};
+  }else if(!first.archiveNeeded&&typeof reasoner==='function')decision=await reasoner(history);
   if(decision?.pending)return {queued:false,reason:'Daily planning already in progress'};
   const plan=dailyPlan(snapshot,env,now,decision?.choice),id=randomBytes(16).toString('hex');
   let result={queued:false,reason:'Queue changed'};

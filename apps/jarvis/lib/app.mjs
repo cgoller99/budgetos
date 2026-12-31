@@ -8,6 +8,7 @@ import {scheduleDailyBusinessReview} from './daily-private-work.mjs';
 import {reasonDaily} from './daily-reasoning.mjs';
 import {proactiveReview,recordProactiveReview} from './proactive.mjs'
 import {review as reviewDraft,privateMedia} from './review.mjs'
+import {ownerNotices} from './owner-notices.mjs'
 import {prefs,reminders} from './phase4.mjs'
 import {draft} from './draft.mjs'
 import {relay} from './relay.mjs'
@@ -1229,6 +1230,7 @@ export function createApp(options = {}) {
       if(path==="/api/purchase-review")return await purchaseReview({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"purchase-reviews-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),json,readJson})
         if(path==="/api/delegation")return await delegation({request,access,store:database?createSupabaseStore({...database,fetchImpl,id:"delegations-v1",readCacheMs:0}):store,day:dayKey(new Date(nowFn())),env,json,readJson})
       if(path.startsWith("/api/review/"))return await reviewDraft({request,access,store,day:dayKey(new Date(nowFn())),json,path,media:options.media??(env.JARVIS_PRIVATE_DRAFTS==="1"?privateMedia(database,fetchImpl):null)})
+      if(path==="/api/owner-notices")return await ownerNotices({access,request,store,queue:database?createSupabaseStore({...database,fetchImpl,id:'delegations-v1',readCacheMs:0}):store,day:dayKey(new Date(nowFn())),now:+nowFn(),json})
       if(path==="/api/reminders")return await reminders({access,request,store,day:dayKey(new Date(nowFn())),json,readJson})
       if(path==="/api/owner-prefs")return await prefs({request,access,store,day:dayKey(new Date(nowFn())),env,json,readJson})
       if(path==="/api/pc-draft")return await draft({request,access,store,day:dayKey(new Date(nowFn())),env,createTask,json,readJson})

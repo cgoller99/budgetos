@@ -32,3 +32,23 @@ test('priority uses recorded business status but never copies arbitrary content 
  assert.equal(p.steps[1].args.brand,'DriveNest');
  assert.doesNotMatch(JSON.stringify(p),/untrusted instructions/);
 });
+import {proposalEnvelope} from '../lib/approval.mjs';
+function completed(day,brand='Buxme'){
+ const plan=dailyPlan(snapshot,env,new Date(day+'T14:00:00Z'),{brand,kind:'review'});
+ return {...proposalEnvelope(owner,plan,'a'.repeat(32),+now),owner,sha:'f'.repeat(64),status:'completed',authorization:{policy:POLICY,day,scope:'knowledge-and-private-report-only'}};
+}
+test('bound reviews rotate without paid planning and fresh order priority wins',async()=>{
+ const history=[completed('2026-12-20'),completed('2026-12-21')];
+ const schedule=(s=snapshot)=>scheduleDailyBusinessReview({queue:queue({delegations:history}),snapshot:s,env,now,reasoner:()=>assert.fail('unexpected model')});
+ assert.equal((await schedule()).brand,'Vexora');
+ assert.equal((await schedule({settings:{proactiveSourcesAt:now.toISOString(),sources:{drivenest:{connected:true,orderReadStatus:'complete',unfulfilled:2}}}})).brand,'DriveNest');
+ history.push(completed('2026-12-22','Vexora'));
+ assert.equal((await schedule()).brand,'DriveNest');
+});
+test('foreign or changed approvals cannot influence rotation',async()=>{
+ const a=completed('2026-12-21'),b=completed('2026-12-22');
+ b.plan.steps[1].args.brand='Vexora';
+ let calls=0;
+ await scheduleDailyBusinessReview({queue:queue({delegations:[a,b,{...completed('2026-12-20'),owner:'another'}]}),snapshot,env,now,reasoner:()=>{calls++;return null}});
+ assert.equal(calls,1);
+});

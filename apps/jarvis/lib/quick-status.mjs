@@ -1,3 +1,4 @@
+import {verifiedDaily} from './owner-notices.mjs';
 import {createHash} from 'node:crypto';
 import {validApprovedNote} from './approved-memory.mjs';
 import {requestPrivateVideo,videoState} from './draft.mjs';
@@ -8,6 +9,7 @@ const clean=s=>typeof s==='string'&&validApprovedNote(s)?s.replace(/\s+/g,' ').s
 const selected=(store,day,fields)=>store.readSelected?store.readSelected(day,fields):store.read(day);
 export function quickIntent(text){
   const t=text.trim().replace(/^(?:hey[ ,]+)?jarvis[ ,]+/i,'').replace(/^(?:can you |could you )?(?:please )?/i,'').replace(/[.!? ]+$/,'').replace(/’/g,"'");
+  if(/^(?:what (?:did you (?:do|finish|complete)|have you (?:done|finished|completed)) today|(?:show |read )?(?:my )?(?:daily report|today's report|daily progress))$/i.test(t))return 'daily';
   if(/^(?:make|create|generate|prepare|render) (?:me )?(?:a |the |my |another |a new |the next )?(?:private )?(?:(?:bux ?me )(?:promo(?:tional)? |marketing )?(?:video|reel)|(?:promo(?:tional)? |marketing )?(?:video|reel) for bux ?me)$/i.test(t))return 'render';
   if(video.test(t))return 'video';
   if(status.test(t))return 'work';
@@ -15,6 +17,18 @@ export function quickIntent(text){
 export async function quickStatus({intent,owner,store,statusStore,day,now=Date.now(),env,createTask}){
   if(!owner||!intent)return;
   const key=createHash('sha256').update(owner).digest('hex');
+  if(intent==='daily'){
+    const {settings:s={}}=await selected(statusStore?.('delegations-v1')||store,day,['settings.delegations','settings.delegationControls']);
+    const job=s.delegations?.find(j=>j.owner===owner&&j.authorization?.policy==='daily-private-business-v1'&&j.authorization.day===day);
+    const result=verifiedDaily(job,owner);
+    let reply='No verified daily report yet today.';
+    if(result)reply='Windows confirmed today’s private '+result.brand+' '+result.kind+' report. This confirms only the report. It does not confirm a video, post or sale.';
+    else if(job?.status==='failed')reply='Today’s private review failed. Check Tasks for details.';
+    else if(job?.status==='cancelled')reply='Today’s private review was cancelled.';
+    else if(s.delegationControls?.[key]?.paused)reply='Windows execution is paused. No verified daily report yet today.';
+    else if(job?.status==='approved')reply='Today’s private review is queued. Windows has yet to confirm completion.';
+    return {reply,source:'daily-status',model:''};
+  }
   if(intent==='video'||intent==='render'){
     const marketing=statusStore?.('marketing-review-v1');
     if(!marketing)return {reply:'The video queue is unavailable. No new video was requested.',source:'marketing-status',model:''};
