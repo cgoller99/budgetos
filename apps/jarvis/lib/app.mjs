@@ -1,3 +1,4 @@
+import {dailyVideo} from './daily-video.mjs';
 import {revenueWork,recordRevenueWork} from './revenue-work.mjs';
 import {ownerNotes} from './owner-notes.mjs';
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
@@ -1936,7 +1937,12 @@ export function createApp(options = {}) {
     });
     const saved = await store.read(today);
     const dailyPrivateWork = gate.hosted && dailyQueue ? await scheduleDailyBusinessReview({queue:dailyQueue,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn()),reasoner:env.JARVIS_ADAPTIVE_DAILY_PLAN==='true'?history=>reasonDaily({store,snapshot:saved,env:applyVault(env,saved.vault),now:new Date(nowFn()),history,fetchImpl,headers:requestHeaders}):null}) : null;
+    const videoSchedule=gate.hosted&&dailyQueue&&database ? await dailyVideo({
+      snapshot:saved,store,queue:dailyQueue,env,createTask,now:+nowFn(),
+      marketing:createSupabaseStore({...database,fetchImpl,id:'marketing-review-v1',readCacheMs:0})
+    }).catch(()=> 'unavailable') : null;
     return {
+      videoSchedule,
       dailyPrivateWork,
       skipped: false,
       forced: force === true,

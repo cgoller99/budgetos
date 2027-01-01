@@ -22,7 +22,7 @@ export function videoState(tasks,owner,now){
 }
 // Use the same narrow draft protocol as the existing owner confirmation flow.
 // No prompt text, executable, URL or destination is forwarded to the PC.
-export async function requestPrivateVideo({store,queue,owner,day,now,env,createTask}){
+export async function requestPrivateVideo({store,queue,owner,day,now,env,createTask,scheduled=false}){
  const held='The paired Windows video queue is unavailable. Nothing was queued.'
  if(!owner||store?.mode!=='supabase'||queue?.mode!=='supabase'||!env?.JARVIS_PC_PUBLIC_KEY||env.JARVIS_PRIVATE_DRAFTS!=='1')return held
  const key=createHash('sha256').update(owner).digest('hex')
@@ -41,7 +41,11 @@ export async function requestPrivateVideo({store,queue,owner,day,now,env,createT
   if(s.tasks.some(t=>t.pc?.owner===owner&&t.status==='pc_pending')||s.tasks.length>=200){
    message='The Windows queue is busy. Check Tasks first. No new video was queued.';return
   }
-  stage(s,owner,id,'buxme-video',createTask,env)
+  if(scheduled&&s.tasks.some(t=>t.pc?.kind==='buxme-video'&&(t.pc.owner!==owner||!['accepted','revise'].includes(t.pc.decision)))){
+   message='Review pending.';return
+  }
+  const task=stage(s,owner,id,'buxme-video',createTask,env)
+  if(scheduled)task.audit.push({type:'daily-private-video',actor:'scheduler',at:task.createdAt})
  })
  if(message)return message
  if(!result.tasks.some(t=>t.pc?.owner===owner&&t.pc.id===id&&t.pc.kind==='buxme-video'&&t.status==='pc_pending'))throw Error('Unconfirmed video request')
