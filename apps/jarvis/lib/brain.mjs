@@ -1,3 +1,4 @@
+import {matcher} from './memory-match.mjs';
 const MODEL_VISION='openai/gpt-4o-mini';
 import { gatewayHeaders } from "./gatewayAuth.mjs";
 import { budgetStop, classifyJarvisTask, estimateSpendCents, modelSupportsTemperature, openUsage, overSpendTarget, recordSpend, recordSpendAlerts, routeJarvisTurn, spendCap, spendCeiling } from "./routing.mjs";
@@ -33,12 +34,11 @@ export function conversationInstructions(mode = "chat") {
 
 export function memoriesForPrompt(memory, text, limit = 8) {
   const notes = (Array.isArray(memory) ? memory : []).filter(item => item?.text && !SECRET_NOTE.test(item.text));
-  const terms = String(text || "").toLowerCase().split(/[^a-z0-9]+/).filter(word => word.length > 3);
+  const score = matcher(text);
   const ranked = notes.map((item, index) => {
-    const hay = String(item.text).toLowerCase();
-    const hits = terms.reduce((count, term) => count + (hay.includes(term) ? 1 : 0), 0);
+    const hits = score(item);
     const correction = item.kind === "correction" || /^correction:/i.test(item.text) ? 3 : 0;
-    return { item, hits: hits + correction, index };
+    return { item, hits: hits ? hits * 4 + correction : 0, index };
   }).filter(row => row.hits > 0).sort((a, b) => b.hits - a.hits || b.index - a.index);
   const chosen = [];
   const seen = new Set();

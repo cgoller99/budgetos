@@ -1,3 +1,4 @@
+import {matcher} from './memory-match.mjs';
 import {quickIntent,quickStatus} from './quick-status.mjs';
 import {validApprovedNote,boundMemory} from './approved-memory.mjs';
 import {randomUUID} from 'node:crypto';
@@ -29,7 +30,7 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
  const purchaseResearch=body.purchaseResearch===true;
  const execution=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:execute objective|(?:run|execute) (?:a )?private task)(?:\s*:\s*|\s+)(.+)$/i):null;
  const statusQuery=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:check objective|status of objective)(?:\s*:\s*|\s+)(.+)$/i):null;
- const recall=!image&&!purchaseResearch?text.match(/^(?:jarvis[ ,]+)?(?:please )?(?:recall memory|search memory for|what did i (?:tell|ask) you to remember about|what did i tell you about)(?:\s*:\s*|\s+)(.+)$/i):null;
+ const recall=!image&&!purchaseResearch?text.match(/^(?:(?:hey )?jarvis[ ,]+)?(?:please )?(?:(?:what do you remember|what have you saved|do you remember anything) about|(?:search|find)(?: my)? (?:notes|memories) (?:for|about)|recall memory|search memory for|what did i (?:tell|ask) you to remember about|what did i tell you about)(?:\s*:\s*|\s+)(.+)$/i):null;
  const objective=execution?.[1]?.trim();
  const planning=!image&&!purchaseResearch&&(body.planning===true||!!execution);
  const briefing=!image&&!purchaseResearch&&!planning&&body.businessBriefing===true;
@@ -50,8 +51,15 @@ export async function glassChat({owner,body,store,env,fetchImpl,headers,now,serv
   const query=recall[1].trim().replace(/[.?!]+$/,'');
   if(!owner||query.length<3||query.length>120||secret.test(query))throw err('Use a short non-sensitive memory query.',400);
   const state=typeof store.readSelected==='function'?await store.readSelected(day,['memory']):await store.read(day);
-  const terms=query.toLowerCase().match(/[a-z0-9]{2,}/g)||[];
-  const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text)).map(r=>({r,score:terms.filter(t=>(String(r.title||'')+' '+r.text).toLowerCase().includes(t)).length})).filter(x=>x.score>0).sort((a,b)=>b.score-a.score||String(b.r.at).localeCompare(String(a.r.at))).slice(0,5);
+  const score=matcher(query);
+  const rows=(state.memory||[]).filter(r=>r.owner===owner&&validApprovedNote(r.text))
+    .map(r=>({r,score:score(r)})).filter(x=>x.score>0)
+    .sort((a,b)=>b.score-a.score||String(b.r.at||'').localeCompare(String(a.r.at||''))).slice(0,5);
+  if(body.voice===true&&rows.length){
+   const note=rows[0].r.text.trim();
+   const brief=note.length>200?note.slice(0,197).replace(/\s+\S*$/,'')+'…':note;
+   return {reply:brief+(rows.length>1||note.length>200?' Open Memory for more.':''),source:'memory-recall',model:''};
+  }
   return {reply:rows.length?rows.map(({r})=>r.text+' ('+(r.synced?'Obsidian sync verified':'saved in JARVIS; Obsidian sync pending')+')').join('\n'):'No matching owner-approved memory found.',source:'memory-recall',model:''};
  }
  if(execution){
